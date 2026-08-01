@@ -1,54 +1,115 @@
-/**
- * Nơi DUY NHẤT gọi API backend.
- *
- * QUY TẮC: component/page KHÔNG được gọi `fetch()` trực tiếp — luôn đi qua file này.
- * Lý do: đổi URL, thêm token, xử lý lỗi... chỉ phải sửa 1 chỗ.
- *
- * Thêm API mới → thêm 1 hàm vào object `api` ở cuối file.
- */
-
+import type { AuthResponse, LoginRequest, RegisterRequest } from "@/types/auth";
 import type { ChatResponse } from "@/types/chat";
+import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
+import type { TranscriptionResult } from "@/types/voice";
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false";
 
 export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
+  constructor(public status: number, message: string) {
     super(message);
     this.name = "ApiError";
   }
 }
 
-/** Hàm fetch dùng chung: tự nối base URL, tự set header, tự bóc lỗi. */
+function getToken() {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("access_token");
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const isForm = init?.body instanceof FormData;
+  const token = getToken();
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
     headers: {
-      "Content-Type": "application/json",
+      ...(isForm ? {} : { "Content-Type": "application/json" }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },
   });
 
-  if (!res.ok) {
-    // Backend trả lỗi theo dạng {"error": {"code": ..., "message": ...}}
-    const body = await res.json().catch(() => null);
-    const message = body?.error?.message ?? body?.detail ?? res.statusText;
-    throw new ApiError(res.status, String(message));
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    throw new ApiError(response.status, String(body?.error?.message ?? body?.detail ?? response.statusText));
   }
-
-  return res.json() as Promise<T>;
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
 }
 
-export const api = {
-  /** POST /api/v1/chat */
-  sendChat: (message: string) =>
-    apiFetch<ChatResponse>("/api/v1/chat", {
-      method: "POST",
-      body: JSON.stringify({ message }),
-    }),
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const mockAuth = (email: string): AuthResponse => ({
+  access_token: "mock-jwt-token",
+  token_type: "bearer",
+  user: {
+    id: "mock-user",
+    full_name: email.startsWith("admin") ? "Quản trị viên" : "Nguyễn Mạnh Thắng",
+    email,
+    role: email.startsWith("admin") ? "ADMIN" : "USER",
+  },
+});
 
-  /** GET /api/v1/status */
-  getStatus: () => apiFetch<{ status: string; detail: string }>("/api/v1/status"),
+const mockUsers: AdminUser[] = [
+  { id: "USR-1024", fullName: "Nguyễn Mạnh Thắng", email: "thang@p034.vn", role: "USER", status: "ACTIVE", fileCount: 42, createdAt: "01/08/2026" },
+  { id: "USR-1023", fullName: "Vũ Sơn Quý", email: "quy@p034.vn", role: "ADMIN", status: "ACTIVE", fileCount: 67, createdAt: "28/07/2026" },
+  { id: "USR-1022", fullName: "Trần Minh Anh", email: "minhanh@example.com", role: "USER", status: "BLOCKED", fileCount: 12, createdAt: "24/07/2026" },
+  { id: "USR-1021", fullName: "Lê Hoàng Nam", email: "nam@example.com", role: "USER", status: "ACTIVE", fileCount: 31, createdAt: "20/07/2026" },
+];
+
+const mockFiles: ManagedFile[] = [
+  { id: "FIL-8421", name: "meeting_q3.mp3", owner: "Nguyễn An", ownerEmail: "an@example.com", type: "Audio", size: "18.4 MB", duration: "12:34", uploadedAt: "01/08/2026 21:42", status: "success", summary: "Cuộc họp thống nhất ưu tiên hoàn thiện UI và luồng voice-to-text.", transcript: "Nhóm bắt đầu cuộc họp bằng việc rà soát tiến độ..." },
+  { id: "FIL-8420", name: "interview_customer.mp4", owner: "Trần Minh", ownerEmail: "minh@example.com", type: "Video", size: "84.1 MB", duration: "28:05", uploadedAt: "01/08/2026 20:18", status: "processing" },
+  { id: "FIL-8419", name: "voice_note_07.wav", owner: "Vũ Sơn Quý", ownerEmail: "quy@p034.vn", type: "Audio", size: "7.2 MB", duration: "05:48", uploadedAt: "01/08/2026 19:03", status: "failed", error: "Audio stream không hợp lệ" },
+  { id: "FIL-8418", name: "lecture_fintech.mp3", owner: "Lê Mai", ownerEmail: "mai@example.com", type: "Audio", size: "42.7 MB", duration: "46:20", uploadedAt: "31/07/2026 16:55", status: "success", summary: "Bài giảng giới thiệu ứng dụng AI trong tài chính.", transcript: "Trong bài hôm nay chúng ta sẽ tìm hiểu..." },
+];
+
+const mockJobs: ProcessingJob[] = [
+  { id: "JOB-8421", fileName: "interview_customer.mp4", step: "Speech-to-Text", progress: 68, elapsed: "04:18", status: "processing" },
+  { id: "JOB-8420", fileName: "voice_note_07.wav", step: "AI Summary", progress: 100, elapsed: "00:42", status: "failed", error: "Audio stream không hợp lệ" },
+  { id: "JOB-8419", fileName: "meeting_q3.mp3", step: "Hoàn tất", progress: 100, elapsed: "02:36", status: "success" },
+  { id: "JOB-8418", fileName: "lecture_fintech.mp3", step: "AI Summary", progress: 91, elapsed: "07:12", status: "processing" },
+];
+
+export const api = {
+  login: async (payload: LoginRequest) => USE_MOCK ? (await wait(500), mockAuth(payload.email)) : apiFetch<AuthResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  register: async (payload: RegisterRequest) => USE_MOCK ? (await wait(600), mockAuth(payload.email)) : apiFetch<AuthResponse>("/api/v1/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  googleLogin: async (credential: string) => USE_MOCK ? (await wait(500), mockAuth("user@gmail.com")) : apiFetch<AuthResponse>("/api/v1/auth/google", { method: "POST", body: JSON.stringify({ credential }) }),
+  me: async () => USE_MOCK ? mockAuth("user@p034.vn").user : apiFetch<AuthResponse["user"]>("/api/v1/auth/me"),
+
+  sendChat: async (message: string) => USE_MOCK
+    ? (await wait(650), { response: `Tôi đã nhận được: “${message}”. Tôi có thể tóm tắt, rút ra việc cần làm hoặc tạo kế hoạch từ nội dung này.`, analysis: "mock" })
+    : apiFetch<ChatResponse>("/api/v1/chat", { method: "POST", body: JSON.stringify({ message }) }),
+
+  transcribeFile: async (file: File) => {
+    if (USE_MOCK) {
+      await wait(2400);
+      return {
+        id: `TR-${Date.now()}`,
+        title: file.name.replace(/\.[^.]+$/, "").replaceAll("_", " "),
+        summary: "Nhóm thống nhất ưu tiên hoàn thiện giao diện đăng nhập, dashboard người dùng và luồng tải file trước khi kết nối đầy đủ với backend. Các thành viên cần giữ đúng quy ước cấu trúc frontend và chuẩn bị bản demo voice-to-text.",
+        keyPoints: ["Hoàn thiện đăng nhập và dashboard", "Ưu tiên kiểm thử voice-to-text", "Tách API layer để dễ nối FastAPI", "Chuẩn bị demo cuối tuần"],
+        transcript: "Nội dung transcript mẫu được tạo để kiểm thử giao diện. Khi bật backend thật, trường transcript sẽ nhận dữ liệu Speech-to-Text từ API.",
+        duration: "12 phút 34 giây",
+        wordCount: 842,
+      } satisfies TranscriptionResult;
+    }
+    const form = new FormData();
+    form.append("file", file);
+    return apiFetch<TranscriptionResult>("/api/v1/voice/transcribe", { method: "POST", body: form });
+  },
+
+  getUsers: async () => USE_MOCK ? (await wait(250), structuredClone(mockUsers)) : apiFetch<AdminUser[]>("/api/v1/admin/users"),
+  createUser: async (payload: Pick<AdminUser, "fullName" | "email" | "role"> & { password: string }) => USE_MOCK
+    ? (await wait(350), { id: `USR-${Date.now()}`, status: "ACTIVE", fileCount: 0, createdAt: new Date().toLocaleDateString("vi-VN"), ...payload } as AdminUser)
+    : apiFetch<AdminUser>("/api/v1/admin/users", { method: "POST", body: JSON.stringify({ full_name: payload.fullName, email: payload.email, role: payload.role, password: payload.password }) }),
+  updateUserStatus: async (id: string, status: AdminUser["status"]) => USE_MOCK ? (await wait(250), undefined) : apiFetch<void>(`/api/v1/admin/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  deleteUser: async (id: string) => USE_MOCK ? (await wait(250), undefined) : apiFetch<void>(`/api/v1/admin/users/${id}`, { method: "DELETE" }),
+
+  getFiles: async () => USE_MOCK ? (await wait(250), structuredClone(mockFiles)) : apiFetch<ManagedFile[]>("/api/v1/admin/files"),
+  deleteFile: async (id: string) => USE_MOCK ? (await wait(250), undefined) : apiFetch<void>(`/api/v1/admin/files/${id}`, { method: "DELETE" }),
+
+  getJobs: async () => USE_MOCK ? (await wait(250), structuredClone(mockJobs)) : apiFetch<ProcessingJob[]>("/api/v1/admin/jobs"),
+  retryJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/retry`, { method: "POST" }),
+  cancelJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/cancel`, { method: "POST" }),
 };
