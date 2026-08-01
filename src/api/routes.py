@@ -1,25 +1,18 @@
-from fastapi import APIRouter, HTTPException
+"""Nơi GOM tất cả router con lại thành 1 router duy nhất cho `main.py`.
 
-from src.agents.graph import agent
-from src.models.schemas import ChatRequest, ChatResponse
+File này KHÔNG chứa endpoint nào. Thêm domain mới thì làm đúng 2 bước:
+
+    1. Tạo `src/api/endpoints/<domain>.py` với biến `router`
+    2. Thêm 2 dòng ở dưới: import + include_router
+
+Nhờ vậy `main.py` không bao giờ phải sửa khi thêm API mới.
+"""
+
+from fastapi import APIRouter
+
+from src.api.endpoints import chat, health
 
 router = APIRouter()
 
-
-@router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest) -> ChatResponse:
-    """Chat với AI agent."""
-    try:
-        result = await agent.ainvoke({"query": request.message})
-        return ChatResponse(
-            response=result.get("response", ""),
-            analysis=result.get("analysis", ""),
-        )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.get("/status")
-async def agent_status():
-    """Kiểm tra trạng thái agent."""
-    return {"status": "ready", "agent": "LangGraph Agent v1.0"}
+router.include_router(health.router)
+router.include_router(chat.router)

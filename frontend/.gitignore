@@ -1,0 +1,13 @@
+# Next.js / Node — bổ sung cho .gitignore ở thư mục gốc
+/node_modules
+/.next/
+/out/
+*.tsbuildinfo
+
+# Biến môi trường — không bao giờ commit
+.env.local
+.env*.local
+
+# Log
+npm-debug.log*
+yarn-error.log*

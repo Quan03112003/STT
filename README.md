@@ -84,14 +84,18 @@ uvicorn src.main:app --reload --port 8000
 │   │   ├── nodes/        #    Node functions
 │   │   └── tools/        #    Agent tools (@tool)
 │   ├── api/              # 🌐 FastAPI Backend
-│   │   └── routes.py     #    API endpoints
+│   │   ├── routes.py     #    Router tổng (gom các router con)
+│   │   └── endpoints/    #    Mỗi domain 1 file (chat.py, health.py...)
 │   ├── models/           # 📋 Pydantic schemas
 │   ├── services/         # 🔧 Business logic (LLM, etc.)
+│   ├── core/             # 🧱 Logging + exception handling
 │   ├── config.py         # ⚙️ Pydantic Settings
 │   └── main.py           # 🚀 App entry point
+├── frontend/             # ⚛️ Next.js App Router (app/, components/, hooks/, lib/)
 ├── tests/                # 🧪 pytest suite
 │   ├── test_agents/      #    Agent/graph tests
-│   └── test_api/         #    API endpoint tests
+│   ├── test_api/         #    API endpoint tests
+│   └── test_services/    #    Service layer tests
 ├── scripts/              # 🔌 AI Logging Hooks
 │   ├── log_hook.py       #    Auto-log cho Claude/Cursor/Codex/Gemini/Copilot
 │   ├── log_antigravity.py#    Antigravity IDE prompt scanner
@@ -108,6 +112,8 @@ uvicorn src.main:app --reload --port 8000
 ├── presentation/         # 🎤 Demo Day slides
 ├── .github/workflows/    # ⚡ CI/CD (GitHub Actions)
 ├── .github/hooks/        # 🪝 Copilot hook config
+├── HUONG_DAN_CAU_TRUC_DU_AN.md # 📐 Quy ước đặt tên & vị trí file (đọc trước khi code)
+├── HUONG_DAN_LUONG_CODE.md     # 🔁 Luồng chạy của 1 request
 ├── Dockerfile            # 🐳 Multi-stage build
 ├── docker-compose.yml    # 🐙 Full stack orchestration
 └── README_boilerplate.md # 📝 README template cho đội của bạn

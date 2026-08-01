@@ -1,10 +1,10 @@
-from pydantic import BaseModel, Field
+"""DEPRECATED — giữ lại để code cũ không vỡ.
 
+Code mới hãy import trực tiếp từ file của domain:
 
-class ChatRequest(BaseModel):
-    message: str = Field(..., min_length=1, max_length=5000, description="Tin nhắn từ user")
+    from src.models.chat import ChatRequest, ChatResponse
+"""
 
+from src.models.chat import ChatRequest, ChatResponse
 
-class ChatResponse(BaseModel):
-    response: str = Field(..., description="Phản hồi từ agent")
-    analysis: str = Field(default="", description="Phân tích nội bộ")
+__all__ = ["ChatRequest", "ChatResponse"]
