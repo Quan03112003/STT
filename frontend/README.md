@@ -50,3 +50,14 @@ Toàn bộ request nằm trong `lib/api.ts`. Component không gọi `fetch()` tr
 - `GET /api/v1/admin/jobs`
 - `POST /api/v1/admin/jobs/{id}/retry`
 - `POST /api/v1/admin/jobs/{id}/cancel`
+
+Tài khoản mock
+Tài khoản Admin:
+
+admin@p034.vn
+123456
+
+Tài khoản User:
+
+user@p034.vn
+123456
