@@ -53,6 +53,27 @@ class BadRequestError(AppError):
     code = "bad_request"
 
 
+class UnauthorizedError(AppError):
+    """Chưa đăng nhập, sai mật khẩu, token hết hạn / bị thu hồi."""
+
+    status_code = 401
+    code = "unauthorized"
+
+
+class ForbiddenError(AppError):
+    """Đã đăng nhập nhưng không đủ quyền (ví dụ endpoint chỉ dành cho admin)."""
+
+    status_code = 403
+    code = "forbidden"
+
+
+class ConflictError(AppError):
+    """Dữ liệu bị trùng (email đã đăng ký, tên nhóm đã tồn tại...)."""
+
+    status_code = 409
+    code = "conflict"
+
+
 class ExternalServiceError(AppError):
     """Gọi dịch vụ ngoài thất bại (OpenAI, Whisper, S3...)."""
 

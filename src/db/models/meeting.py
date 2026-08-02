@@ -1,0 +1,59 @@
+"""Module Meeting — `meetings`, `meeting_participants`, `meeting_notes` (xem `database.md` §6).
+
+⚠️ Module này LÀM SAU CÙNG trong roadmap. Schema ở đây là bản đề xuất, cần CHỐT LẠI
+khi bắt đầu implement (phụ thuộc quyết định LiveKit self-host vs Cloud).
+"""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from src.db.enums import MeetingStatus, pg_enum
+from src.db.session import Base, CreatedAtMixin, uuid_pk
+
+
+class Meeting(CreatedAtMixin, Base):
+    __tablename__ = "meetings"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    host_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    room_name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)  # định danh phòng LiveKit
+    status: Mapped[MeetingStatus] = mapped_column(
+        pg_enum(MeetingStatus, "meeting_status"), nullable=False, default=MeetingStatus.SCHEDULED
+    )
+    # bản ghi âm trên R2 để xem lại / tóm tắt bổ sung sau
+    recording_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    participants: Mapped[list["MeetingParticipant"]] = relationship(
+        back_populates="meeting", cascade="all, delete-orphan"
+    )
+    notes: Mapped[list["MeetingNote"]] = relationship(back_populates="meeting", cascade="all, delete-orphan")
+
+
+class MeetingParticipant(Base):
+    __tablename__ = "meeting_participants"
+
+    meeting_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("meetings.id", ondelete="CASCADE"), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    meeting: Mapped["Meeting"] = relationship(back_populates="participants")
+
+
+class MeetingNote(CreatedAtMixin, Base):
+    """Mảnh note AI sinh NGAY TRONG LÚC họp (real-time), xếp theo dòng thời gian."""
+
+    __tablename__ = "meeting_notes"
+    __table_args__ = (Index("ix_meeting_notes_meeting_created", "meeting_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    meeting_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+
+    meeting: Mapped["Meeting"] = relationship(back_populates="notes")
