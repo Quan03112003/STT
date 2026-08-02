@@ -1,10 +1,19 @@
+import { authStore } from "@/lib/authStore";
 import type { AuthResponse, LoginRequest, RegisterRequest } from "@/types/auth";
 import type { ChatResponse } from "@/types/chat";
 import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
 import type { TranscriptionResult } from "@/types/voice";
 
-const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+
+/**
+ * Cờ mock tách theo domain vì backend mới xong phần auth.
+ * - `USE_MOCK`      → admin / voice / chat: backend CHƯA có endpoint, vẫn chạy dữ liệu giả.
+ * - `USE_MOCK_AUTH` → auth: backend ĐÃ có, mặc định gọi thật. Đặt
+ *   `NEXT_PUBLIC_USE_MOCK_AUTH=true` nếu muốn dựng UI mà không cần bật server.
+ */
 export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false";
+export const USE_MOCK_AUTH = process.env.NEXT_PUBLIC_USE_MOCK_AUTH === "true";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -13,40 +22,80 @@ export class ApiError extends Error {
   }
 }
 
-function getToken() {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("access_token");
-}
-
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+/** `credentials: "include"` là bắt buộc — nếu thiếu, cookie refresh_token không bao giờ được gửi/nhận. */
+async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
   const isForm = init?.body instanceof FormData;
-  const token = getToken();
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const token = authStore.getToken();
+  return fetch(`${API_BASE_URL}${path}`, {
     ...init,
+    credentials: "include",
     headers: {
       ...(isForm ? {} : { "Content-Type": "application/json" }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },
   });
+}
 
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new ApiError(response.status, String(body?.error?.message ?? body?.detail ?? response.statusText));
+async function toError(response: Response): Promise<ApiError> {
+  const body = await response.json().catch(() => null);
+  return new ApiError(response.status, String(body?.error?.message ?? body?.detail ?? response.statusText));
+}
+
+/**
+ * Gọi API kèm cơ chế tự làm mới token.
+ *
+ * Access token chỉ sống 15 phút. Khi nó hết hạn backend trả 401 → thử `refresh`
+ * đúng MỘT lần rồi gọi lại request cũ. Refresh cũng hỏng thì coi như hết phiên.
+ */
+async function apiFetch<T>(path: string, init?: RequestInit, allowRetry = true): Promise<T> {
+  let response = await rawFetch(path, init);
+
+  if (response.status === 401 && allowRetry && authStore.getToken()) {
+    const renewed = await refreshSession();
+    if (!renewed) throw await toError(response);
+    response = await rawFetch(path, init);
   }
+
+  if (!response.ok) throw await toError(response);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+/**
+ * Đổi refresh cookie lấy access token mới và nạp vào `authStore`.
+ * Trả `false` khi chưa đăng nhập / phiên đã hết — người gọi tự quyết định đá về `/login`.
+ */
+export async function refreshSession(): Promise<boolean> {
+  if (USE_MOCK_AUTH) return false;
+  try {
+    const response = await rawFetch("/api/v1/auth/refresh", { method: "POST" });
+    if (!response.ok) {
+      authStore.clear();
+      return false;
+    }
+    const data = (await response.json()) as AuthResponse;
+    authStore.set(data.access_token, data.user);
+    return true;
+  } catch {
+    authStore.clear();
+    return false;
+  }
 }
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const mockAuth = (email: string): AuthResponse => ({
   access_token: "mock-jwt-token",
   token_type: "bearer",
+  expires_in: 900,
   user: {
     id: "mock-user",
     full_name: email.startsWith("admin") ? "Quản trị viên" : "Nguyễn Mạnh Thắng",
     email,
-    role: email.startsWith("admin") ? "ADMIN" : "USER",
+    avatar_url: null,
+    role: email.startsWith("admin") ? "admin" : "user",
+    is_active: true,
+    created_at: new Date().toISOString(),
   },
 });
 
@@ -72,10 +121,17 @@ const mockJobs: ProcessingJob[] = [
 ];
 
 export const api = {
-  login: async (payload: LoginRequest) => USE_MOCK ? (await wait(500), mockAuth(payload.email)) : apiFetch<AuthResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify(payload) }),
-  register: async (payload: RegisterRequest) => USE_MOCK ? (await wait(600), mockAuth(payload.email)) : apiFetch<AuthResponse>("/api/v1/auth/register", { method: "POST", body: JSON.stringify(payload) }),
-  googleLogin: async (credential: string) => USE_MOCK ? (await wait(500), mockAuth("user@gmail.com")) : apiFetch<AuthResponse>("/api/v1/auth/google", { method: "POST", body: JSON.stringify({ credential }) }),
-  me: async () => USE_MOCK ? mockAuth("user@p034.vn").user : apiFetch<AuthResponse["user"]>("/api/v1/auth/me"),
+  login: async (payload: LoginRequest) => USE_MOCK_AUTH ? (await wait(500), mockAuth(payload.email)) : apiFetch<AuthResponse>("/api/v1/auth/login", { method: "POST", body: JSON.stringify(payload) }),
+  register: async (payload: RegisterRequest) => USE_MOCK_AUTH ? (await wait(600), mockAuth(payload.email)) : apiFetch<AuthResponse>("/api/v1/auth/register", { method: "POST", body: JSON.stringify(payload) }),
+  me: async () => USE_MOCK_AUTH ? mockAuth("user@p034.vn").user : apiFetch<AuthResponse["user"]>("/api/v1/auth/me"),
+  logout: async () => USE_MOCK_AUTH ? (await wait(150), undefined) : apiFetch<void>("/api/v1/auth/logout", { method: "POST" }),
+
+  /**
+   * Google dùng flow authorization code (claude.md §3) nên KHÔNG gọi bằng fetch:
+   * phải điều hướng cả trình duyệt sang backend → Google → backend callback,
+   * backend set refresh cookie rồi đưa về `/auth/callback` của frontend.
+   */
+  googleLoginUrl: () => `${API_BASE_URL}/api/v1/auth/google/login`,
 
   sendChat: async (message: string) => USE_MOCK
     ? (await wait(650), { response: `Tôi đã nhận được: “${message}”. Tôi có thể tóm tắt, rút ra việc cần làm hoặc tạo kế hoạch từ nội dung này.`, analysis: "mock" })

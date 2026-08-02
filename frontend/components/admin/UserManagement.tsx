@@ -8,7 +8,8 @@ import { Icon } from "@/components/ui/Icon";
 import { Modal } from "@/components/ui/Modal";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
-const emptyForm = { fullName: "", email: "", password: "", role: "USER" as const };
+// `as AdminUser["role"]` chứ không phải `as const`: select cho đổi sang ADMIN nên kiểu phải là cả union.
+const emptyForm = { fullName: "", email: "", password: "", role: "USER" as AdminUser["role"] };
 
 export function UserManagement() {
   const [users, setUsers] = useState<AdminUser[]>([]);

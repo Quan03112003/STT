@@ -4,8 +4,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Icon, type IconName } from "@/components/ui/Icon";
+import { logout as endSession, useSession } from "@/hooks/useAuth";
+import { USE_MOCK_AUTH } from "@/lib/api";
 import { cx } from "@/lib/utils";
-import type { AuthUser } from "@/types/auth";
 
 const userNav: { href: string; label: string; icon: IconName }[] = [
   { href: "/dashboard", label: "Tổng quan", icon: "home" },
@@ -24,27 +25,20 @@ export function AppShell({ role, children }: { role: "user" | "admin"; children:
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const { user, ready } = useSession();
   const nav = role === "admin" ? adminNav : userNav;
 
+  // Chặn truy cập: chưa đăng nhập → /login; user thường mà vào /admin → trả về /dashboard.
   useEffect(() => {
-    const raw = localStorage.getItem("auth_user");
-    if (!raw) {
-      if (process.env.NEXT_PUBLIC_USE_MOCK === "false") router.replace("/login");
-      else setUser({ id: "mock", full_name: role === "admin" ? "Quản trị viên" : "Nguyễn Mạnh Thắng", email: role === "admin" ? "admin@p034.vn" : "user@p034.vn", role: role === "admin" ? "ADMIN" : "USER" });
-      return;
-    }
-    try {
-      const parsed = JSON.parse(raw) as AuthUser;
-      if (role === "admin" && parsed.role !== "ADMIN") { router.replace("/dashboard"); return; }
-      setUser(parsed);
-    } catch { localStorage.removeItem("auth_user"); router.replace("/login"); }
-  }, [role, router]);
+    if (!ready || USE_MOCK_AUTH) return;
+    if (!user) { router.replace("/login"); return; }
+    if (role === "admin" && user.role !== "admin") router.replace("/dashboard");
+  }, [ready, user, role, router]);
 
   useEffect(() => { setMobileOpen(false); }, [pathname]);
 
   const initials = useMemo(() => (user?.full_name ?? "User").split(" ").slice(-2).map((part) => part[0]).join("").toUpperCase(), [user]);
-  function logout() { localStorage.removeItem("access_token"); localStorage.removeItem("auth_user"); router.replace("/login"); }
+  async function logout() { await endSession(); router.replace("/login"); }
 
   return <div className="app-shell">
     <aside className={cx("sidebar", mobileOpen && "sidebar-open")}>

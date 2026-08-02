@@ -15,7 +15,7 @@ export function AuthPanel({ mode }: { mode: "login" | "register" }) {
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     const user = await submit(mode, form);
-    if (user) router.push(user.role === "ADMIN" ? "/admin" : "/dashboard");
+    if (user) router.push(user.role === "admin" ? "/admin" : "/dashboard");
   }
   return <main className="auth-page">
     <section className="auth-visual">
@@ -28,12 +28,12 @@ export function AuthPanel({ mode }: { mode: "login" | "register" }) {
       <form className="auth-form" onSubmit={onSubmit}>
         {isRegister && <label>Họ và tên<input required value={form.fullName} onChange={e=>setForm({...form,fullName:e.target.value})} placeholder="Nguyễn Văn A"/></label>}
         <label>Email<input required type="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})} placeholder="you@example.com"/></label>
-        <label><span className="label-row">Mật khẩu{!isRegister && <a href="#">Quên mật khẩu?</a>}</span><input required minLength={6} type="password" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} placeholder="••••••••"/></label>
-        {isRegister && <label>Xác nhận mật khẩu<input required minLength={6} type="password" value={form.confirmPassword} onChange={e=>setForm({...form,confirmPassword:e.target.value})} placeholder="••••••••"/></label>}
+        <label><span className="label-row">Mật khẩu{!isRegister && <a href="#">Quên mật khẩu?</a>}</span><input required minLength={8} type="password" value={form.password} onChange={e=>setForm({...form,password:e.target.value})} placeholder="••••••••"/></label>
+        {isRegister && <label>Xác nhận mật khẩu<input required minLength={8} type="password" value={form.confirmPassword} onChange={e=>setForm({...form,confirmPassword:e.target.value})} placeholder="••••••••"/></label>}
         {error && <p className="form-error">{error}</p>}
         <Button size="lg" type="submit" disabled={loading}>{loading ? "Đang xử lý..." : isRegister ? "Tạo tài khoản" : "Đăng nhập"}<Icon name="arrow" size={18}/></Button>
       </form>
-      <div className="divider"><span>hoặc tiếp tục với</span></div><Button variant="secondary" size="lg" type="button" disabled={loading} onClick={async()=>{const user=await googleLogin();if(user)router.push(user.role==="ADMIN"?"/admin":"/dashboard")}}><Icon name="google" size={19}/> Đăng nhập với Google</Button>
+      <div className="divider"><span>hoặc tiếp tục với</span></div><Button variant="secondary" size="lg" type="button" disabled={loading} onClick={googleLogin}><Icon name="google" size={19}/> Đăng nhập với Google</Button>
       <p className="auth-switch">{isRegister ? "Đã có tài khoản?" : "Chưa có tài khoản?"} <Link href={isRegister ? "/login" : "/register"}>{isRegister ? "Đăng nhập" : "Đăng ký miễn phí"}</Link></p>
     </div></section>
   </main>;
