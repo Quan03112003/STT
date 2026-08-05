@@ -8,7 +8,24 @@ python-dotenv>=1.0.0
 # AI / LangChain
 langchain>=0.3.0
 langchain-openai>=0.3.0
+langchain-google-genai>=2.0.0
+langchain-ollama>=0.2.0
 langgraph>=0.2.0
+
+# Local LLM (Qwen2.5-3B via transformers, 4-bit GPU)
+torch>=2.2.0
+transformers>=4.45.0
+accelerate>=0.34.0
+bitsandbytes>=0.43.0
+sentencepiece>=0.2.0
+
+# Speech-to-text (Whisper local) + khử tiếng ồn / nhạc nền
+faster-whisper>=1.0.0
+noisereduce>=3.0.0
+scipy>=1.11.0
+
+# Dev: tạo audio test tiếng Việt (giọng vi-VN của Microsoft Edge)
+edge-tts>=6.1.0
 
 # Database (uncomment as needed)
 # sqlalchemy>=2.0.0
