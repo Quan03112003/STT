@@ -183,6 +183,55 @@ async def test_endpoint_admin_chan_user_thuong(api, db_session):
 
 
 @pytest.mark.asyncio
+async def test_contacts_tra_ve_cac_user_khac(api):
+    first = await _register(api, email="first@example.com", full_name="User First")
+    token = first.json()["access_token"]
+
+    await _register(api, email="second@example.com", full_name="User Second")
+
+    resp = await api.get("/api/v1/auth/contacts", headers={"Authorization": f"Bearer {token}"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert len(body) == 1
+    assert body[0]["email"] == "second@example.com"
+    assert body[0]["full_name"] == "User Second"
+
+
+@pytest.mark.asyncio
+async def test_chat_direct_message_duoc_luu_va_tra_ve(api):
+    first = await _register(api, email="first@example.com", full_name="User First")
+    first_token = first.json()["access_token"]
+
+    second = await _register(api, email="second@example.com", full_name="User Second")
+    second_id = second.json()["user"]["id"]
+
+    create_conv = await api.post(
+        "/api/v1/chat/conversations",
+        headers={"Authorization": f"Bearer {first_token}"},
+        json={"participant_id": second_id},
+    )
+    assert create_conv.status_code == 200
+    conversation_id = create_conv.json()["id"]
+
+    send = await api.post(
+        f"/api/v1/chat/conversations/{conversation_id}/messages",
+        headers={"Authorization": f"Bearer {first_token}"},
+        json={"content": "Xin chào"},
+    )
+
+    assert send.status_code == 200
+    assert send.json()["content"] == "Xin chào"
+
+    history = await api.get(
+        f"/api/v1/chat/conversations/{conversation_id}/messages",
+        headers={"Authorization": f"Bearer {first_token}"},
+    )
+    assert history.status_code == 200
+    assert len(history.json()) == 1
+
+
+@pytest.mark.asyncio
 async def test_google_login_redirect_sang_google(api, monkeypatch):
     from src.config import get_settings
 

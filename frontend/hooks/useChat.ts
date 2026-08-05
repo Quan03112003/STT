@@ -10,7 +10,7 @@
 import { useCallback, useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
-import type { Message } from "@/types/chat";
+import type { ChatMessage, Message } from "@/types/chat";
 
 export function useChat() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -25,14 +25,32 @@ export function useChat() {
     setIsLoading(true);
     setMessages((prev) => [
       ...prev,
-      { id: crypto.randomUUID(), role: "user", content: text, createdAt: Date.now() },
+      {
+        id: crypto.randomUUID(),
+        conversation_id: "",
+        sender_id: null,
+        sender_role: "user",
+        type: "text",
+        content: text,
+        created_at: new Date().toISOString(),
+        sender_name: "Bạn",
+      } satisfies ChatMessage,
     ]);
 
     try {
       const data = await api.sendChat(text);
       setMessages((prev) => [
         ...prev,
-        { id: crypto.randomUUID(), role: "assistant", content: data.response, createdAt: Date.now() },
+        {
+          id: crypto.randomUUID(),
+          conversation_id: "",
+          sender_id: null,
+          sender_role: "assistant_ai",
+          type: "text",
+          content: data.response,
+          created_at: new Date().toISOString(),
+          sender_name: "AI Companion",
+        } satisfies ChatMessage,
       ]);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Không kết nối được tới server");

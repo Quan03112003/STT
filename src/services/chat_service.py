@@ -9,10 +9,18 @@ Nguyên tắc:
 - Endpoint gọi service, service gọi agent/DB/API ngoài — không nhảy cóc.
 """
 
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
 from src.agents.graph import agent
-from src.core.exceptions import ExternalServiceError
+from src.core.exceptions import BadRequestError, ConflictError, ExternalServiceError, ForbiddenError, NotFoundError
 from src.core.logging import get_logger
-from src.models.chat import ChatResponse
+from src.db.enums import ConversationType, MessageSenderRole, MessageType
+from src.db.models import Conversation, ConversationMember, Message, User
+from src.models.chat import ChatResponse, ConversationMembersResponse, ConversationParticipantResponse, ConversationSummaryResponse, MessageResponse, SendMessageRequest
 
 logger = get_logger(__name__)
 
@@ -29,4 +37,336 @@ async def handle_chat(message: str) -> ChatResponse:
     return ChatResponse(
         response=result.get("response", ""),
         analysis=result.get("analysis", ""),
+    )
+
+
+def list_conversations_for_user(db: Session, user_id: uuid.UUID) -> list[ConversationSummaryResponse]:
+    """Danh sách các cuộc trò chuyện của user, mới nhất trước."""
+    conversation_ids: set[uuid.UUID] = set()
+
+    member_ids_stmt = (
+        select(Conversation.id)
+        .join(Conversation.members)
+        .where(ConversationMember.user_id == user_id, Conversation.deleted_at.is_(None))
+        .distinct()
+    )
+    conversation_ids.update(conversation_id for conversation_id in db.scalars(member_ids_stmt).all() if conversation_id is not None)
+
+    message_ids_stmt = (
+        select(Message.conversation_id)
+        .where(Message.sender_id == user_id, Message.deleted_at.is_(None))
+        .distinct()
+    )
+    conversation_ids.update(conversation_id for conversation_id in db.scalars(message_ids_stmt).all() if conversation_id is not None)
+
+    created_ids_stmt = (
+        select(Conversation.id)
+        .where(Conversation.created_by == user_id, Conversation.deleted_at.is_(None))
+        .distinct()
+    )
+    conversation_ids.update(conversation_id for conversation_id in db.scalars(created_ids_stmt).all() if conversation_id is not None)
+
+    conversations = [db.get(Conversation, conversation_id) for conversation_id in conversation_ids]
+    conversations = [conversation for conversation in conversations if conversation is not None]
+    conversations.sort(key=lambda conversation: conversation.created_at, reverse=True)
+
+    results: list[ConversationSummaryResponse] = []
+    for conversation in conversations:
+        participant_user = None
+        if conversation.type == ConversationType.DIRECT:
+            other_member_id = next((member.user_id for member in conversation.members if member.user_id != user_id), None)
+            participant_user = db.get(User, other_member_id) if other_member_id is not None else None
+
+        last_message = (
+            db.scalar(
+                select(Message)
+                .where(Message.conversation_id == conversation.id, Message.deleted_at.is_(None))
+                .order_by(Message.created_at.desc())
+                .limit(1)
+            )
+            if conversation.id is not None
+            else None
+        )
+
+        latest_activity_at = max(
+            [conversation.created_at, *( [last_message.created_at] if last_message is not None else [] )],
+            default=conversation.created_at,
+        )
+
+        results.append(
+            ConversationSummaryResponse(
+                id=conversation.id,
+                type=conversation.type.value,
+                name=conversation.name,
+                created_at=conversation.created_at,
+                updated_at=latest_activity_at,
+                partner=_to_participant(participant_user),
+                last_message=last_message.content if last_message is not None else None,
+            )
+        )
+
+    results.sort(key=lambda item: item.updated_at, reverse=True)
+    return results
+
+
+def get_or_create_direct_conversation(db: Session, user_id: uuid.UUID, participant_id: uuid.UUID) -> ConversationSummaryResponse:
+    """Tạo hoặc lấy cuộc chat 1-1 giữa 2 user."""
+    if user_id == participant_id:
+        raise BadRequestError("Không thể bắt đầu chat với chính mình")
+
+    participant = db.get(User, participant_id)
+    if participant is None or not participant.is_active:
+        raise NotFoundError("Không tìm thấy người dùng để chat")
+
+    existing_conversation = _find_direct_conversation_for_users(db, user_id, participant_id)
+    if existing_conversation is not None:
+        return ConversationSummaryResponse(
+            id=existing_conversation.id,
+            type=existing_conversation.type.value,
+            name=existing_conversation.name,
+            created_at=existing_conversation.created_at,
+            updated_at=_get_latest_activity_at(db, existing_conversation.id, existing_conversation.created_at),
+            partner=_to_participant(db.get(User, participant_id)),
+            last_message=_get_last_message_content(db, existing_conversation.id),
+        )
+
+    conversation = Conversation(type=ConversationType.DIRECT, created_by=user_id)
+    db.add(conversation)
+    db.flush()
+
+    db.add(ConversationMember(conversation_id=conversation.id, user_id=user_id, joined_at=datetime.now(UTC)))
+    db.add(ConversationMember(conversation_id=conversation.id, user_id=participant_id, joined_at=datetime.now(UTC)))
+    db.commit()
+    db.refresh(conversation)
+
+    return ConversationSummaryResponse(
+        id=conversation.id,
+        type=conversation.type.value,
+        name=conversation.name,
+        created_at=conversation.created_at,
+        updated_at=conversation.created_at,
+        partner=_to_participant(participant),
+        last_message=None,
+    )
+
+
+def create_group_conversation(db: Session, user_id: uuid.UUID, member_ids: list[uuid.UUID], name: str | None = None) -> ConversationSummaryResponse:
+    """Tạo cuộc chat nhóm với danh sách thành viên."""
+    if not member_ids or len(member_ids) < 2:
+        raise BadRequestError("Chọn ít nhất 2 người để tạo nhóm chat")
+
+    user_ids = set(member_ids)
+    user_ids.add(user_id)
+
+    participants = db.scalars(select(User).where(User.id.in_(list(user_ids)), User.is_active.is_(True))).all()
+    if len(participants) != len(user_ids):
+        raise NotFoundError("Có người dùng không tồn tại hoặc đã bị vô hiệu hóa")
+
+    if name is None or name.strip() == "":
+        participant_names = [user.full_name for user in participants if user.id != user_id]
+        if len(participant_names) == 2:
+            name = f"Nhóm {participant_names[0]} & {participant_names[1]}"
+        elif len(participant_names) > 2:
+            name = f"Nhóm {participant_names[0]}, {participant_names[1]} và {len(participant_names) - 2} người khác"
+        else:
+            name = "Nhóm chat"
+
+    conversation = Conversation(type=ConversationType.GROUP, name=name, created_by=user_id)
+    db.add(conversation)
+    db.flush()
+
+    now = datetime.now(UTC)
+    for member_id in user_ids:
+        db.add(ConversationMember(conversation_id=conversation.id, user_id=member_id, joined_at=now))
+
+    db.commit()
+    db.refresh(conversation)
+
+    return ConversationSummaryResponse(
+        id=conversation.id,
+        type=conversation.type.value,
+        name=conversation.name,
+        created_at=conversation.created_at,
+        updated_at=conversation.created_at,
+        partner=None,
+        last_message=None,
+    )
+
+
+def get_group_members(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID) -> ConversationMembersResponse:
+    conversation = _get_group_conversation_for_user(db, user_id, conversation_id)
+    return _to_members_response(db, conversation, user_id)
+
+
+def add_group_member(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID, member_id: uuid.UUID) -> ConversationMembersResponse:
+    conversation = _get_group_conversation_for_user(db, user_id, conversation_id)
+    _ensure_can_manage_members(conversation, user_id)
+
+    member = db.get(User, member_id)
+    if member is None or not member.is_active:
+        raise NotFoundError("Không tìm thấy người dùng để thêm vào nhóm")
+    if any(existing.user_id == member_id for existing in conversation.members):
+        raise ConflictError("Người dùng này đã là thành viên của nhóm")
+
+    db.add(ConversationMember(conversation_id=conversation.id, user_id=member_id, joined_at=datetime.now(UTC)))
+    db.commit()
+    db.refresh(conversation)
+    return _to_members_response(db, conversation, user_id)
+
+
+def remove_group_member(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID, member_id: uuid.UUID) -> None:
+    conversation = _get_group_conversation_for_user(db, user_id, conversation_id)
+    _ensure_can_manage_members(conversation, user_id)
+    if member_id == user_id:
+        raise BadRequestError("Người tạo nhóm không thể tự xóa mình")
+
+    membership = next((member for member in conversation.members if member.user_id == member_id), None)
+    if membership is None:
+        raise NotFoundError("Người dùng không phải thành viên của nhóm")
+
+    db.delete(membership)
+    db.commit()
+
+
+def get_messages_for_conversation(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID) -> list[MessageResponse]:
+    """Lấy lịch sử tin nhắn của 1 cuộc trò chuyện."""
+    conversation = _get_conversation_for_user(db, user_id, conversation_id)
+    messages = (
+        db.scalars(
+            select(Message)
+            .where(Message.conversation_id == conversation.id, Message.deleted_at.is_(None))
+            .order_by(Message.created_at.asc())
+        )
+        .all()
+    )
+
+    return [_to_message_response(db, message) for message in messages]
+
+
+def create_message(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID, payload: SendMessageRequest) -> MessageResponse:
+    """Lưu tin nhắn mới vào database."""
+    conversation = _get_conversation_for_user(db, user_id, conversation_id)
+    message_type = MessageType.TEXT if payload.type.lower() == "text" else MessageType.VOICE
+
+    message = Message(
+        conversation_id=conversation.id,
+        sender_id=user_id,
+        sender_role=MessageSenderRole.USER,
+        type=message_type,
+        content=payload.content,
+    )
+    db.add(message)
+    db.commit()
+    db.refresh(message)
+    return _to_message_response(db, message)
+
+
+def _find_direct_conversation_for_users(db: Session, user_id: uuid.UUID, participant_id: uuid.UUID) -> Conversation | None:
+    """Tìm cuộc chat 1-1 giữa 2 user, tránh tạo trùng khi người dùng đã có hội thoại với nhau."""
+    matching_ids_stmt = (
+        select(Conversation.id)
+        .join(Conversation.members)
+        .where(
+            Conversation.type == ConversationType.DIRECT,
+            Conversation.deleted_at.is_(None),
+            ConversationMember.user_id.in_([user_id, participant_id]),
+        )
+        .group_by(Conversation.id)
+        .having(func.count(func.distinct(ConversationMember.user_id)) == 2)
+    )
+
+    conversation_id = db.scalar(matching_ids_stmt)
+    if conversation_id is None:
+        return None
+    return db.get(Conversation, conversation_id)
+
+
+def _get_last_message_content(db: Session, conversation_id: uuid.UUID | None) -> str | None:
+    if conversation_id is None:
+        return None
+    last_message = _get_last_message(db, conversation_id)
+    return last_message.content if last_message is not None else None
+
+
+def _get_latest_activity_at(db: Session, conversation_id: uuid.UUID | None, fallback: datetime) -> datetime:
+    if conversation_id is None:
+        return fallback
+    last_message = _get_last_message(db, conversation_id)
+    if last_message is None:
+        return fallback
+    return max(fallback, last_message.created_at)
+
+
+def _get_last_message(db: Session, conversation_id: uuid.UUID | None) -> Message | None:
+    if conversation_id is None:
+        return None
+    return db.scalar(
+        select(Message)
+        .where(Message.conversation_id == conversation_id, Message.deleted_at.is_(None))
+        .order_by(Message.created_at.desc())
+        .limit(1)
+    )
+
+
+def _get_conversation_for_user(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID) -> Conversation:
+    stmt = (
+        select(Conversation)
+        .join(Conversation.members)
+        .where(Conversation.id == conversation_id, ConversationMember.user_id == user_id)
+    )
+    conversation = db.scalar(stmt)
+    if conversation is None:
+        raise NotFoundError("Không tìm thấy cuộc trò chuyện")
+    return conversation
+
+
+def _get_group_conversation_for_user(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID) -> Conversation:
+    conversation = _get_conversation_for_user(db, user_id, conversation_id)
+    if conversation.type != ConversationType.GROUP:
+        raise BadRequestError("Chỉ có thể quản lý thành viên của nhóm chat")
+    return conversation
+
+
+def _ensure_can_manage_members(conversation: Conversation, user_id: uuid.UUID) -> None:
+    if conversation.created_by != user_id:
+        raise ForbiddenError("Chỉ người tạo nhóm mới có thể quản lý thành viên")
+
+
+def _to_members_response(db: Session, conversation: Conversation, user_id: uuid.UUID) -> ConversationMembersResponse:
+    members = [
+        participant
+        for participant in (_to_participant(db.get(User, membership.user_id)) for membership in conversation.members)
+        if participant is not None
+    ]
+    members.sort(key=lambda member: member.full_name.casefold())
+    return ConversationMembersResponse(
+        members=members,
+        can_manage_members=conversation.created_by == user_id,
+        manager_id=conversation.created_by,
+    )
+
+
+def _to_participant(user: User | None) -> ConversationParticipantResponse | None:
+    if user is None:
+        return None
+    return ConversationParticipantResponse(
+        id=user.id,
+        email=user.email,
+        full_name=user.full_name,
+        avatar_url=user.avatar_url,
+        role=user.role.value,
+    )
+
+
+def _to_message_response(db: Session, message: Message) -> MessageResponse:
+    sender_user = db.get(User, message.sender_id) if message.sender_id is not None else None
+    return MessageResponse(
+        id=message.id,
+        conversation_id=message.conversation_id,
+        sender_id=message.sender_id,
+        sender_role=message.sender_role.value,
+        type=message.type.value,
+        content=message.content,
+        created_at=message.created_at,
+        sender_name=sender_user.full_name if sender_user is not None else None,
     )

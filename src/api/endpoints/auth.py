@@ -101,6 +101,34 @@ def me(user: CurrentUser) -> UserResponse:
 
 
 @router.get(
+    "/contacts",
+    response_model=list[UserResponse],
+    summary="Danh sách người dùng để bắt đầu chat riêng",
+    responses={401: {"model": ErrorResponse, "description": "Chưa đăng nhập"}},
+)
+def list_contacts(
+    db: DbSession,
+    user: CurrentUser,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    search: str | None = Query(default=None, description="Tìm theo tên hoặc email"),
+) -> list[UserResponse]:
+    """Trả danh sách người dùng khác đang hoạt động để hiện trong sidebar chat."""
+    users = auth_service.list_users(db, limit=limit, offset=offset)
+    normalized_search = (search or "").strip().lower()
+    filtered = [
+        u
+        for u in users
+        if u.id != user.id and u.is_active and (
+            not normalized_search
+            or normalized_search in u.full_name.lower()
+            or normalized_search in u.email.lower()
+        )
+    ]
+    return [UserResponse.model_validate(u) for u in filtered]
+
+
+@router.get(
     "/users",
     response_model=list[UserResponse],
     summary="Danh sách người dùng (chỉ admin)",

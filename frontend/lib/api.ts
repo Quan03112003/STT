@@ -1,18 +1,17 @@
 import { authStore } from "@/lib/authStore";
-import type { AuthResponse, LoginRequest, RegisterRequest } from "@/types/auth";
-import type { ChatResponse } from "@/types/chat";
+import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/types/auth";
+import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
 import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
 import type { TranscriptionResult } from "@/types/voice";
 
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 /**
- * Cờ mock tách theo domain vì backend mới xong phần auth.
- * - `USE_MOCK`      → admin / voice / chat: backend CHƯA có endpoint, vẫn chạy dữ liệu giả.
- * - `USE_MOCK_AUTH` → auth: backend ĐÃ có, mặc định gọi thật. Đặt
- *   `NEXT_PUBLIC_USE_MOCK_AUTH=true` nếu muốn dựng UI mà không cần bật server.
+ * Cờ mock dùng cho các màn đang chưa có backend thật.
+ * Mặc định để false để frontend ưu tiên gọi API thật.
+ * Chỉ bật khi cần test UI offline bằng biến `NEXT_PUBLIC_USE_MOCK=true`.
  */
-export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK !== "false";
+export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true";
 export const USE_MOCK_AUTH = process.env.NEXT_PUBLIC_USE_MOCK_AUTH === "true";
 
 export class ApiError extends Error {
@@ -125,6 +124,19 @@ export const api = {
   register: async (payload: RegisterRequest) => USE_MOCK_AUTH ? (await wait(600), mockAuth(payload.email)) : apiFetch<AuthResponse>("/api/v1/auth/register", { method: "POST", body: JSON.stringify(payload) }),
   me: async () => USE_MOCK_AUTH ? mockAuth("user@p034.vn").user : apiFetch<AuthResponse["user"]>("/api/v1/auth/me"),
   logout: async () => USE_MOCK_AUTH ? (await wait(150), undefined) : apiFetch<void>("/api/v1/auth/logout", { method: "POST" }),
+  getContacts: async (search?: string) => USE_MOCK
+    ? (await wait(250), [
+        { id: "contact-1", full_name: "Nguyễn Mạnh Thắng", email: "thang@p034.vn", avatar_url: null, role: "user", is_active: true, created_at: new Date().toISOString() },
+        { id: "contact-2", full_name: "Vũ Sơn Quý", email: "quy@p034.vn", avatar_url: null, role: "admin", is_active: true, created_at: new Date().toISOString() },
+      ] satisfies AuthUser[])
+    : apiFetch<AuthUser[]>(search ? `/api/v1/auth/contacts?search=${encodeURIComponent(search)}` : "/api/v1/auth/contacts"),
+  getConversations: async () => apiFetch<ConversationSummary[]>("/api/v1/chat/conversations"),
+  createConversation: async (payload: { participant_id?: string; member_ids?: string[]; name?: string }) => apiFetch<ConversationSummary>("/api/v1/chat/conversations", { method: "POST", body: JSON.stringify(payload) }),
+  getConversationMembers: async (conversationId: string) => apiFetch<ConversationMembers>(`/api/v1/chat/conversations/${conversationId}/members`),
+  addConversationMember: async (conversationId: string, userId: string) => apiFetch<ConversationMembers>(`/api/v1/chat/conversations/${conversationId}/members`, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
+  removeConversationMember: async (conversationId: string, userId: string) => apiFetch<void>(`/api/v1/chat/conversations/${conversationId}/members/${userId}`, { method: "DELETE" }),
+  getConversationMessages: async (conversationId: string) => apiFetch<ChatMessage[]>(`/api/v1/chat/conversations/${conversationId}/messages`),
+  sendConversationMessage: async (conversationId: string, content: string) => apiFetch<ChatMessage>(`/api/v1/chat/conversations/${conversationId}/messages`, { method: "POST", body: JSON.stringify({ content, type: "text" }) }),
 
   /**
    * Google dùng flow authorization code (claude.md §3) nên KHÔNG gọi bằng fetch:

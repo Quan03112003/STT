@@ -16,10 +16,43 @@ export interface ChatResponse {
   analysis: string;
 }
 
-/** Tin nhắn hiển thị trên UI (chỉ tồn tại ở frontend). */
-export interface Message {
+export interface ConversationParticipant {
   id: string;
-  role: "user" | "assistant";
-  content: string;
-  createdAt: number;
+  email: string;
+  full_name: string;
+  avatar_url: string | null;
+  role: "admin" | "user";
 }
+
+export interface ConversationMembers {
+  members: ConversationParticipant[];
+  can_manage_members: boolean;
+  manager_id: string | null;
+}
+
+export interface ConversationSummary {
+  id: string;
+  type: "direct" | "group" | "assistant";
+  name: string | null;
+  created_at: string;
+  updated_at: string;
+  partner: ConversationParticipant | null;
+  last_message: string | null;
+}
+
+export interface ChatMessage {
+  id: string;
+  conversation_id: string;
+  sender_id: string | null;
+  sender_role: "user" | "group_ai" | "assistant_ai";
+  type: "text" | "voice";
+  content: string | null;
+  created_at: string;
+  sender_name: string | null;
+}
+
+export type CreateConversationPayload =
+  | { participant_id: string }
+  | { member_ids: string[]; name?: string };
+
+export type Message = ChatMessage;

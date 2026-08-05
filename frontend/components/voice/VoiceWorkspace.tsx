@@ -38,7 +38,86 @@ export function VoiceWorkspace() {
         {error && <p className="form-error">{error}</p>}
         <Button size="lg" disabled={!file || status === "processing"} onClick={start}><Icon name="sparkles" size={18}/>{status === "processing" ? "Đang xử lý..." : "Bắt đầu phân tích"}</Button>
       </div>
-      <aside className="panel process-guide"><div className="panel-head"><div><span className="eyebrow">QUY TRÌNH</span><h3>AI sẽ làm gì?</h3></div></div>{[["upload","Tải và kiểm tra file","Xác thực định dạng, dung lượng"],["audio","Speech-to-Text","Chuyển giọng nói thành văn bản"],["sparkles","AI Summary","Tóm tắt ý chính và công việc"]].map(([icon,title,desc], index) => <div className="guide-step" key={title}><span>{index + 1}</span><i><Icon name={icon as "upload" | "audio" | "sparkles"}/></i><div><b>{title}</b><small>{desc}</small></div></div>)}</aside>
+      <aside className="panel process-guide">
+        <div className="process-guide-header">
+          <div>
+            <span className="eyebrow">QUY TRÌNH XỬ LÝ</span>
+            <h3>AI sẽ làm gì với file?</h3>
+            <p>
+              File của bạn sẽ đi qua ba bước xử lý tự động trước khi tạo
+              transcript và bản tóm tắt.
+            </p>
+          </div>
+
+          <span className="process-status" aria-label="Hệ thống sẵn sàng">
+            <span aria-hidden="true" />
+            Sẵn sàng
+          </span>
+        </div>
+
+        <div className="process-timeline">
+          {[
+            {
+              icon: "upload" as const,
+              title: "Tải và kiểm tra file",
+              description:
+                "Kiểm tra định dạng, dung lượng và tính hợp lệ của file đầu vào.",
+              label: "Kiểm tra đầu vào",
+            },
+            {
+              icon: "audio" as const,
+              title: "Speech-to-Text",
+              description:
+                "Nhận diện giọng nói và chuyển toàn bộ nội dung thành văn bản.",
+              label: "Chuyển đổi nội dung",
+            },
+            {
+              icon: "sparkles" as const,
+              title: "AI Summary",
+              description:
+                "Phân tích transcript, tóm tắt ý chính và trích xuất công việc.",
+              label: "Phân tích bằng AI",
+            },
+          ].map((step, index, steps) => (
+            <div className="process-step" key={step.title}>
+              <div className="process-step-rail" aria-hidden="true">
+                <span className="process-step-number">
+                  {String(index + 1).padStart(2, "0")}
+                </span>
+                {index < steps.length - 1 && (
+                  <span className="process-step-line" />
+                )}
+              </div>
+
+              <div className="process-step-card">
+                <div className="process-step-icon">
+                  <Icon name={step.icon} size={22} />
+                </div>
+
+                <div className="process-step-content">
+                  <span className="process-step-label">{step.label}</span>
+                  <h4>{step.title}</h4>
+                  <p>{step.description}</p>
+                </div>
+
+                <span className="process-step-state" aria-hidden="true">
+                  <Icon name="check" size={14} />
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="process-note">
+          <span className="process-note-icon" aria-hidden="true">
+            <Icon name="sparkles" size={17} />
+          </span>
+          <div>
+            <b>Dữ liệu được xử lý an toàn</b>
+            <p>File chỉ được sử dụng để tạo transcript và kết quả tóm tắt.</p>
+          </div>
+        </div>
+      </aside>
     </section>
     {result && <section className="panel result-panel"><div className="result-header"><div><span className="eyebrow">KẾT QUẢ AI</span><h2>{result.title}</h2><p>{result.duration} · {result.wordCount.toLocaleString("vi-VN")} từ</p></div><div className="result-actions"><Button variant="secondary" onClick={() => navigator.clipboard.writeText(tab === "summary" ? result.summary : result.transcript)}>Sao chép</Button><Button onClick={() => window.print()}>Xuất kết quả</Button></div></div><div className="result-tabs"><button className={tab === "summary" ? "active" : ""} onClick={() => setTab("summary")}>Bản tóm tắt</button><button className={tab === "transcript" ? "active" : ""} onClick={() => setTab("transcript")}>Transcript</button></div>{tab === "summary" ? <div className="result-body"><section><h3>Tóm tắt nội dung</h3><p>{result.summary}</p></section><section><h3>Điểm chính</h3><ul className="key-points">{result.keyPoints.map((point) => <li key={point}><Icon name="check" size={16}/><span>{point}</span></li>)}</ul></section><div className="fake-player"><button><Icon name="play"/></button><div><b>Nghe AI đọc bản tóm tắt</b><div className="progress"><span style={{ width: "0%" }}/></div></div><time>00:00</time></div></div> : <div className="transcript-box large">{result.transcript}</div>}</section>}
   </div>;

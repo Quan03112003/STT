@@ -1,8 +1,167 @@
 "use client";
-import { useState } from "react";
-import { Button } from "@/components/ui/Button";
-import { Icon } from "@/components/ui/Icon";
-import { useChat } from "@/hooks/useChat";
-import { formatTime } from "@/lib/utils";
 
-export function ChatWorkspace(){const {messages,isLoading,error,sendMessage}=useChat();const [input,setInput]=useState("");async function submit(e:React.FormEvent){e.preventDefault();await sendMessage(input);setInput("");}return <div><section className="page-heading compact"><div><span className="eyebrow">TEAM MESSAGING</span><h1>Nhắn tin</h1><p>Trao đổi với nhóm và trợ lý AI trong cùng một không gian.</p></div><button className="button button-secondary button-md"><Icon name="plus" size={17}/>Cuộc trò chuyện mới</button></section><div className="chat-layout"><aside className="panel conversations"><div className="conversation-search"><Icon name="search" size={17}/><input placeholder="Tìm cuộc trò chuyện"/></div>{["Nhóm dự án P-034","Thiết kế giao diện","Kế hoạch tuần này"].map((n,i)=><button className={`conversation ${i===0?"active":""}`} key={n}><span className="avatar">{i===0?"P3":"AI"}</span><span><b>{n}</b><small>{i===0?"Quý: Mình đã cập nhật...":"Trợ lý AI"}</small></span><time>{i===0?"21:40":"T4"}</time></button>)}</aside><section className="panel chat-main"><header className="chat-header"><span className="avatar">P3</span><div><b>Nhóm dự án P-034</b><small><span className="online-dot"/> 5 thành viên đang hoạt động</small></div><button className="icon-button"><Icon name="more"/></button></header><div className="message-stream">{messages.length===0&&<><div className="date-divider">Hôm nay</div><div className="message assistant"><span className="avatar avatar-small">AI</span><div><b>Trợ lý VinaVoice</b><p>Chào bạn! Tôi có thể tóm tắt tin nhắn, làm rõ ý chính hoặc đề xuất công việc tiếp theo.</p><button className="summary-action"><Icon name="sparkles" size={14}/>Tóm tắt tin nhắn này</button></div></div></>}{messages.map(m=><div className={`message ${m.role}`} key={m.id}>{m.role==="assistant"&&<span className="avatar avatar-small">AI</span>}<div><b>{m.role==="user"?"Bạn":"Trợ lý VinaVoice"}</b><p>{m.content}</p><time>{formatTime(m.createdAt)}</time>{m.role==="assistant"&&<button className="summary-action"><Icon name="sparkles" size={14}/>Tóm tắt tin nhắn này</button>}</div></div>)}{isLoading&&<div className="typing"><span/><span/><span/></div>}{error&&<p className="form-error">{error}</p>}</div><form className="message-composer" onSubmit={submit}><button type="button" className="icon-button"><Icon name="plus"/></button><button type="button" className="icon-button"><Icon name="mic"/></button><input value={input} onChange={e=>setInput(e.target.value)} placeholder="Nhập tin nhắn..."/><Button type="submit" disabled={!input.trim()||isLoading}><Icon name="send" size={17}/></Button></form></section><aside className="panel ai-side"><span className="ai-avatar"><Icon name="sparkles" size={27}/></span><h3>AI Companion</h3><p>Đặt câu hỏi về cuộc trò chuyện hoặc yêu cầu tạo bản tóm tắt.</p><div className="prompt-list">{["Tóm tắt cuộc trò chuyện","Liệt kê việc cần làm","Ai đang phụ trách việc gì?"].map(x=><button key={x} onClick={()=>setInput(x)}>{x}<Icon name="arrow" size={14}/></button>)}</div></aside></div></div>}
+import { useEffect, useRef, useState } from "react";
+
+import { authStore } from "@/lib/authStore";
+import { api } from "@/lib/api";
+import type { ChatMessage, ConversationSummary, CreateConversationPayload } from "@/types/chat";
+
+import { ConversationSidebar } from "./ConversationSidebar";
+import { ChatHeader } from "./ChatHeader";
+import { MessageList } from "./MessageList";
+import { MessageComposer } from "./MessageComposer";
+import { AICompanion } from "./AICompanion";
+import { GroupMembersDialog } from "./GroupMembersDialog";
+
+function dedupeConversations(conversations: ConversationSummary[]) {
+  const seen = new Set<string>();
+
+  return conversations
+    .filter((conversation) => {
+      const key = conversation.type === "direct" && conversation.partner?.id ? `direct:${conversation.partner.id}` : conversation.id;
+      if (seen.has(key)) {
+        return false;
+      }
+      seen.add(key);
+      return true;
+    })
+    .sort((left, right) => new Date(right.updated_at ?? right.created_at).getTime() - new Date(left.updated_at ?? left.created_at).getTime());
+}
+
+export function ChatWorkspace() {
+  const [conversations, setConversations] = useState<ConversationSummary[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [loadingConversations, setLoadingConversations] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [membersDialogOpen, setMembersDialogOpen] = useState(false);
+  const sendingRef = useRef(false);
+
+  const activeConversation = conversations.find((conversation) => conversation.id === activeConversationId) ?? null;
+
+  const refreshConversations = async () => {
+    try {
+      const data = dedupeConversations(await api.getConversations());
+      setConversations(data);
+      if (!activeConversationId && data.length > 0) {
+        setActiveConversationId(data[0].id);
+      }
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Không thể tải hội thoại");
+    } finally {
+      setLoadingConversations(false);
+    }
+  };
+
+  useEffect(() => {
+    void refreshConversations();
+  }, []);
+
+  useEffect(() => {
+    if (!activeConversationId) return;
+
+    let mounted = true;
+    const loadMessages = async () => {
+      try {
+        const data = await api.getConversationMessages(activeConversationId);
+        if (mounted) setMessages(data);
+      } catch (error) {
+        if (mounted) setErrorMessage(error instanceof Error ? error.message : "Không thể tải tin nhắn");
+      }
+    };
+
+    void loadMessages();
+    return () => {
+      mounted = false;
+    };
+  }, [activeConversationId]);
+
+  useEffect(() => {
+    if (!activeConversationId) return;
+
+    const token = authStore.getToken();
+    if (!token) return;
+
+    const wsBaseUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000")
+      .replace(/^http/, "ws")
+      .replace(/\/$/, "");
+    const socket = new WebSocket(`${wsBaseUrl}/api/v1/chat/ws?conversation_id=${activeConversationId}&token=${encodeURIComponent(token)}`);
+
+    socket.onmessage = (event) => {
+      const incoming = JSON.parse(event.data) as ChatMessage;
+      if (incoming.conversation_id !== activeConversationId) return;
+
+      setMessages((current) => {
+        const exists = current.some((message) =>
+          message.id === incoming.id ||
+          (message.content === incoming.content && message.sender_id === incoming.sender_id && message.created_at === incoming.created_at)
+        );
+        return exists ? current : [...current, incoming];
+      });
+      setConversations((current) => current.map((conversation) => (conversation.id === activeConversationId ? { ...conversation, last_message: incoming.content ?? null } : conversation)));
+    };
+
+    return () => {
+      socket.close();
+    };
+  }, [activeConversationId]);
+
+  const handleCreateConversation = async (payload: CreateConversationPayload) => {
+    const conversation = await api.createConversation(payload);
+    setConversations((current) => (current.some((item) => item.id === conversation.id) ? current.map((item) => (item.id === conversation.id ? conversation : item)) : [conversation, ...current]));
+    setActiveConversationId(conversation.id);
+    setMessages([]);
+    await refreshConversations();
+  };
+
+  const handleSendMessage = async (content: string) => {
+    if (!activeConversationId || sendingRef.current) return;
+
+    sendingRef.current = true;
+    setSending(true);
+    try {
+      const message = await api.sendConversationMessage(activeConversationId, content);
+      setMessages((current) => {
+        const exists = current.some((existing) => existing.id === message.id || (existing.content === message.content && existing.sender_id === message.sender_id && existing.created_at === message.created_at));
+        return exists ? current : [...current, message];
+      });
+      setConversations((current) => current.map((conversation) => (conversation.id === activeConversationId ? { ...conversation, last_message: message.content ?? null } : conversation)));
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
+  };
+
+  return (
+    <div>
+      <section className="page-heading compact">
+        <div>
+          <span className="eyebrow">TEAM MESSAGING</span>
+          <h1>Nhắn tin</h1>
+          <p>Trao đổi với cá nhân và lưu lịch sử chat vào database.</p>
+        </div>
+      </section>
+
+      <div className="chat-layout">
+        <ConversationSidebar
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onSelectConversation={setActiveConversationId}
+          onCreateConversation={handleCreateConversation}
+          loading={loadingConversations}
+          errorMessage={errorMessage}
+        />
+
+        <section className="panel chat-main">
+          <ChatHeader conversation={activeConversation} onManageMembers={activeConversation?.type === "group" ? () => setMembersDialogOpen(true) : undefined} />
+          <MessageList messages={messages} conversation={activeConversation} />
+          <MessageComposer onSendMessage={handleSendMessage} disabled={sending || !activeConversation} />
+        </section>
+
+        <AICompanion />
+      </div>
+      <GroupMembersDialog conversation={activeConversation} open={membersDialogOpen} onClose={() => setMembersDialogOpen(false)} />
+    </div>
+  );
+}

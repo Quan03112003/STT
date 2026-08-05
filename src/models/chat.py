@@ -7,7 +7,10 @@ QUY ƯỚC:
 - File trong `models/` KHÔNG được import từ `api/` hay `services/` (tránh import vòng).
 """
 
-from pydantic import BaseModel, Field
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, Field, model_validator
 
 
 class ChatRequest(BaseModel):
@@ -17,3 +20,59 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     response: str = Field(..., description="Phản hồi từ agent")
     analysis: str = Field(default="", description="Phân tích nội bộ")
+
+
+class ConversationParticipantResponse(BaseModel):
+    id: uuid.UUID = Field(..., description="ID người tham gia")
+    email: str = Field(..., description="Email người tham gia")
+    full_name: str = Field(..., description="Tên hiển thị")
+    avatar_url: str | None = Field(default=None, description="Ảnh đại diện")
+    role: str = Field(default="user", description="Vai trò hệ thống")
+
+
+class ConversationSummaryResponse(BaseModel):
+    id: uuid.UUID = Field(..., description="ID cuộc trò chuyện")
+    type: str = Field(..., description="Loại hội thoại: direct/group/assistant")
+    name: str | None = Field(default=None, description="Tên nhóm khi có")
+    created_at: datetime = Field(..., description="Thời điểm tạo")
+    updated_at: datetime = Field(..., description="Thời điểm hoạt động gần nhất")
+    partner: ConversationParticipantResponse | None = Field(default=None, description="Người liên hệ trong chat 1-1")
+    last_message: str | None = Field(default=None, description="Tin nhắn gần nhất")
+
+
+class ConversationMembersResponse(BaseModel):
+    members: list[ConversationParticipantResponse] = Field(..., description="Danh sách thành viên nhóm")
+    can_manage_members: bool = Field(..., description="Người gọi có quyền thêm hoặc xóa thành viên")
+    manager_id: uuid.UUID | None = Field(default=None, description="ID người tạo nhóm")
+
+
+class AddConversationMemberRequest(BaseModel):
+    user_id: uuid.UUID = Field(..., description="ID người dùng cần thêm vào nhóm")
+
+
+class CreateConversationRequest(BaseModel):
+    participant_id: uuid.UUID | None = Field(default=None, description="ID người dùng muốn bắt đầu chat riêng")
+    member_ids: list[uuid.UUID] | None = Field(default=None, description="Danh sách thành viên để tạo chat nhóm")
+    name: str | None = Field(default=None, description="Tên nhóm chat khi tạo nhóm")
+
+    @model_validator(mode="after")
+    def validate_payload(self) -> "CreateConversationRequest":
+        if self.participant_id is None and not self.member_ids:
+            raise ValueError("Cần cung cấp participant_id cho chat riêng hoặc member_ids để tạo nhóm")
+        return self
+
+
+class SendMessageRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=10000, description="Nội dung tin nhắn")
+    type: str = Field(default="text", description="Loại tin nhắn: text")
+
+
+class MessageResponse(BaseModel):
+    id: uuid.UUID = Field(..., description="ID tin nhắn")
+    conversation_id: uuid.UUID = Field(..., description="ID cuộc trò chuyện")
+    sender_id: uuid.UUID | None = Field(default=None, description="ID người gửi")
+    sender_role: str = Field(..., description="Vai trò người gửi")
+    type: str = Field(..., description="Loại tin nhắn")
+    content: str | None = Field(default=None, description="Nội dung tin nhắn")
+    created_at: datetime = Field(..., description="Thời điểm gửi")
+    sender_name: str | None = Field(default=None, description="Tên hiển thị người gửi")
