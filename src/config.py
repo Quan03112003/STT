@@ -20,14 +20,17 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     cors_origins: str = "http://localhost:3000"
 
-    # LLM: local (Qwen transformers) | ollama | gemini | openai
-    llm_provider: Literal["local", "ollama", "gemini", "openai"] = "local"
+    # LLM: openai (DeepSeek — mặc định) | local (Qwen transformers) | ollama | gemini
+    # MẶC ĐỊNH LÀ DEEPSEEK, không phải Qwen local: các agent (Curator, Analyst, Critic...)
+    # đều cần structured output, mà LocalQwenChat chưa hỗ trợ. Ai muốn chạy Qwen local thì
+    # tự đặt LLM_PROVIDER=local + MODEL_NAME trong .env của mình.
+    llm_provider: Literal["local", "ollama", "gemini", "openai"] = "openai"
     google_api_key: str = ""
     openai_api_key: str = ""
-    # Để trống = OpenAI gốc; đặt https://openrouter.ai/api/v1 để dùng OpenRouter
-    openai_base_url: str = ""
-    # local: Qwen/Qwen2.5-3B-Instruct | ollama: asr-fixer | gemini: gemini-2.0-flash-lite
-    model_name: str = "Qwen/Qwen2.5-3B-Instruct"
+    # DeepSeek: https://api.deepseek.com | để trống = OpenAI gốc
+    openai_base_url: str = "https://api.deepseek.com"
+    # openai/DeepSeek: deepseek-chat | local: Qwen/Qwen2.5-3B-Instruct | ollama: asr-fixer
+    model_name: str = "deepseek-chat"
     llm_temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     ollama_base_url: str = "http://127.0.0.1:11434"
 

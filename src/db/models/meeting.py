@@ -1,13 +1,9 @@
-"""Module Meeting — `meetings`, `meeting_participants`, `meeting_notes` (xem `database.md` §6).
-
-⚠️ Module này LÀM SAU CÙNG trong roadmap. Schema ở đây là bản đề xuất, cần CHỐT LẠI
-khi bắt đầu implement (phụ thuộc quyết định LiveKit self-host vs Cloud).
-"""
+"""Module Meeting — `meetings`, `meeting_participants`, `meeting_notes`, `meeting_messages`."""
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, Uuid, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.enums import MeetingStatus, pg_enum
@@ -20,11 +16,11 @@ class Meeting(CreatedAtMixin, Base):
     id: Mapped[uuid.UUID] = uuid_pk()
     host_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
-    room_name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)  # định danh phòng LiveKit
+    room_name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
     status: Mapped[MeetingStatus] = mapped_column(
         pg_enum(MeetingStatus, "meeting_status"), nullable=False, default=MeetingStatus.SCHEDULED
     )
-    # bản ghi âm trên R2 để xem lại / tóm tắt bổ sung sau
+    password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     recording_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -33,6 +29,9 @@ class Meeting(CreatedAtMixin, Base):
         back_populates="meeting", cascade="all, delete-orphan"
     )
     notes: Mapped[list["MeetingNote"]] = relationship(back_populates="meeting", cascade="all, delete-orphan")
+    messages: Mapped[list["MeetingMessage"]] = relationship(
+        back_populates="meeting", cascade="all, delete-orphan", order_by="MeetingMessage.created_at"
+    )
 
 
 class MeetingParticipant(Base):
@@ -42,6 +41,11 @@ class MeetingParticipant(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # server_default phải khớp migration b2c8e4f91a03, nếu không `alembic check` báo lệch mãi
+    is_muted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    is_camera_off: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     meeting: Mapped["Meeting"] = relationship(back_populates="participants")
 
@@ -57,3 +61,17 @@ class MeetingNote(CreatedAtMixin, Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
 
     meeting: Mapped["Meeting"] = relationship(back_populates="notes")
+
+
+class MeetingMessage(CreatedAtMixin, Base):
+    """Tin nhắn chat trong phòng họp — lưu lịch sử theo từng cuộc họp."""
+
+    __tablename__ = "meeting_messages"
+    __table_args__ = (Index("ix_meeting_messages_meeting_created", "meeting_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    meeting_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False)
+    sender_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+
+    meeting: Mapped["Meeting"] = relationship(back_populates="messages")

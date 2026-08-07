@@ -11,7 +11,7 @@ Thêm lúc bảng còn rỗng thì gần như miễn phí; thêm sau khi đã c�
 chạy khắp nơi thì tốn hơn nhiều.
 
 Revision ID: b3c7e1a94f22
-Revises: 8a9d1cf05581
+Revises: b2c8e4f91a03
 Create Date: 2026-08-06 12:00:00.000000
 
 """
@@ -24,7 +24,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "b3c7e1a94f22"
-down_revision: str | Sequence[str] | None = "8a9d1cf05581"
+down_revision: str | Sequence[str] | None = "b2c8e4f91a03"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

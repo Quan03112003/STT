@@ -7,7 +7,7 @@ Thêm model mới → nhớ khai báo ở đây.
 from src.db.models.ai_memory import Citation, Fact, SummaryItem, UserProfile
 from src.db.models.audio import AudioHighlight, AudioJob, TranscriptSegment
 from src.db.models.chat import Conversation, ConversationMember, Message, MessageSummary
-from src.db.models.meeting import Meeting, MeetingNote, MeetingParticipant
+from src.db.models.meeting import Meeting, MeetingMessage, MeetingNote, MeetingParticipant
 from src.db.models.plan import Plan, PlanItem, PlanSource
 from src.db.models.usage import UsageLog
 from src.db.models.user import OAuthAccount, RefreshToken, User
@@ -39,6 +39,7 @@ __all__ = [
     "Meeting",
     "MeetingParticipant",
     "MeetingNote",
+    "MeetingMessage",
     # Vận hành
     "UsageLog",
 ]

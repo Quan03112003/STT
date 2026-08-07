@@ -43,6 +43,50 @@ def get_llm(temperature: float | None = None) -> Any:
     )
 
 
+def get_structured_llm(schema: type, temperature: float | None = None) -> Any:
+    """LLM ép đầu ra thành Pydantic — dùng cho MỌI agent thay vì tự gọi `with_structured_output`.
+
+    Lý do phải có hàm này: LangChain mặc định dùng `response_format: {"type": "json_schema"}`,
+    nhưng **DeepSeek không hỗ trợ** kiểu đó và trả về lỗi 400
+    `"This response_format type is unavailable now"`. DeepSeek hỗ trợ tool/function calling,
+    nên phải chỉ định `method="function_calling"`.
+
+    Gom vào một chỗ để khi thêm agent mới không ai phải nhớ lại chi tiết này.
+    """
+    settings = get_settings()
+    llm = get_llm(temperature=temperature)
+
+    if settings.llm_provider == "local":
+        raise NotImplementedError(
+            "Qwen local chưa hỗ trợ structured output. Đặt LLM_PROVIDER=openai (DeepSeek) trong .env."
+        )
+
+    # Gemini xử lý được json_schema mặc định; OpenAI/DeepSeek dùng function calling cho chắc.
+    if settings.llm_provider == "gemini":
+        return llm.with_structured_output(schema)
+    return llm.with_structured_output(schema, method="function_calling")
+
+
+def supports_structured_output() -> bool:
+    """Provider hiện tại có trả về Pydantic model được không.
+
+    Mọi agent (Curator, Analyst, Fact Extractor, Critic...) đều ép đầu ra thành Pydantic,
+    nên provider không hỗ trợ thì phải báo lỗi rõ ràng NGAY, thay vì để nổ giữa pipeline.
+    `LocalQwenChat` hiện chưa hỗ trợ.
+    """
+    return get_settings().llm_provider != "local"
+
+
+def describe_llm() -> str:
+    """Mô tả ngắn cấu hình đang dùng — để in ra khi chạy script/khởi động worker."""
+    s = get_settings()
+    if s.llm_provider == "openai" and "deepseek" in s.openai_base_url:
+        return f"DeepSeek · {s.model_name}"
+    if s.llm_provider == "openai":
+        return f"OpenAI{f' ({s.openai_base_url})' if s.openai_base_url else ''} · {s.model_name}"
+    return f"{s.llm_provider} · {s.model_name}"
+
+
 def has_llm_key() -> bool:
     """True nếu provider sẵn sàng dùng."""
     settings = get_settings()

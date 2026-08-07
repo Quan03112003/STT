@@ -6,7 +6,7 @@ Xem `database.md` §4. Xử lý bất đồng bộ (Celery/RQ), STT bằng PhoWh
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, String, Text, Uuid
+from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.enums import AudioJobStatus, pg_enum
@@ -48,11 +48,30 @@ class TranscriptSegment(Base):
     """Transcript của từng đoạn ~10–15 phút (chia nhỏ để giảm tải RAM / chạy song song)."""
 
     __tablename__ = "transcript_segments"
-    __table_args__ = (Index("ix_transcript_segments_job_chunk", "job_id", "chunk_index"),)
+    __table_args__ = (
+        Index("ix_transcript_segments_job_chunk", "job_id", "chunk_index"),
+        Index("ix_transcript_segments_meeting", "meeting_id", "start_ms"),
+        # Một đoạn transcript phải thuộc về ĐÚNG MỘT nguồn: file MP3 hoặc cuộc họp.
+        # DB tự chặn 2 lỗi: đoạn không thuộc về gì cả, và đoạn thuộc về cả hai.
+        CheckConstraint(
+            "(job_id IS NOT NULL) <> (meeting_id IS NOT NULL)",
+            name="ck_transcript_segments_one_source",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
-    job_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("audio_jobs.id", ondelete="CASCADE"), nullable=False)
-    chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Đúng một trong hai có giá trị (xem CheckConstraint bên trên):
+    #   job_id     -> Tóm tắt MP3 (module 5.1)
+    #   meeting_id -> Cuộc họp trực tuyến (module 5.4)
+    # Nhờ vậy Curator/Analyst/Critic và bảng `citations` chỉ đọc MỘT bảng, không phải rẽ nhánh.
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("audio_jobs.id", ondelete="CASCADE"), nullable=True
+    )
+    meeting_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=True
+    )
+    # Thứ tự đoạn khi chia nhỏ file MP3. Cuộc họp realtime không chia chunk -> NULL.
+    chunk_index: Mapped[int | None] = mapped_column(Integer, nullable=True)
     start_ms: Mapped[int] = mapped_column(Integer, nullable=False)  # mốc trong file gốc
     end_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     text_raw: Mapped[str | None] = mapped_column(Text, nullable=True)  # PhoWhisper trả về
