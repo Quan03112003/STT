@@ -33,9 +33,15 @@ class AudioJob(CreatedAtMixin, Base):
     highlight_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)  # điền khi status=error
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Mô tả bước đang chạy để FE hiện tiến trình thật, vd "nhận dạng giọng nói (3/8)".
+    # `status` chỉ có 4 giá trị thô — cột này bổ sung chi tiết trong lúc status=processing.
+    progress_stage: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     segments: Mapped[list["TranscriptSegment"]] = relationship(back_populates="job", cascade="all, delete-orphan")
     highlights: Mapped[list["AudioHighlight"]] = relationship(back_populates="job", cascade="all, delete-orphan")
+    summary_items: Mapped[list["SummaryItem"]] = relationship(  # noqa: F821
+        back_populates="job", cascade="all, delete-orphan"
+    )
 
 
 class TranscriptSegment(Base):
@@ -52,6 +58,16 @@ class TranscriptSegment(Base):
     text_raw: Mapped[str | None] = mapped_column(Text, nullable=True)  # PhoWhisper trả về
     # sau bước LLM hậu xử lý (sửa lỗi giọng địa phương)
     text_cleaned: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # ---- Nhãn người nói ----
+    # Tóm tắt từ file MP3 (module 5.1): luôn NULL — 1 luồng audio trộn sẵn, không tách được ai nói.
+    # Cuộc họp của hệ thống (module 5.4): điền từ participant track của LiveKit, mỗi người 1 track
+    # riêng nên biết chắc chắn, không phải đoán bằng speaker diarization.
+    speaker_label: Mapped[str | None] = mapped_column(String(255), nullable=True)  # tên hiển thị
+    # Chỉ có khi người nói là user trong hệ thống → dùng cho cá nhân hoá / gán việc sau này
+    speaker_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
 
     job: Mapped["AudioJob"] = relationship(back_populates="segments")
 

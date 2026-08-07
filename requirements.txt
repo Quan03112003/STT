@@ -8,12 +8,33 @@ python-dotenv>=1.0.0
 # AI / LangChain
 langchain>=0.3.0
 langchain-openai>=0.3.0
+langchain-google-genai>=2.0.0
+langchain-ollama>=0.2.0
 langgraph>=0.2.0
+
+# Local LLM (Qwen2.5-3B via transformers)
+# bitsandbytes (4-bit) chỉ dùng được khi có CUDA — trên máy/worker không GPU thì
+# transformers tự chạy fp32/bf16 trên CPU, cài vẫn được nhưng không quantize.
+torch>=2.2.0
+transformers>=4.45.0
+accelerate>=0.34.0
+bitsandbytes>=0.43.0
+sentencepiece>=0.2.0
+
+# Speech-to-text (PhoWhisper qua faster-whisper) + khử tiếng ồn / nhạc nền
+faster-whisper>=1.0.0
+noisereduce>=3.0.0
+scipy>=1.11.0
+
+# Dev: tạo audio test tiếng Việt (giọng vi-VN của Microsoft Edge)
+edge-tts>=6.1.0
 
 # Database
 sqlalchemy>=2.0.0
 alembic>=1.14.0
 psycopg2-binary>=2.9.0
+# pgvector: kiểu cột vector(1024) cho bảng `facts` (RAG)
+pgvector>=0.3.0
 
 # Auth (JWT + hash mật khẩu + Google OAuth2)
 pyjwt>=2.10.0

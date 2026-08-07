@@ -1,6 +1,7 @@
 # Database Design — Phase 1
 
-> **Trạng thái:** BẢN THIẾT KẾ (lập kế hoạch) — xem & duyệt trước khi code `src/db/`.
+> **Trạng thái:** ĐÃ HIỆN THỰC HÓA — **21 bảng** (17 nền tảng + 4 bộ nhớ AI).
+> Sơ đồ ER theo từng module dễ đọc hơn: [`docs/architecture/09-so-do-database.md`](docs/architecture/09-so-do-database.md).
 > **Nguồn:** bám sát `.claude/claude.md` (phạm vi Phase 1). Mọi thứ ngoài Phase 1 → không đưa vào đây.
 > **DB:** PostgreSQL (Neon) · ORM: SQLAlchemy `DeclarativeBase` · Migration: Alembic.
 
@@ -18,7 +19,9 @@
 | Enum | Dùng **PostgreSQL ENUM type** (hoặc `VARCHAR + CHECK`) | Liệt kê ở [§7](#7-danh-sách-enum). |
 | Tên bảng | số nhiều, `snake_case` | `users`, `conversation_members`… |
 | STT | **PhoWhisper** (VinAI, self-host, tiếng Việt, miễn phí) | ✅ Thay Whisper API — không còn giới hạn 25MB. DB chỉ lưu transcript. |
-| pgvector | **Bật `CREATE EXTENSION vector` ngay Phase 1** | ✅ Nhưng CHƯA tạo bảng embeddings / chưa embedding dữ liệu — pipeline để Phase 2. |
+| pgvector | **Bật `CREATE EXTENSION vector`** + cột `facts.embedding vector(1024)` | ✅ Cột cho phép `NULL` → chạy RAG bằng full-text trước, bật vector sau. |
+| unaccent | **Bật `CREATE EXTENSION unaccent`** | Cho full-text tiếng Việt (bỏ dấu khi so khớp) ở `facts.tsv`. |
+| Quan hệ đa hình | `source_type`/`claim_type` để **`text`, KHÔNG dùng ENUM** | Thêm loại nguồn mới (slide ở Phase 2) chỉ là thêm chuỗi, không cần migration. |
 | Theo dõi chi phí | Bảng `usage_logs` **tối giản (chỉ logging)** | ✅ Không dashboard/alert ở Phase 1. |
 
 **Nhóm bảng theo module (build order của claude.md):**
@@ -29,6 +32,7 @@
 4. 🗂️ Lập kế hoạch → `plans`, `plan_items`, `plan_sources`
 5. 📹 Meeting *(làm sau cùng)* → `meetings`, `meeting_participants`, `meeting_notes`
 6. 🔎 Vận hành → `usage_logs` *(cross-cutting)*
+7. 🧠 **Bộ nhớ AI** → `summary_items`, `citations`, `facts`, `user_profiles` — xem [§6.6](#66--module-bộ-nhớ-ai-trích-dẫn--rag)
 
 ---
 
@@ -59,6 +63,15 @@ erDiagram
     MEETINGS ||--o{ MEETING_NOTES : "ghi chú AI"
 
     USERS ||--o{ USAGE_LOGS : "phát sinh chi phí"
+
+    AUDIO_JOBS ||--o{ SUMMARY_ITEMS : "có các ý tóm tắt"
+    USERS ||--o| USER_PROFILES : "có hồ sơ AI"
+    USERS ||--o{ FACTS : "người phụ trách (owner)"
+    CONVERSATIONS ||--o{ FACTS : "phạm vi quyền xem"
+    USERS ||--o{ TRANSCRIPT_SEGMENTS : "người nói (chỉ ở meeting)"
+    SUMMARY_ITEMS }o..o{ CITATIONS : "claim (đa hình)"
+    FACTS }o..o{ CITATIONS : "claim (đa hình)"
+    TRANSCRIPT_SEGMENTS }o..o{ CITATIONS : "nguồn (đa hình)"
 
     USERS {
         uuid id PK
@@ -126,6 +139,7 @@ erDiagram
         text summary_text "kết quả tóm tắt text"
         text highlight_object_key "audio highlight ghép"
         text error_message
+        text progress_stage "vd: nhận dạng giọng nói (3/8)"
         timestamptz created_at
         timestamptz completed_at
     }
@@ -137,6 +151,8 @@ erDiagram
         int end_ms
         text text_raw "PhoWhisper trả về"
         text text_cleaned "sau khi LLM sửa lỗi"
+        text speaker_label "NULL với MP3; có ở meeting"
+        uuid speaker_user_id FK "NULL nếu không phải user hệ thống"
     }
     AUDIO_HIGHLIGHTS {
         uuid id PK
@@ -190,6 +206,47 @@ erDiagram
         uuid meeting_id FK
         text content "note AI theo thời gian thực"
         timestamptz created_at
+    }
+    SUMMARY_ITEMS {
+        uuid id PK
+        uuid job_id FK
+        int order_index
+        text topic
+        text content
+        real confidence "Critic hạ nếu bằng chứng yếu"
+        timestamptz created_at
+    }
+    CITATIONS {
+        uuid id PK
+        text claim_type "summary_item / fact / chat_answer"
+        uuid claim_id "đa hình, không FK cứng"
+        text source_type "transcript_segment / message"
+        uuid source_id "đa hình, không FK cứng"
+        text quote "nguyên văn câu gốc"
+        int start_ms "NULL nếu nguồn là tin nhắn text"
+        int end_ms
+        timestamptz created_at
+    }
+    FACTS {
+        uuid id PK
+        enum type "decision / commitment / open_question / risk / info"
+        text content "1 ý trọn vẹn tự đứng được"
+        uuid owner_user_id FK "NULL được"
+        date due_date
+        real confidence
+        text source_type "audio_job / message / meeting"
+        uuid source_id "đa hình"
+        uuid conversation_id FK "lọc quyền — PHẢI lọc trong SQL"
+        vector embedding "1024 chiều, NULL được"
+        tsvector tsv "full-text tiếng Việt"
+        timestamptz created_at
+    }
+    USER_PROFILES {
+        uuid user_id PK
+        text role_note "vd: phụ trách STT"
+        text_array interests
+        text tone "ngắn gọn / chi tiết"
+        timestamptz updated_at
     }
     USAGE_LOGS {
         uuid id PK
@@ -321,6 +378,7 @@ Xử lý **bất đồng bộ** (Celery/RQ). `audio_jobs` là 1 "job", trạng t
 | summary_text | text | NULL | **kết quả tóm tắt dạng text** |
 | highlight_object_key | text | NULL | **audio highlight** (ffmpeg cắt+ghép đoạn gốc, không TTS) |
 | error_message | text | NULL | điền khi `status=error` |
+| progress_stage | text | NULL | bước đang chạy, vd `nhận dạng giọng nói (3/8)` — FE hiện tiến trình thật thay vì thanh loading câm |
 | created_at | timestamptz | NOT NULL | |
 | completed_at | timestamptz | NULL | |
 
@@ -334,8 +392,20 @@ Xử lý **bất đồng bộ** (Celery/RQ). `audio_jobs` là 1 "job", trạng t
 | end_ms | int | NOT NULL | |
 | text_raw | text | NULL | **PhoWhisper** trả về |
 | text_cleaned | text | NULL | **sau bước LLM hậu xử lý** (sửa lỗi giọng địa phương) |
+| speaker_label | varchar(255) | NULL | tên hiển thị người nói |
+| speaker_user_id | uuid | FK → users, NULL, ON DELETE SET NULL | chỉ có khi người nói là user hệ thống |
 
 - Index: `(job_id, chunk_index)` để ghép transcript theo thứ tự.
+
+**Về nhãn người nói** (2 cột cuối):
+
+| Nguồn | `speaker_label` | Vì sao |
+|---|---|---|
+| File MP3 (module này) | **luôn NULL** | 1 luồng audio trộn sẵn; Phase 1 KHÔNG làm speaker diarization |
+| Cuộc họp hệ thống (§6) | tên hiển thị | LiveKit cho **mỗi người 1 track riêng** → biết chắc chắn, không phải đoán |
+
+> Quy tắc hiển thị: chỉ hiện tên khi `speaker_label IS NOT NULL`. Đừng để LLM đoán tên từ ngữ
+> cảnh — gán sai lời cho người khác là kiểu sai tệ nhất trong biên bản họp.
 
 ### `audio_highlights` — các đoạn LLM chọn là "ý chính" để cắt audio
 | Cột | Kiểu | Ràng buộc | Ghi chú |
@@ -447,6 +517,82 @@ Chỉ **ghi log** mỗi lần gọi STT/LLM để cộng dồn chi phí sau này
 
 ---
 
+## 6.6. 🧠 Module Bộ nhớ AI (trích dẫn + RAG)
+
+Bốn bảng phục vụ tầng hiểu: mỗi câu AI nói ra đều **chỉ được về nguồn**, và mọi thứ đã trích
+ra được **tích luỹ lại** để trả lời câu hỏi/lập kế hoạch về sau.
+Thiết kế đầy đủ: [`docs/architecture/`](docs/architecture/).
+
+### `summary_items` — từng ý trong bản tóm tắt
+`audio_jobs.summary_text` chỉ giữ đoạn mở đầu 3–5 câu; **từng ý tách riêng ở đây** để gắn được trích dẫn cho mỗi ý.
+
+| Cột | Kiểu | Ràng buộc | Ghi chú |
+|---|---|---|---|
+| id | uuid | PK | |
+| job_id | uuid | FK → audio_jobs, NOT NULL | ON DELETE CASCADE |
+| order_index | int | NOT NULL | thứ tự hiển thị |
+| topic | text | NULL | chủ đề của ý |
+| content | text | NOT NULL | nội dung ý tóm tắt |
+| confidence | real | NOT NULL, default `1.0` | Critic hạ xuống khi bằng chứng yếu; `< 1.0` → FE gắn nhãn "AI suy luận" |
+| created_at | timestamptz | NOT NULL | |
+
+- Index: `(job_id, order_index)`.
+
+### `citations` — nối claim về nguồn *(đa hình)*
+Dùng chung cho **cả 2 cấp trích dẫn**: cấp 1 hiển thị `quote`, cấp 2 dùng `start_ms`/`end_ms` để phát lại đúng đoạn audio gốc.
+
+| Cột | Kiểu | Ràng buộc | Ghi chú |
+|---|---|---|---|
+| id | uuid | PK | |
+| claim_type | varchar(32) | NOT NULL | `summary_item` \| `fact` \| `chat_answer` |
+| claim_id | uuid | NOT NULL | **không FK cứng** (đa hình) |
+| source_type | varchar(32) | NOT NULL | `transcript_segment` \| `message` |
+| source_id | uuid | NOT NULL | **không FK cứng** (đa hình) |
+| quote | text | NOT NULL | nguyên văn câu gốc — hiển thị ở trích dẫn cấp 1 |
+| start_ms | int | NULL | NULL khi nguồn là tin nhắn text |
+| end_ms | int | NULL | |
+| created_at | timestamptz | NOT NULL | |
+
+- Index: `(claim_type, claim_id)` lấy trích dẫn của 1 ý; `(source_type, source_id)` tra ngược.
+
+### `facts` — bộ nhớ dạng sự kiện *(nền của RAG)*
+Mỗi bản ghi là **1 ý trọn vẹn, tự đứng được** khi tách khỏi ngữ cảnh. RAG embed bảng này, **KHÔNG** chunk transcript rồi embed: hội thoại nhiều người mà cắt theo số từ thì mỗi chunk lẫn nhiều người, nhiều chủ đề → truy hồi rất nhiễu.
+
+| Cột | Kiểu | Ràng buộc | Ghi chú |
+|---|---|---|---|
+| id | uuid | PK | |
+| type | enum `fact_type` | NOT NULL | `decision` \| `commitment` \| `open_question` \| `risk` \| `info` |
+| content | text | NOT NULL | 1 ý trọn vẹn |
+| owner_user_id | uuid | FK → users, NULL, ON DELETE SET NULL | người chịu trách nhiệm; NULL khi chưa map được tên sang user |
+| due_date | date | NULL | hạn, nếu có nhắc tới |
+| confidence | real | NOT NULL, default `1.0` | Critic hạ khi bằng chứng yếu |
+| source_type | varchar(32) | NOT NULL | `audio_job` \| `message` \| `meeting` |
+| source_id | uuid | NOT NULL | **không FK cứng** (đa hình) |
+| conversation_id | uuid | FK → conversations, NULL, ON DELETE CASCADE | **phạm vi quyền xem** |
+| embedding | vector(1024) | NULL | NULL được → chạy full-text trước, bật vector sau |
+| tsv | tsvector | NULL | điền bằng trigger `to_tsvector('simple', unaccent(content))` |
+| created_at | timestamptz | NOT NULL | |
+
+- Index: `(conversation_id, created_at)`, `(owner_user_id, due_date)`, `(source_type, source_id)`,
+  **HNSW** `(embedding vector_cosine_ops)`, **GIN** `(tsv)`.
+
+> ⚠️ **`conversation_id` phải được lọc NGAY TRONG CÂU SQL**, không lọc sau khi lấy kết quả.
+> Người dùng không được thấy fact từ nhóm chat họ không tham gia — đây là lỗi bảo mật, không
+> phải lỗi chất lượng.
+
+> Trigger cập nhật `tsv` **chưa tạo** — dựng ở bước làm RAG full-text. Hiện cột luôn NULL, không ảnh hưởng gì.
+
+### `user_profiles` — hồ sơ cá nhân hoá *(dùng ở bước Personalizer, làm sau)*
+| Cột | Kiểu | Ràng buộc | Ghi chú |
+|---|---|---|---|
+| user_id | uuid | PK, FK → users, ON DELETE CASCADE | 1 user ↔ 1 hồ sơ |
+| role_note | text | NULL | vd `phụ trách STT` |
+| interests | text[] | NULL | chủ đề quan tâm, tích luỹ dần |
+| tone | varchar(32) | NULL | `ngắn gọn` \| `chi tiết` |
+| updated_at | timestamptz | NOT NULL | |
+
+---
+
 ## 7. Danh sách ENUM
 
 | Enum type | Giá trị | Dùng ở |
@@ -461,6 +607,15 @@ Chỉ **ghi log** mỗi lần gọi STT/LLM để cộng dồn chi phí sau này
 | `plan_source_type` | `audio_job`, `message` | plan_sources.source_type |
 | `meeting_status` | `scheduled`, `live`, `ended` | meetings.status |
 | `usage_kind` | `stt`, `llm` | usage_logs.kind |
+| `fact_type` | `decision`, `commitment`, `open_question`, `risk`, `info` | facts.type |
+
+**Cố ý KHÔNG dùng ENUM** (để `varchar`, giá trị hợp lệ khai báo ở `src/db/enums.py` dạng `StrEnum` để dùng trong code):
+
+| Cột | Giá trị hiện có | Vì sao không ENUM |
+|---|---|---|
+| `citations.claim_type` | `summary_item`, `fact`, `chat_answer` | Thêm loại claim mới không cần migration |
+| `citations.source_type` | `transcript_segment`, `message` | Phase 2 sẽ thêm `slide_frame` |
+| `facts.source_type` | `audio_job`, `message`, `meeting` | Như trên |
 
 ---
 
@@ -476,6 +631,13 @@ Chỉ **ghi log** mỗi lần gọi STT/LLM để cộng dồn chi phí sau này
 | transcript_segments | (job_id, chunk_index) | ghép transcript đúng thứ tự |
 | plan_items | (plan_id, order_index) | render đúng thứ tự |
 | usage_logs | (user_id, created_at), (kind, created_at) | tổng hợp chi phí |
+| summary_items | (job_id, order_index) | render đúng thứ tự ý tóm tắt |
+| citations | (claim_type, claim_id) | lấy trích dẫn của 1 ý |
+| citations | (source_type, source_id) | tra ngược: đoạn này bị trích ở đâu |
+| facts | (conversation_id, created_at) | truy hồi trong phạm vi 1 nhóm |
+| facts | (owner_user_id, due_date) | Personalizer: việc của tôi, sắp đến hạn |
+| facts | **HNSW** (embedding vector_cosine_ops) | vector search (chỉ Postgres) |
+| facts | **GIN** (tsv) | full-text tiếng Việt (chỉ Postgres) |
 
 ---
 
@@ -487,12 +649,13 @@ Cấu trúc thực tế trong repo:
 src/db/
 ├── __init__.py           # re-export Base, engine, SessionLocal, get_db
 ├── session.py            # engine, SessionLocal, Base, uuid_pk(), CreatedAtMixin/TimestampMixin, get_db
-├── enums.py              # 10 Python Enum + helper pg_enum()
+├── enums.py              # 14 Python Enum + helper pg_enum()
 └── models/
-    ├── __init__.py       # re-export 17 model (Alembic autogenerate cần cái này)
+    ├── __init__.py       # re-export 21 model (Alembic autogenerate cần cái này)
     ├── user.py           # users, oauth_accounts, refresh_tokens
     ├── chat.py           # conversations, conversation_members, messages, message_summaries
     ├── audio.py          # audio_jobs, transcript_segments, audio_highlights
+    ├── ai_memory.py      # summary_items, citations, facts, user_profiles
     ├── plan.py           # plans, plan_items, plan_sources
     ├── meeting.py        # meetings, meeting_participants, meeting_notes  (làm sau)
     └── usage.py          # usage_logs
@@ -502,7 +665,9 @@ alembic/
 ├── env.py                # nạp Base.metadata + Settings; compare_type/compare_server_default
 ├── script.py.mako        # template migration (đã chỉnh cho hợp ruff)
 └── versions/
-    └── 20260802_1250_8a9d1cf05581_initial_schema_phase_1.py   # 17 bảng + 10 ENUM + pgvector
+    ├── 20260802_1250_8a9d1cf05581_initial_schema_phase_1.py   # 17 bảng + 10 ENUM + pgvector
+    ├── 20260806_1200_b3c7e1a94f22_add_speaker_to_transcript_segments.py
+    └── 20260806_1400_c5d8f2b16e07_add_ai_memory_tables.py     # 4 bảng AI + progress_stage
 ```
 
 **Lệnh dùng hằng ngày** (hoặc `make migrate`, `make migration m="..."`, `make downgrade`, `make migrate-sql`):
@@ -524,7 +689,19 @@ alembic check                             # model và migration đã khớp chư
   > pgvector chỉ bật extension; **chưa tạo bảng embeddings, chưa embedding dữ liệu** — để dành pipeline cho Phase 2.
 - **UUID sinh ở tầng Python** (`default=uuid.uuid4`) thay vì `server_default=gen_random_uuid()`, để model/migration chạy được cả trên SQLite khi viết test; cột trên Postgres vẫn là kiểu `UUID`.
 - `created_at`/`updated_at` dùng `sa.func.now()` → compile ra `now()` trên Postgres, `CURRENT_TIMESTAMP` trên SQLite.
-- Postgres **không tự xoá ENUM type** khi `DROP TABLE` → `downgrade()` có bước `DROP TYPE IF EXISTS ...` cho cả 10 enum (nhưng **không** gỡ extension `vector`).
+- Postgres **không tự xoá ENUM type** khi `DROP TABLE` → `downgrade()` có bước `DROP TYPE IF EXISTS ...` (nhưng **không** gỡ extension `vector`).
+
+**Ghi chú của 2 migration sau:**
+
+- `b3c7e1a94f22` dùng `op.batch_alter_table()` chứ không phải `op.create_foreign_key()`:
+  SQLite **không hỗ trợ** `ALTER ... ADD CONSTRAINT`, mà SQLite là DB dùng khi chạy test cục bộ.
+  Batch mode chạy được cả hai (Postgres `ALTER` thẳng, SQLite copy-and-move).
+- `c5d8f2b16e07` có nhánh `if _is_postgres()` cho các kiểu chỉ Postgres mới có
+  (`vector`, `tsvector`, `text[]`) — trên SQLite chúng thành `TEXT`. Model dùng
+  `.with_variant(Text(), "sqlite")` để khớp.
+- Index **HNSW** và **GIN** tạo bằng `op.execute()` raw SQL, chỉ trên Postgres.
+- Cột `confidence` khai báo `server_default="1.0"` ở **cả model lẫn migration** — nếu chỉ đặt
+  `default=1.0` phía Python thì `alembic check` sẽ báo lệch mãi.
 
 - ORM: mọi model kế thừa `Base(DeclarativeBase)` trong `src/db/session.py`.
 - **Lưu ý ranh giới tầng** (theo HUONG_DAN): ORM model ở `src/db/` **khác** Pydantic schema ở `src/models/`. Endpoint không import trực tiếp ORM — đi qua `services/`.
@@ -536,7 +713,10 @@ alembic check                             # model và migration đã khớp chư
 | # | Vấn đề | Quyết định |
 |---|---|---|
 | 1 | Kiểu PK | ✅ **UUID** (`gen_random_uuid()`) toàn bộ bảng |
-| 2 | pgvector ở Phase 1 | ✅ **Bật extension ngay**, CHƯA embedding dữ liệu → pipeline + bảng embeddings để Phase 2 |
+| 2 | pgvector ở Phase 1 | ✅ **Bật extension + tạo cột `facts.embedding`** (NULL được). Pipeline embedding bật sau, RAG chạy full-text trước |
+| 5 | Bộ nhớ AI | ✅ **4 bảng**: `summary_items`, `citations`, `facts`, `user_profiles` |
+| 6 | Nhãn người nói | ✅ 2 cột ở `transcript_segments`; **KHÔNG** làm speaker diarization ở Phase 1 — meeting dùng per-track của LiveKit |
+| 7 | Quan hệ đa hình | ✅ `source_type`/`claim_type` để **`text`**, không ENUM, để Phase 2 thêm nguồn mới không cần migration |
 | 3 | STT | ✅ **PhoWhisper self-host** (miễn phí, tiếng Việt) thay Whisper API; bỏ ràng buộc 25MB |
 | 4 | Theo dõi chi phí | ✅ Bảng **`usage_logs` tối giản (chỉ logging)**, không dashboard/alert |
 
@@ -548,4 +728,12 @@ alembic check                             # model và migration đã khớp chư
 
 ---
 
-**Bước tiếp theo sau khi duyệt:** hiện thực hóa `src/db/session.py` + `src/db/enums.py` + `src/db/models/*` + migration Alembic đầu tiên (bật `vector`, tạo nhóm Auth → Nhắn tin theo build order).
+**Trạng thái hiện tại:** toàn bộ 21 bảng đã có model + migration, `alembic check` sạch.
+
+**Việc còn lại với DB** (làm theo lộ trình ở [`docs/architecture/07-lo-trinh-trien-khai.md`](docs/architecture/07-lo-trinh-trien-khai.md)):
+
+| Việc | Khi nào |
+|---|---|
+| Trigger cập nhật `facts.tsv` | Bước 8 — RAG full-text |
+| Backfill `facts.embedding` | Bước 9 — bật vector |
+| Chốt lại schema module Meeting | Khi bắt đầu module 5.4 (xem §6) |

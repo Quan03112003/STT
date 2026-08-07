@@ -16,3 +16,14 @@ class AgentState(TypedDict, total=False):
     response: str
     error: str
     metadata: dict
+
+    # Voice-to-text pipeline
+    audio_path: str
+    transcript: str  # transcript đã được LLM sửa lỗi ASR/phương ngữ
+    raw_transcript: str  # transcript gốc từ Whisper
+    language: str
+    duration: float
+    summary: str
+    main_points: list[str]
+    action_items: list[dict]
+    keywords: list[str]
