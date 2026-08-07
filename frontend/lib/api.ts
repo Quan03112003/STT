@@ -3,6 +3,7 @@ import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/ty
 import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
 import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
 import type { TranscriptionResult } from "@/types/voice";
+import type { MeetingDetail, MeetingMessage, MeetingSummary } from "@/types/meeting";
 
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
@@ -180,4 +181,30 @@ export const api = {
   getJobs: async () => USE_MOCK ? (await wait(250), structuredClone(mockJobs)) : apiFetch<ProcessingJob[]>("/api/v1/admin/jobs"),
   retryJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/retry`, { method: "POST" }),
   cancelJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/cancel`, { method: "POST" }),
+
+  listMeetings: async (params?: { q?: string; recordings_only?: boolean }) => {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (params?.recordings_only) query.set("recordings_only", "true");
+    const qs = query.toString();
+    return apiFetch<MeetingSummary[]>(qs ? `/api/v1/meetings?${qs}` : "/api/v1/meetings");
+  },
+  createMeeting: async (payload: { title?: string; password?: string }) =>
+    apiFetch<MeetingDetail>("/api/v1/meetings", { method: "POST", body: JSON.stringify(payload) }),
+  joinMeeting: async (payload: { room_name: string; password?: string }) =>
+    apiFetch<MeetingDetail>("/api/v1/meetings/join", { method: "POST", body: JSON.stringify(payload) }),
+  getMeeting: async (id: string) => apiFetch<MeetingDetail>(`/api/v1/meetings/${id}`),
+  sendMeetingMessage: async (id: string, content: string) =>
+    apiFetch<MeetingMessage>(`/api/v1/meetings/${id}/messages`, { method: "POST", body: JSON.stringify({ content }) }),
+  updateMeetingMedia: async (id: string, payload: { is_muted?: boolean; is_camera_off?: boolean }) =>
+    apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/media`, { method: "PATCH", body: JSON.stringify(payload) }),
+  leaveMeeting: async (id: string) => apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/leave`, { method: "POST" }),
+  endMeeting: async (id: string, recording?: Blob | null) => {
+    const form = new FormData();
+    if (recording && recording.size > 0) form.append("recording", recording, `meeting-${id}.webm`);
+    return apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/end`, { method: "POST", body: form });
+  },
+  deleteMeetingRecording: async (id: string) =>
+    apiFetch<MeetingSummary>(`/api/v1/meetings/${id}/recording`, { method: "DELETE" }),
+  meetingRecordingUrl: (id: string) => `${API_BASE_URL}/api/v1/meetings/${id}/recording`,
 };
