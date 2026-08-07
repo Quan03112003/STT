@@ -62,4 +62,5 @@ def has_llm_key() -> bool:
         key = settings.google_api_key.strip()
         return bool(key) and not key.startswith("your-")
     key = settings.openai_api_key.strip()
-    return bool(key) and not key.startswith("sk-your-key")
+    # bắt cả placeholder của DeepSeek trong .env.example (sk-your-deepseek-key)
+    return bool(key) and not key.startswith("sk-your")

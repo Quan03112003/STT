@@ -66,6 +66,7 @@ Giao diện: **thuần tiếng Việt**, không cần i18n đa ngôn ngữ ở P
 - **Xử lý bất đồng bộ** (background job qua Celery/RQ + Redis) — không xử lý đồng bộ trong request vì file dài mất nhiều thời gian
 - STT dùng **PhoWhisper (self-host trên worker)** — không còn giới hạn cứng 25MB như Whisper API. Tuy vậy vẫn nên **chia file thành các đoạn nhỏ** (theo thời gian, ví dụ mỗi 10-15 phút) để giảm tải RAM/cho phép xử lý song song, sau đó **ghép lại transcript theo timestamp**
 - Ngôn ngữ: **thuần tiếng Việt, ưu tiên xử lý tốt giọng địa phương**. PhoWhisper vốn fine-tune riêng cho tiếng Việt nên nền tảng tốt hơn Whisper gốc; vẫn nên thêm **bước hậu xử lý bằng LLM (qua OpenRouter)** để làm sạch/sửa lỗi transcript trước khi tóm tắt
+- **Phân công**: bước voice-to-text (STT) do **Tiến** phụ trách — fine-tune PhoWhisper trên tập dữ liệu **ViMD** để cải thiện độ chính xác cho giọng địa phương/tiếng Việt. Bước tóm tắt (LLM/SLM, xem mục 9) làm **sau khi** có transcript đầu ra từ bước này — tức phụ thuộc dữ liệu/kết quả do Tiến bàn giao, không làm song song độc lập.
 - Kết quả trả về gồm 2 dạng:
   - **Tóm tắt dạng text**: LLM đọc transcript (có timestamp) → tóm tắt ý chính
   - **Tóm tắt dạng giọng nói**: KHÔNG dùng TTS tổng hợp giọng mới, mà **cắt trực tiếp các đoạn audio quan trọng từ file gốc** (dùng ffmpeg cắt theo timestamp mà LLM xác định là đoạn chính) để tạo bản audio highlight ngắn hơn
@@ -136,3 +137,46 @@ Lý do:
 - Giới hạn số người tham gia/cuộc họp (ảnh hưởng lựa chọn LiveKit self-host vs cloud)? — *còn mở*
 - ~~Cơ chế theo dõi chi phí Whisper/OpenRouter?~~ → **ĐÃ CHỐT**: bảng `usage_logs` tối giản (chỉ logging), chưa cần cảnh báo/giới hạn
 - *(Mới)* Chi phí compute PhoWhisper self-host: cần GPU để chạy nhanh — cân nhắc worker có GPU hay chấp nhận chậm trên CPU khi deploy Render
+- *(Mới)* Tự host SLM (Qwen 1.5B-3B) thay OpenRouter cho bước tóm tắt — xem chi tiết mục 9, **còn ở giai đoạn thử nghiệm, chưa chốt thay thế production**
+
+---
+
+## 9. Định hướng thử nghiệm: Tự host SLM cho bước tóm tắt (thay OpenRouter)
+
+> Trạng thái: **ý tưởng đang cân nhắc, CHƯA chốt**. Chỉ áp dụng cho bước tóm tắt text sau STT (mục 5.1), không thay OpenRouter ở các chỗ khác (chatbot, lập kế hoạch, AI take note) trừ khi thử nghiệm thành công và có quyết định mở rộng riêng.
+
+### 9.1 Ràng buộc hạ tầng
+
+- Render **không có GPU instance** → SLM chỉ chạy được bằng CPU inference (quantize GGUF, Q4_K_M, qua llama.cpp/llama-cpp-python)
+- Nếu triển khai, SLM phải chạy trên **RQ worker/queue riêng**, tách khỏi worker đang chạy PhoWhisper, để tránh tranh chấp RAM/CPU khi nhiều job chạy song song
+- Vì là job bất đồng bộ (không realtime), độ trễ CPU vài chục giây–vài phút/bản tóm tắt là chấp nhận được
+
+### 9.2 Model nền đề xuất
+
+- **Qwen2.5-3B-Instruct** hoặc **Qwen2.5-1.5B-Instruct** làm base để fine-tune (multilingual, hỗ trợ tiếng Việt tốt trong nhóm SLM hiện có, cộng đồng lớn, dễ tìm/tạo GGUF quantize)
+- Cân nhắc thêm: ViT5 (860M, encoder-decoder, huấn luyện riêng cho tóm tắt tiếng Việt, rất nhẹ nhưng yếu hơn ở việc hiểu hội thoại nhiều người nói)
+
+### 9.3 Luồng huấn luyện (distillation từ OpenRouter)
+
+1. **Sinh dữ liệu (offline, một lần/định kỳ)**: transcript sau PhoWhisper → gửi qua OpenRouter (model đang dùng) → lưu lại cặp (transcript, tóm tắt) làm nhãn huấn luyện
+2. **Fine-tune (offline, trên Google Colab)**: LoRA/QLoRA trên Qwen2.5 base, dùng bộ cặp dữ liệu trên. Free tier T4 (15GB VRAM) đủ cho QLoRA 1.5B-3B; nếu dataset lớn/nhiều epoch cân nhắc Colab Pro
+3. **Merge + quantize**: merge LoRA adapter vào base weights → quantize GGUF (Q4_K_M) để chạy CPU
+4. **Serving (production)**: transcript → gửi thẳng tới Qwen fine-tune tự host trên RQ worker riêng, không qua OpenRouter nữa
+
+### 9.4 Yêu cầu dữ liệu
+
+- Cần tập transcript **đa dạng** (cuộc họp ngắn/dài, ít/nhiều người nói, nhiều chủ đề) — chất lượng/đa dạng quan trọng hơn số lượng thuần
+- Tách 10-20% làm tập validation (không đưa vào train) để so sánh output Qwen fine-tune vs OpenRouter gốc trên cùng input
+
+### 9.5 Giới hạn cần lưu ý
+
+- Chất lượng Qwen fine-tune về lý thuyết **không vượt được "giáo viên" OpenRouter** — chỉ là học bắt chước, dễ kém hơn hẳn với input lệch xa phân bố dữ liệu train (giọng địa phương lạ, chủ đề chưa gặp)
+- Nếu OpenRouter model có lỗi/hallucination hệ thống, Qwen fine-tune sẽ thừa hưởng lỗi đó
+- Cần quy trình **retrain định kỳ** khi dữ liệu mới tích lũy hoặc chất lượng giảm dần — không phải train một lần là xong
+
+### 9.6 Điều kiện để chuyển từ thử nghiệm sang production
+
+- Benchmark chất lượng tóm tắt Qwen fine-tune vs OpenRouter trên tập validation phải ở mức chấp nhận được
+- Thời gian xử lý thực tế trên CPU Render (worker riêng) phải nằm trong ngưỡng chấp nhận cho UX "đang xử lý / hoàn tất"
+- Chi phí tiết kiệm được (giảm gọi OpenRouter cho bước tóm tắt) phải bù được công sức vận hành thêm (quản lý version model, retrain định kỳ, theo dõi drift)
+

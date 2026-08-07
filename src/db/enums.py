@@ -79,6 +79,48 @@ class UsageKind(StrEnum):
     LLM = "llm"
 
 
+class FactType(StrEnum):
+    """Loại sự kiện AI trích ra từ transcript/tin nhắn (xem ARCHITECTURE §RAG).
+
+    Đây là ENUM thật trong DB vì tập giá trị đã đóng — khác với `source_type`/`claim_type`
+    bên dưới, để kiểu `text` có chủ đích cho dễ mở rộng.
+    """
+
+    DECISION = "decision"  # đã chốt
+    COMMITMENT = "commitment"  # ai đó nhận việc
+    OPEN_QUESTION = "open_question"  # còn bỏ ngỏ
+    RISK = "risk"  # rủi ro được nêu
+    INFO = "info"  # thông tin nền
+
+
+# ---- Các giá trị đa hình (lưu dạng `text`, KHÔNG phải ENUM) ----
+# Cố ý không dùng ENUM: thêm nguồn mới (slide, tài liệu đính kèm ở Phase 2) chỉ là thêm
+# một chuỗi, không cần migration đổi kiểu.
+
+
+class ClaimType(StrEnum):
+    """`citations.claim_type` — thứ đang được trích dẫn."""
+
+    SUMMARY_ITEM = "summary_item"
+    FACT = "fact"
+    CHAT_ANSWER = "chat_answer"
+
+
+class CitationSourceType(StrEnum):
+    """`citations.source_type` — nguồn của trích dẫn."""
+
+    TRANSCRIPT_SEGMENT = "transcript_segment"
+    MESSAGE = "message"
+
+
+class FactSourceType(StrEnum):
+    """`facts.source_type` — fact được trích ra từ đâu."""
+
+    AUDIO_JOB = "audio_job"
+    MESSAGE = "message"
+    MEETING = "meeting"
+
+
 def pg_enum(enum_cls: type[Enum], name: str) -> SAEnum:
     """Tạo kiểu cột ENUM cho Postgres, lưu theo `.value` của Enum."""
     return SAEnum(enum_cls, name=name, values_callable=lambda e: [m.value for m in e])

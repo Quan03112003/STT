@@ -4,6 +4,7 @@ QUAN TRỌNG: Alembic `--autogenerate` chỉ thấy bảng nào đã được im
 Thêm model mới → nhớ khai báo ở đây.
 """
 
+from src.db.models.ai_memory import Citation, Fact, SummaryItem, UserProfile
 from src.db.models.audio import AudioHighlight, AudioJob, TranscriptSegment
 from src.db.models.chat import Conversation, ConversationMember, Message, MessageSummary
 from src.db.models.meeting import Meeting, MeetingNote, MeetingParticipant
@@ -25,6 +26,11 @@ __all__ = [
     "AudioJob",
     "TranscriptSegment",
     "AudioHighlight",
+    "SummaryItem",
+    # Bộ nhớ AI (trích dẫn + RAG)
+    "Citation",
+    "Fact",
+    "UserProfile",
     # Lập kế hoạch
     "Plan",
     "PlanItem",
