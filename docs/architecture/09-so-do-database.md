@@ -1,6 +1,6 @@
 # 09 — Sơ đồ Database (Phase 1)
 
-> Bản chốt schema Phase 1: **17 bảng có sẵn + 4 bảng mới = 21 bảng**.
+> Bản chốt schema Phase 1: **22 bảng** (17 nền tảng + 4 bộ nhớ AI + `meeting_messages`).
 > Mỗi module có sơ đồ riêng để dễ đọc; sơ đồ toàn cảnh ở cuối.
 >
 > ⬅️ [08 — Chất lượng & Rủi ro](08-chat-luong-va-rui-ro.md) · [Về mục lục](../../ARCHITECTURE.md) · ➡️ [10 — Phân tích Database](10-phan-tich-database.md)
@@ -17,11 +17,11 @@
 | **Nhắn tin** | `conversations`, `conversation_members`, `messages`, `message_summaries` | ✅ có sẵn |
 | **Tóm tắt MP3** | `audio_jobs`, `transcript_segments`, `audio_highlights` | ✅ có sẵn · `transcript_segments` **đã thêm 2 cột** |
 | **Lập kế hoạch** | `plans`, `plan_items`, `plan_sources` | ✅ có sẵn |
-| **Meeting** | `meetings`, `meeting_participants`, `meeting_notes` | ⚠️ có sẵn, **schema tạm** — chốt lại khi làm module 5.4 |
+| **Meeting** | `meetings`, `meeting_participants`, `meeting_notes`, `meeting_messages` | 🔨 Quân đang làm — đã thêm `password_hash`, `is_muted`, `is_camera_off`, `meeting_messages` |
 | **Chi phí** | `usage_logs` | ✅ có sẵn |
 | **AI / Bộ nhớ** | `summary_items`, `citations`, `facts`, `user_profiles` | ✅ đã tạo — migration `c5d8f2b16e07` |
 
-**Trạng thái schema: xong.** Cả 21 bảng đã có ORM model + migration, `alembic check` sạch.
+**Trạng thái schema: xong.** Cả 22 bảng đã có ORM model + migration, `alembic check` sạch.
 
 ```bash
 alembic upgrade head
@@ -196,14 +196,15 @@ erDiagram
 
     transcript_segments {
         uuid id PK
-        uuid job_id FK
-        int chunk_index
+        uuid job_id FK "NULL nếu nguồn là cuộc họp"
+        uuid meeting_id FK "NULL nếu nguồn là file MP3"
+        int chunk_index "NULL với họp realtime"
         int start_ms "mốc trong file gốc"
         int end_ms
         text text_raw "PhoWhisper - Tiến ghi"
         text text_cleaned "Curator - Hùng ghi"
-        varchar speaker_label "MỚI - NULL với MP3"
-        uuid speaker_user_id FK "MỚI - chỉ có ở meeting"
+        varchar speaker_label "NULL với MP3, có ở họp"
+        uuid speaker_user_id FK "Quân ghi từ LiveKit"
     }
 
     summary_items {
@@ -341,6 +342,8 @@ erDiagram
     users ||--o{ meeting_participants : "tham gia"
     meetings ||--o{ meeting_participants : "có người dự"
     meetings ||--o{ meeting_notes : "AI note realtime"
+    meetings ||--o{ meeting_messages : "chat trong phòng"
+    meetings ||--o{ transcript_segments : "transcript cuộc họp"
 
     meetings {
         uuid id PK
@@ -348,8 +351,9 @@ erDiagram
         varchar title
         varchar room_name UK "định danh phòng LiveKit"
         enum status "scheduled / live / ended"
+        text password_hash "mật khẩu vào phòng"
         text recording_object_key "R2"
-        timestamptz started_at
+        timestamptz started_at "GỐC TRỤC THỜI GIAN của cuộc họp"
         timestamptz ended_at
         timestamptz created_at
     }
@@ -358,7 +362,17 @@ erDiagram
         uuid meeting_id PK "FK meetings"
         uuid user_id PK "FK users"
         timestamptz joined_at
-        timestamptz left_at
+        timestamptz left_at "NULL = đang trong phòng"
+        bool is_muted
+        bool is_camera_off
+    }
+
+    meeting_messages {
+        uuid id PK
+        uuid meeting_id FK
+        uuid sender_id FK
+        text content "chat trong lúc họp"
+        timestamptz created_at
     }
 
     meeting_notes {
@@ -369,13 +383,15 @@ erDiagram
     }
 ```
 
-**Ba việc cần chốt khi bắt đầu module này** (chưa quyết bây giờ):
+**Ba việc đã chốt** — migration `d7e9a3c25b18`, phương án A:
 
-1. Meeting có sinh `transcript_segments` không, hay dùng bảng riêng? — Nên **dùng chung**, vì
-   `speaker_label`/`speaker_user_id` đã sẵn sàng và bộ nhớ AI đọc một chỗ.
-2. Nếu dùng chung thì `transcript_segments.job_id` phải cho phép trỏ tới meeting → cần cột
-   `meeting_id` nullable, hoặc chuyển sang cặp `source_type` + `source_id` như `facts`.
-3. Trục thời gian: `start_ms` tính từ lúc bắt đầu họp, dùng chung cho cả audio lẫn slide (Phase 2).
+1. ✅ Meeting **dùng chung** `transcript_segments`, không tạo bảng riêng. Nhờ vậy Curator,
+   Analyst, Critic và bảng `citations` chỉ đọc một bảng, không phải rẽ nhánh theo nguồn.
+2. ✅ `job_id` và `meeting_id` đều nullable, kèm `CHECK` bắt đúng **một** trong hai có giá trị:
+   `(job_id IS NOT NULL) <> (meeting_id IS NOT NULL)`. `chunk_index` cũng nullable vì họp
+   realtime ghi theo cửa sổ trượt, không chia file thành chunk.
+3. ✅ Trục thời gian: `start_ms` tính từ `meetings.started_at` — **không** dùng giờ thực tế hay
+   timestamp riêng của từng audio track. Một trục duy nhất cho cả lời nói lẫn slide (Phase 2).
 
 ---
 
@@ -410,6 +426,8 @@ erDiagram
 
     meetings ||--o{ meeting_participants : ""
     meetings ||--o{ meeting_notes : ""
+    meetings ||--o{ meeting_messages : ""
+    meetings ||--o{ transcript_segments : "nguồn thứ 2"
 
     summary_items }o..o{ citations : "đa hình"
     facts }o..o{ citations : "đa hình"
@@ -428,7 +446,12 @@ service. Đổi lại: thêm loại nguồn mới không cần migration — và
 **10.2 `facts.embedding` cho phép NULL.** Hệ thống chạy được bằng full-text thuần trong lúc
 chờ dựng embedding worker. Cho phép bật RAG **dần dần** thay vì phải xong hết mới dùng được.
 
-**10.3 Soft delete chỉ ở `conversations` và `messages`.** Những bảng khác xoá thật. Lý do:
+**10.3 `transcript_segments` có hai nguồn, ràng buộc bằng `CHECK`.** File MP3 điền `job_id`,
+cuộc họp điền `meeting_id`; DB tự chặn trường hợp điền cả hai hoặc không điền gì. Chọn cách này
+thay vì tách bảng riêng cho meeting — tách bảng thì phải nhân đôi Curator, Analyst, Critic và
+`citations`.
+
+**10.4 Soft delete chỉ ở `conversations` và `messages`.** Những bảng khác xoá thật. Lý do:
 tin nhắn xoá nhầm là chuyện thường, còn transcript/fact thì xoá theo cascade của job cha.
 
 ---

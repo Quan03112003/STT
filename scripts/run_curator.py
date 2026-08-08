@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.agents.formatting import Segment, load_tien_output, ms_to_mmss  # noqa: E402
+from src.agents.formatting import Segment, dump_transcript, load_transcript, ms_to_mmss  # noqa: E402
 from src.agents.nodes import curator  # noqa: E402
 from src.agents.nodes.curator import curate_segments_sync  # noqa: E402
 from src.services.llm import describe_llm, has_llm_key, supports_structured_output  # noqa: E402
@@ -72,11 +72,17 @@ def main() -> int:
 
     all_out = {}
     for path in args.files:
-        segments = load_tien_output(path)
-        print(f"\n{'=' * 70}\n{Path(path).name} — {len(segments)} đoạn\n{'=' * 70}")
+        tr = load_transcript(path)
+        segments = tr.segments
+        nguon = "cuộc họp" if tr.source_type == "meeting" else "file MP3"
+        nhan = "có nhãn người nói" if tr.has_speaker else "không có nhãn người nói"
+        print(
+            f"\n{'=' * 70}\n{Path(path).name} — {len(segments)} đoạn / {len(tr.blocks)} block"
+            f"\n{DIM}nguồn: {nguon} · {nhan}{RESET}\n{'=' * 70}"
+        )
 
         t0 = time.perf_counter()
-        curate_segments_sync(segments)
+        curate_segments_sync(segments, tr.blocks)
         elapsed = time.perf_counter() - t0
 
         stats = show(segments)
@@ -90,19 +96,13 @@ def main() -> int:
         assert all(s.text_cleaned for s in segments), "Có đoạn text_cleaned rỗng"
         print(f"{GREEN}✓{RESET} Ánh xạ 1-1 đúng, mốc thời gian không đổi")
 
-        all_out[Path(path).name] = [
-            {
-                "id": s.id,
-                "start_ms": s.start_ms,
-                "end_ms": s.end_ms,
-                "text_raw": s.text_raw,
-                "text_cleaned": s.text_cleaned,
-            }
-            for s in segments
-        ]
+        # Ghi ĐÚNG hình dạng đầu vào để agent sau đọc được, không phải truy ngược file gốc
+        all_out[Path(path).name] = dump_transcript(tr)
 
     if args.out:
-        Path(args.out).write_text(json.dumps(all_out, ensure_ascii=False, indent=2), encoding="utf-8")
+        # 1 file đầu vào -> ghi thẳng transcript; nhiều file -> gói theo tên
+        payload = next(iter(all_out.values())) if len(all_out) == 1 else all_out
+        Path(args.out).write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"\nĐã ghi {args.out}")
     return 0
 

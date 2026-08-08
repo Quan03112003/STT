@@ -2,7 +2,8 @@
 
 > Bảng `MEETINGS` quản lý các cuộc họp trực tuyến của hệ thống (Module 5.4 — **làm sau cùng** trong lộ trình).
 >
-> ⚠️ **Trạng thái: schema tạm.** Bảng đã tồn tại trong migration đầu tiên nhưng là bản đề xuất, cần **chốt lại** khi bắt đầu implement — vì nó phụ thuộc quyết định LiveKit self-host hay LiveKit Cloud.
+> **Trạng thái:** Quân đang làm. Migration `b2c8e4f91a03` đã thêm `password_hash`, trạng thái
+> mic/camera, và bảng [`meeting_messages`](meeting_messages.md).
 
 ---
 
@@ -50,6 +51,11 @@
 
 ## 4. Nhóm Lưu trữ
 
+* **`password_hash` (`TEXT`, *Nullable*):**
+  * **Ý nghĩa:** Mật khẩu vào phòng, đã băm. `NULL` = phòng không đặt mật khẩu.
+  * **Vì sao băm chứ không lưu thẳng?** Cùng nguyên tắc với `USERS.password_hash` — lộ DB thì
+    người khác cũng không vào được phòng.
+
 * **`recording_object_key` (`TEXT`, *Nullable*):**
   * **Ý nghĩa:** Khoá file ghi hình trên Cloudflare R2 (`meetings/{meeting_id}/recording.mp4`).
   * **Vì sao `Nullable`?** Cuộc họp có thể không bật ghi hình; và kể cả có bật, cột này chỉ được điền **sau khi** LiveKit xử lý xong và upload lên — tức là một lúc sau khi họp kết thúc.
@@ -59,18 +65,24 @@
 
 ---
 
-## 5. Ba việc cần chốt khi bắt đầu Module 5.4
+## 5. Hai việc đã chốt, một việc còn mở
 
-Đây là phần **chưa có câu trả lời**, ghi lại để không quên:
+**Đã chốt** — migration `d7e9a3c25b18` (phương án A):
 
-1. **Cuộc họp có sinh `TRANSCRIPT_SEGMENTS` không, hay dùng bảng riêng?**
-   → Nghiêng về **dùng chung**, vì hai cột `speaker_label`/`speaker_user_id` vừa thêm chính là để phục vụ cuộc họp, và bộ nhớ AI nên đọc một chỗ duy nhất.
+1. ✅ **Cuộc họp dùng chung [`TRANSCRIPT_SEGMENTS`](transcript_segments.md)**, không tạo bảng
+   riêng. Hai cột `speaker_label`/`speaker_user_id` chính là để phục vụ cuộc họp, và bộ nhớ AI
+   chỉ đọc một chỗ duy nhất. Tách bảng riêng thì phải nhân đôi Curator, Analyst, Critic và
+   `CITATIONS`.
 
-2. **Nếu dùng chung thì giải quyết khoá ngoại thế nào?**
-   `TRANSCRIPT_SEGMENTS.job_id` hiện trỏ cứng vào `AUDIO_JOBS`. Sẽ cần một trong hai: thêm cột `meeting_id` cho phép `NULL`, hoặc chuyển sang cặp `source_type` + `source_id` đa hình như `FACTS`.
+2. ✅ **Khoá ngoại:** `job_id` và `meeting_id` đều nullable, kèm `CHECK` bắt đúng **một** trong
+   hai có giá trị. Chọn cách này thay vì cặp `source_type`/`source_id` đa hình để **giữ được FK
+   thật** ở đúng bảng quan trọng nhất của hệ thống.
 
-3. **Chi phí STT khi mỗi người một track.**
-   LiveKit cho mỗi người tham gia một audio track riêng — đó là lý do không cần speaker diarization. Nhưng cuộc họp 5 người nghĩa là **5 lần compute STT** thay vì 1. Cần cân nhắc khi chốt hạ tầng.
+**Còn mở:**
+
+3. **Chi phí STT khi mỗi người một track.** LiveKit cho mỗi người tham gia một audio track
+   riêng — đó là lý do không cần speaker diarization. Nhưng cuộc họp 5 người nghĩa là **5 lần
+   compute STT** thay vì 1. Cần cân nhắc khi chốt hạ tầng.
 
 ---
 
@@ -82,4 +94,5 @@
 | **`room_name`** | `VARCHAR(255)` **UNIQUE** | Định danh phòng bên LiveKit; `UNIQUE` chặn hai cuộc họp lọt chung phòng. |
 | **`status`** | `ENUM` | `live` bật pipeline take-note realtime; `ended` kích hoạt tóm tắt tổng. |
 | **`started_at`**, **`ended_at`** | `TIMESTAMPTZ` | `started_at` là **gốc trục thời gian** cho mọi `start_ms` của cuộc họp. |
+| **`password_hash`** | `TEXT` | Mật khẩu vào phòng, đã băm; `NULL` = phòng mở. |
 | **`recording_object_key`** | `TEXT` | Khoá bản ghi hình trên R2, điền sau khi LiveKit xử lý xong. |

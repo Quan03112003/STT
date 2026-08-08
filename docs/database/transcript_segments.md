@@ -12,11 +12,21 @@
   * **Ý nghĩa:** Mã định danh một đoạn transcript.
   * **Vai trò kỹ thuật:** Được `CITATIONS.source_id` trỏ tới. Khi người dùng bấm vào một ý tóm tắt, hệ thống lần theo `id` này để tìm ra câu gốc.
 
-* **`job_id` (`UUID`, Foreign Key → `AUDIO_JOBS.id`, `ON DELETE CASCADE`):**
-  * **Ý nghĩa:** Đoạn này thuộc file ghi âm nào.
+* **`job_id` (`UUID`, Foreign Key → `AUDIO_JOBS.id`, *Nullable*, `ON DELETE CASCADE`):**
+  * **Ý nghĩa:** Đoạn này thuộc file ghi âm nào. `NULL` nếu nguồn là cuộc họp.
 
-* **`chunk_index` (`INTEGER`):**
-  * **Ý nghĩa:** Số thứ tự của đoạn trong file gốc (0, 1, 2...).
+* **`meeting_id` (`UUID`, Foreign Key → `MEETINGS.id`, *Nullable*, `ON DELETE CASCADE`):**
+  * **Ý nghĩa:** Đoạn này thuộc cuộc họp nào. `NULL` nếu nguồn là file MP3.
+  * **Ràng buộc `CHECK ck_transcript_segments_one_source`:**
+    `(job_id IS NOT NULL) <> (meeting_id IS NOT NULL)` — DB tự chặn hai lỗi: đoạn **không thuộc
+    về gì cả**, và đoạn **thuộc về cả hai** cùng lúc.
+  * **Vì sao dùng chung một bảng cho hai nguồn?** Toàn bộ tầng agent (Curator → Analyst →
+    Critic) và bảng `CITATIONS` đọc `transcript_segments`. Tách bảng riêng cho cuộc họp thì
+    phải nhân đôi tất cả những thứ đó. Xem migration `d7e9a3c25b18` (phương án A).
+
+* **`chunk_index` (`INTEGER`, *Nullable*):**
+  * **Ý nghĩa:** Số thứ tự của đoạn trong file gốc (0, 1, 2...). `NULL` với cuộc họp realtime —
+    ghi theo cửa sổ trượt, không chia file thành chunk.
   * **Vì sao cần?** File dài được **chia nhỏ ~6–8 phút** rồi đưa vào PhoWhisper **song song** để giảm tải RAM và rút ngắn thời gian. Chạy song song thì kết quả về không theo thứ tự — `chunk_index` là thứ dùng để ghép lại đúng mạch.
   * **Vai trò kỹ thuật:** Nằm trong index `(job_id, chunk_index)`.
 
@@ -75,8 +85,10 @@
 
 ## 5. Index quan trọng
 
-* **`INDEX (job_id, chunk_index)`:**
-  * **Vì sao?** Thao tác thường xuyên nhất là *"lấy toàn bộ transcript của job X theo đúng thứ tự"* để dựng prompt cho LLM hoặc hiển thị bản đầy đủ trên UI. Index kép này khớp chính xác truy vấn đó.
+* **`INDEX (job_id, chunk_index)`:** lấy toàn bộ transcript của một file MP3 theo đúng thứ tự,
+  để dựng prompt cho LLM hoặc hiển thị bản đầy đủ trên UI.
+* **`INDEX (meeting_id, start_ms)`:** cùng mục đích nhưng cho cuộc họp — sắp theo mốc thời gian
+  vì cuộc họp không có `chunk_index`.
 
 ---
 
@@ -84,7 +96,8 @@
 
 | Cột | Kiểu dữ liệu | Nhiệm vụ chính |
 | :--- | :--- | :--- |
-| **`id`**, **`job_id`** | `UUID` | Định danh đoạn và file ghi âm chứa nó. |
+| **`id`** | `UUID` | Định danh đoạn; là đầu "nguồn" mà `CITATIONS` trỏ tới. |
+| **`job_id`** / **`meeting_id`** | `UUID` (FK) | Hai nguồn, `CHECK` bắt đúng **một** có giá trị. |
 | **`chunk_index`** | `INTEGER` | Ghép lại đúng thứ tự sau khi PhoWhisper chạy song song. |
 | **`start_ms`**, **`end_ms`** | `INTEGER` | **Nền móng của trích dẫn** — text, nghe lại, và cắt highlight đều dựa vào đây. |
 | **`text_raw`** | `TEXT` | Đầu ra thô của PhoWhisper — **Tiến** phụ trách. |

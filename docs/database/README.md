@@ -4,7 +4,7 @@
 > Sơ đồ ER: [`docs/architecture/09-so-do-database.md`](../architecture/09-so-do-database.md) ·
 > Định nghĩa cột dạng bảng tra cứu: [`database.md`](../../database.md)
 
-**21 bảng / 21 file.**
+**22 bảng / 22 file.**
 
 ## 🔐 Auth
 | Bảng | Vai trò |
@@ -25,7 +25,7 @@
 | Bảng | Vai trò |
 |---|---|
 | [`audio_jobs`](audio_job.md) | Sổ theo dõi tiến trình xử lý file |
-| [`transcript_segments`](transcript_segments.md) | ⭐ **Bảng quan trọng nhất** — timestamp + ranh giới bàn giao |
+| [`transcript_segments`](transcript_segments.md) | ⭐ **Bảng quan trọng nhất** — timestamp, ranh giới bàn giao, **2 nguồn** (MP3 + họp) |
 | [`summary_items`](summary_items.md) | Từng ý tóm tắt, để gắn trích dẫn riêng |
 | [`audio_highlights`](audio_highlights.md) | Mốc thời gian cho ffmpeg cắt audio highlight |
 
@@ -43,12 +43,13 @@
 | [`plan_items`](plan_items.md) | Từng đầu việc |
 | [`plan_sources`](plan_sources.md) | AI dựa vào đâu mà đề xuất |
 
-## 📹 Meeting *(schema tạm)*
+## 📹 Meeting *(Quân đang làm)*
 | Bảng | Vai trò |
 |---|---|
 | [`meetings`](meetings.md) | Phòng họp LiveKit; `started_at` là gốc trục thời gian |
 | [`meeting_participants`](meeting_participants.md) | Ai dự; `left_at IS NULL` = đang online |
 | [`meeting_notes`](meeting_notes.md) | Note AI realtime (bản nháp, chưa kiểm chứng) |
+| [`meeting_messages`](meeting_messages.md) | Chat bằng chữ trong lúc họp |
 
 ## 🔎 Vận hành
 | Bảng | Vai trò |

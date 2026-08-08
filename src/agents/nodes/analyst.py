@@ -19,7 +19,7 @@ import logging
 
 from pydantic import BaseModel, Field
 
-from src.agents.formatting import Segment, as_numbered_transcript
+from src.agents.formatting import Block, Segment, as_blocked_transcript, as_numbered_transcript
 from src.services.llm import get_structured_llm
 
 logger = logging.getLogger(__name__)
@@ -41,8 +41,23 @@ class SummaryItem(BaseModel):
     evidence: list[Evidence] = Field(description="Ít nhất 1 đoạn làm bằng chứng cho ý này")
 
 
+class BlockTopic(BaseModel):
+    block_id: str = Field(description="Mã block đúng như trong transcript, ví dụ B2")
+    topics: str = Field(
+        description=(
+            "Các chủ đề được bàn trong block này, ngăn cách bằng dấu chấm phẩy. "
+            "Block cắt theo THỜI GIAN nên thường chứa nhiều chủ đề — liệt kê đủ, "
+            "đừng ép về một nhãn duy nhất."
+        )
+    )
+
+
 class Summary(BaseModel):
     overview: str = Field(description="Tóm tắt tổng quan 3-5 câu về toàn bộ cuộc họp")
+    block_topics: list[BlockTopic] = Field(
+        default_factory=list,
+        description="Chủ đề của từng block, đủ tất cả block có trong transcript",
+    )
     items: list[SummaryItem] = Field(description="Các ý chính, mỗi ý kèm bằng chứng")
 
 
@@ -74,6 +89,13 @@ QUY TẮC BẰNG CHỨNG — quan trọng nhất, không được vi phạm:
 `content` phải tự đứng được khi đọc riêng, tách khỏi các ý khác:
   ✗ "Anh ấy đồng ý với đề xuất đó"      (đọc riêng không hiểu ai, đề xuất gì)
   ✓ "Nhóm chốt dùng DeepSeek thay OpenRouter vì đã có khoá và rẻ hơn"
+
+CHỦ ĐỀ TỪNG BLOCK (`block_topics`):
+Transcript được chia sẵn thành các block theo MỐC THỜI GIAN (mỗi block ~7-8 phút), KHÔNG phải
+theo chủ đề. Một block thường chứa nhiều chủ đề, và một chủ đề có thể trải qua nhiều block.
+Với MỖI block, ghi lại các chủ đề được bàn trong đó, ngăn cách bằng dấu chấm phẩy.
+Đừng ép một block về một nhãn duy nhất nếu nó thật sự bàn nhiều việc.
+Phần này giúp bước kiểm chứng phía sau hiểu ngữ cảnh của từng đoạn.
 
 Giữ nguyên ngôn ngữ của transcript (tiếng Việt).
 
@@ -119,9 +141,11 @@ def _validate_evidence(summary: Summary, segments: list[Segment]) -> tuple[Summa
     return summary, canh_bao
 
 
-async def _summarize_once(segments: list[Segment]) -> Summary:
+async def _summarize_once(segments: list[Segment], blocks: list[Block] | None = None) -> Summary:
+    """Có `blocks` thì dựng transcript kèm tiêu đề block để LLM sinh được `block_topics`."""
     llm = get_structured_llm(Summary, temperature=0.2)
-    return await llm.ainvoke(ANALYST_PROMPT.format(transcript=as_numbered_transcript(segments)))
+    text = as_blocked_transcript(blocks) if blocks else as_numbered_transcript(segments)
+    return await llm.ainvoke(ANALYST_PROMPT.format(transcript=text))
 
 
 def _windows(segments: list[Segment]) -> list[list[Segment]]:
@@ -139,7 +163,9 @@ def _windows(segments: list[Segment]) -> list[list[Segment]]:
     return out
 
 
-async def analyze(segments: list[Segment]) -> tuple[Summary, list[str]]:
+async def analyze(
+    segments: list[Segment], blocks: list[Block] | None = None
+) -> tuple[Summary, list[str]]:
     """Tóm tắt transcript. Trả về (Summary, danh sách cảnh báo)."""
     if not segments:
         return Summary(overview="", items=[]), []
@@ -147,7 +173,7 @@ async def analyze(segments: list[Segment]) -> tuple[Summary, list[str]]:
     tong = sum(len(s.text) for s in segments)
 
     if tong <= LONG_TRANSCRIPT_CHARS:
-        summary = await _summarize_once(segments)
+        summary = await _summarize_once(segments, blocks)
     else:
         # Map: tóm tắt từng cửa sổ song song
         cua_so = _windows(segments)
@@ -160,8 +186,23 @@ async def analyze(segments: list[Segment]) -> tuple[Summary, list[str]]:
         llm = get_structured_llm(Summary, temperature=0.2)
         summary = await llm.ainvoke(REDUCE_PROMPT.format(parts=parts))
 
-    return _validate_evidence(summary, segments)
+    summary, canh_bao = _validate_evidence(summary, segments)
+
+    # Bỏ block_topics trỏ tới block không tồn tại
+    if blocks:
+        hop_le = {b.id for b in blocks}
+        bo = [bt.block_id for bt in summary.block_topics if bt.block_id not in hop_le]
+        if bo:
+            canh_bao.append(f"block_topics trỏ tới block không có thật: {bo}")
+            summary.block_topics = [bt for bt in summary.block_topics if bt.block_id in hop_le]
+        thieu = hop_le - {bt.block_id for bt in summary.block_topics}
+        if thieu:
+            canh_bao.append(f"block_topics thiếu block: {sorted(thieu)}")
+
+    return summary, canh_bao
 
 
-def analyze_sync(segments: list[Segment]) -> tuple[Summary, list[str]]:
-    return asyncio.run(analyze(segments))
+def analyze_sync(
+    segments: list[Segment], blocks: list[Block] | None = None
+) -> tuple[Summary, list[str]]:
+    return asyncio.run(analyze(segments, blocks))

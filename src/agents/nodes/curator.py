@@ -19,12 +19,13 @@ import asyncio
 import logging
 import re
 import unicodedata
+from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from src.agents.formatting import Segment, as_numbered_transcript, batched
+from src.agents.formatting import Block, Segment, as_numbered_transcript, batched_by_block
 from src.services.llm import get_structured_llm
 from src.services.punctuation import load_glossary
 
@@ -158,26 +159,74 @@ def _tokens(text: str) -> set[str]:
     return out
 
 
+def _norm_word(w: str) -> str:
+    return w.strip(".,!?;:\"'()").lower().rstrip(".-")
+
+
+def _is_latin(w: str) -> bool:
+    """Từ 'kiểu Latin' — bỏ dấu tiếng Việt thì không đổi, tức là từ nước ngoài."""
+    no_mark = "".join(c for c in unicodedata.normalize("NFD", w) if not unicodedata.combining(c))
+    return no_mark == w and bool(re.fullmatch(r"[A-Za-z][\w.\-]*", w))
+
+
+def revert_suspicious_spans(raw: str, cleaned: str, allowed: set[str]) -> tuple[str, list[str]]:
+    """Hoàn nguyên ĐÚNG CỤM chứa từ nghi bịa, giữ nguyên các chỗ sửa đúng khác trong câu.
+
+    Trước đây guard trả về cả câu `text_raw` khi phát hiện một từ lạ. Với câu như:
+
+        thô   : bách en thì mình vẫn chạy sờ pờ ring bút kết nối pốt gờ rít nhé
+        sạch  : Backend thì mình vẫn chạy Spring Boot kết nối PostgreSQL nhé
+
+    chỉ vì "Boot" không có trong từ điển mà mất luôn hai chỗ sửa đúng (Backend, PostgreSQL).
+
+    Cách làm: căn hai chuỗi bằng `SequenceMatcher` theo từ, rồi chỉ hoàn nguyên những cụm
+    (opcode replace/insert) có chứa từ nghi bịa.
+    """
+    rw, cw = raw.split(), cleaned.split()
+    rn, cn = [_norm_word(w) for w in rw], [_norm_word(w) for w in cw]
+    trong_ban_tho = set(rn)
+
+    ket_qua: list[str] = []
+    bia: list[str] = []
+    for tag, i1, i2, j1, j2 in SequenceMatcher(None, rn, cn).get_opcodes():
+        if tag in ("equal", "delete"):
+            ket_qua.extend(cw[j1:j2] if tag == "equal" else [])
+            continue
+        # cụm bị thay/chèn: có từ Latin nào vừa mới xuất hiện mà không nằm trong từ điển?
+        nghi = sorted(
+            {
+                w
+                for w in cn[j1:j2]
+                if w and _is_latin(w) and w not in allowed and w not in trong_ban_tho
+            }
+        )
+        if nghi:
+            bia.extend(nghi)
+            ket_qua.extend(rw[i1:i2])  # chỉ hoàn nguyên cụm này
+        else:
+            ket_qua.extend(cw[j1:j2])
+    return " ".join(ket_qua), bia
+
+
 def guard_invented_terms(segments: list[Segment]) -> list[str]:
-    """Phát hiện từ Curator TỰ BỊA: có trong bản sạch, không có trong bản thô, và không
-    nằm trong từ điển nào.
+    """Chặn từ Curator TỰ BỊA: xuất hiện ở bản sạch, không có ở bản thô, không có trong
+    từ điển nào (`glossary.txt` cho tên riêng dự án + `tech_terms.txt` cho thuật ngữ chung).
 
     Ngưỡng tương đồng ngữ âm KHÔNG dùng được ở đây — đã đo và không tách được:
     "vơ i a mờ" -> WER chỉ đạt 0.00 (đúng) trong khi "ép bét đinh" -> API đạt 0.40 (bịa),
-    vì từ viết tắt đọc rời từng chữ cái thì so ngữ âm vô nghĩa. Kiểm tra theo từ điển
-    thì tất định và giải thích được.
+    vì từ viết tắt đọc rời từng chữ cái thì so ngữ âm vô nghĩa. Kiểm tra theo từ điển thì
+    tất định và giải thích được.
 
-    Đoạn vi phạm bị trả về `text_raw` — thà để cụm vô nghĩa còn hơn gán sai tên.
+    Hoàn nguyên ở mức CỤM TỪ, không phải cả câu — xem `revert_suspicious_spans`.
     """
     allowed = _allowed_terms()
     vi_pham: list[str] = []
     for s in segments:
-        moi = _tokens(s.text_cleaned) - _tokens(s.text_raw)
-        bia = {w for w in moi if w not in allowed}
+        moi, bia = revert_suspicious_spans(s.text_raw, s.text_cleaned, allowed)
         if bia:
-            vi_pham.append(f"{s.id}: {sorted(bia)}")
-            logger.warning("Curator bịa từ ở %s: %s -> trả về text_raw", s.id, sorted(bia))
-            s.text_cleaned = s.text_raw
+            vi_pham.append(f"{s.id}: {bia}")
+            logger.warning("Curator bịa từ ở %s: %s -> hoàn nguyên cụm đó", s.id, bia)
+            s.text_cleaned = moi
     return vi_pham
 
 
@@ -236,16 +285,23 @@ async def _retry_or_give_up(
     return retried or (partial or {})
 
 
-async def curate_segments(segments: list[Segment]) -> list[Segment]:
+async def curate_segments(
+    segments: list[Segment], blocks: list[Block] | None = None
+) -> list[Segment]:
     """Làm sạch toàn bộ transcript, ghi vào `text_cleaned` tại chỗ.
 
-    Đoạn nào LLM xử lý hỏng sẽ nhận `text_cleaned = text_raw` — pipeline phía sau vẫn
-    chạy được, chỉ là đoạn đó chưa được làm sạch.
+    Truyền `blocks` để lô KHÔNG vắt qua ranh giới block — một lô trộn hai block là trộn hai
+    mạch hội thoại cách nhau nhiều phút, LLM sẽ hiểu sai ngữ cảnh khi sửa từ.
+
+    Đoạn nào LLM xử lý hỏng sẽ nhận `text_cleaned = text_raw` — pipeline phía sau vẫn chạy
+    được, chỉ là đoạn đó chưa được làm sạch.
     """
     if not segments:
         return segments
 
-    lots = batched(segments, BATCH_SIZE)
+    if blocks is None:  # không biết block -> coi toàn bộ là một block
+        blocks = [Block(id="B1", header="", start_ms=0, end_ms=0, segments=segments)]
+    lots = batched_by_block(blocks, BATCH_SIZE)
     sem = asyncio.Semaphore(MAX_CONCURRENCY)
 
     async def run(lot: list[Segment]) -> dict[str, str]:
@@ -270,6 +326,8 @@ async def curate_segments(segments: list[Segment]) -> list[Segment]:
     return segments
 
 
-def curate_segments_sync(segments: list[Segment]) -> list[Segment]:
+def curate_segments_sync(
+    segments: list[Segment], blocks: list[Block] | None = None
+) -> list[Segment]:
     """Bản đồng bộ cho script CLI và RQ worker."""
-    return asyncio.run(curate_segments(segments))
+    return asyncio.run(curate_segments(segments, blocks))

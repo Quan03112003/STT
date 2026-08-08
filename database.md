@@ -1,6 +1,6 @@
 # Database Design — Phase 1
 
-> **Trạng thái:** ĐÃ HIỆN THỰC HÓA — **21 bảng** (17 nền tảng + 4 bộ nhớ AI).
+> **Trạng thái:** ĐÃ HIỆN THỰC HÓA — **22 bảng** (17 nền tảng + 4 bộ nhớ AI + `meeting_messages`).
 > Sơ đồ ER theo từng module dễ đọc hơn: [`docs/architecture/09-so-do-database.md`](docs/architecture/09-so-do-database.md).
 > **Nguồn:** bám sát `.claude/claude.md` (phạm vi Phase 1). Mọi thứ ngoài Phase 1 → không đưa vào đây.
 > **DB:** PostgreSQL (Neon) · ORM: SQLAlchemy `DeclarativeBase` · Migration: Alembic.
@@ -30,7 +30,7 @@
 2. 💬 Nhắn tin → `conversations`, `conversation_members`, `messages`, `message_summaries`
 3. 🎙️ Tóm tắt MP3 → `audio_jobs`, `transcript_segments`, `audio_highlights`
 4. 🗂️ Lập kế hoạch → `plans`, `plan_items`, `plan_sources`
-5. 📹 Meeting *(làm sau cùng)* → `meetings`, `meeting_participants`, `meeting_notes`
+5. 📹 Meeting *(Quân đang làm)* → `meetings`, `meeting_participants`, `meeting_notes`, `meeting_messages`
 6. 🔎 Vận hành → `usage_logs` *(cross-cutting)*
 7. 🧠 **Bộ nhớ AI** → `summary_items`, `citations`, `facts`, `user_profiles` — xem [§6.6](#66--module-bộ-nhớ-ai-trích-dẫn--rag)
 
@@ -61,6 +61,8 @@ erDiagram
     MEETINGS ||--o{ MEETING_PARTICIPANTS : "có"
     USERS ||--o{ MEETING_PARTICIPANTS : "dự"
     MEETINGS ||--o{ MEETING_NOTES : "ghi chú AI"
+    MEETINGS ||--o{ MEETING_MESSAGES : "chat trong phòng"
+    MEETINGS ||--o{ TRANSCRIPT_SEGMENTS : "transcript cuộc họp"
 
     USERS ||--o{ USAGE_LOGS : "phát sinh chi phí"
 
@@ -145,8 +147,9 @@ erDiagram
     }
     TRANSCRIPT_SEGMENTS {
         uuid id PK
-        uuid job_id FK
-        int chunk_index
+        uuid job_id FK "NULL nếu nguồn là cuộc họp"
+        uuid meeting_id FK "NULL nếu nguồn là file MP3"
+        int chunk_index "NULL với họp realtime"
         int start_ms
         int end_ms
         text text_raw "PhoWhisper trả về"
@@ -191,15 +194,25 @@ erDiagram
         text title
         text room_name "phòng LiveKit"
         enum status "scheduled | live | ended"
+        text password_hash "mật khẩu vào phòng"
         text recording_object_key
-        timestamptz started_at
+        timestamptz started_at "GỐC trục thời gian cuộc họp"
         timestamptz ended_at
     }
     MEETING_PARTICIPANTS {
         uuid meeting_id FK
         uuid user_id FK
         timestamptz joined_at
-        timestamptz left_at
+        timestamptz left_at "NULL = đang trong phòng"
+        bool is_muted
+        bool is_camera_off
+    }
+    MEETING_MESSAGES {
+        uuid id PK
+        uuid meeting_id FK
+        uuid sender_id FK
+        text content "chat trong lúc họp"
+        timestamptz created_at
     }
     MEETING_NOTES {
         uuid id PK
@@ -386,8 +399,9 @@ Xử lý **bất đồng bộ** (Celery/RQ). `audio_jobs` là 1 "job", trạng t
 | Cột | Kiểu | Ràng buộc | Ghi chú |
 |---|---|---|---|
 | id | uuid | PK | |
-| job_id | uuid | FK → audio_jobs, NOT NULL | ON DELETE CASCADE |
-| chunk_index | int | NOT NULL | thứ tự đoạn (chia ~10–15 phút để giảm tải RAM/xử lý song song PhoWhisper) |
+| job_id | uuid | FK → audio_jobs, **NULL** | có giá trị khi nguồn là file MP3 (module 5.1) |
+| meeting_id | uuid | FK → meetings, **NULL** | có giá trị khi nguồn là cuộc họp (module 5.4) |
+| chunk_index | int | **NULL** | thứ tự đoạn khi chia nhỏ file MP3; họp realtime để NULL |
 | start_ms | int | NOT NULL | timestamp trong file gốc |
 | end_ms | int | NOT NULL | |
 | text_raw | text | NULL | **PhoWhisper** trả về |
@@ -395,7 +409,19 @@ Xử lý **bất đồng bộ** (Celery/RQ). `audio_jobs` là 1 "job", trạng t
 | speaker_label | varchar(255) | NULL | tên hiển thị người nói |
 | speaker_user_id | uuid | FK → users, NULL, ON DELETE SET NULL | chỉ có khi người nói là user hệ thống |
 
-- Index: `(job_id, chunk_index)` để ghép transcript theo thứ tự.
+- Index: `(job_id, chunk_index)` ghép transcript MP3 theo thứ tự; `(meeting_id, start_ms)` cho cuộc họp.
+- **Ràng buộc `CHECK ck_transcript_segments_one_source`**: `(job_id IS NOT NULL) <> (meeting_id IS NOT NULL)`
+
+**Hai nguồn, một bảng** (migration `d7e9a3c25b18` — phương án A):
+
+| Nguồn | `job_id` | `meeting_id` | `chunk_index` | `speaker_label` |
+|---|---|---|---|---|
+| Upload MP3 (5.1) | có | NULL | 0,1,2… | NULL |
+| Cuộc họp LiveKit (5.4) | NULL | có | NULL | tên người nói |
+
+> Dùng chung bảng thay vì tạo `meeting_transcript_segments` riêng: toàn bộ tầng agent
+> (Curator → Analyst → Critic) và bảng `citations` đọc `transcript_segments`. Tách bảng thì
+> phải nhân đôi tất cả. `CHECK` để DB tự chặn đoạn không thuộc về gì, hoặc thuộc cả hai.
 
 **Về nhãn người nói** (2 cột cuối):
 
@@ -467,6 +493,7 @@ AI đề xuất kế hoạch từ dữ liệu **đã có** (tóm tắt MP3 + tin
 | host_id | uuid | FK → users, NOT NULL | người chủ trì |
 | title | text | NOT NULL | |
 | room_name | text | UNIQUE | định danh phòng LiveKit |
+| password_hash | text | NULL | mật khẩu vào phòng (migration `b2c8e4f91a03`) |
 | status | enum `meeting_status` | NOT NULL | `scheduled` \| `live` \| `ended` |
 | recording_object_key | text | NULL | bản ghi âm trên R2 (xem lại/tóm tắt sau) |
 | started_at | timestamptz | NULL | |
@@ -479,7 +506,9 @@ AI đề xuất kế hoạch từ dữ liệu **đã có** (tóm tắt MP3 + tin
 | meeting_id | uuid | FK → meetings | ON DELETE CASCADE |
 | user_id | uuid | FK → users | |
 | joined_at | timestamptz | NOT NULL | |
-| left_at | timestamptz | NULL | |
+| left_at | timestamptz | NULL | `NULL` = đang trong phòng |
+| is_muted | bool | NOT NULL, default `false` | trạng thái mic |
+| is_camera_off | bool | NOT NULL, default `false` | trạng thái camera |
 
 - **PK kép (meeting_id, user_id)**.
 
@@ -490,6 +519,22 @@ AI đề xuất kế hoạch từ dữ liệu **đã có** (tóm tắt MP3 + tin
 | meeting_id | uuid | FK → meetings, NOT NULL | ON DELETE CASCADE |
 | content | text | NOT NULL | mảnh note AI sinh trong lúc họp |
 | created_at | timestamptz | NOT NULL | note theo dòng thời gian |
+
+---
+
+### `meeting_messages` — chat trong lúc họp *(Quân, migration `b2c8e4f91a03`)*
+| Cột | Kiểu | Ràng buộc | Ghi chú |
+|---|---|---|---|
+| id | uuid | PK | |
+| meeting_id | uuid | FK → meetings, NOT NULL | ON DELETE CASCADE |
+| sender_id | uuid | FK → users, NOT NULL | ON DELETE CASCADE |
+| content | text | NOT NULL | nội dung tin nhắn |
+| created_at | timestamptz | NOT NULL | |
+
+- Index: `(meeting_id, created_at)` để tải lịch sử chat theo thời gian.
+
+> Khác `messages` (module Nhắn tin): đây là chat **trong phòng họp**, vòng đời gắn với cuộc
+> họp, không thuộc `conversations` nào.
 
 ---
 
@@ -628,7 +673,10 @@ Mỗi bản ghi là **1 ý trọn vẹn, tự đứng được** khi tách khỏ
 | refresh_tokens | (user_id), (token_hash) | tra cứu/thu hồi |
 | conversation_members | (user_id) | list hội thoại của 1 user |
 | messages | (conversation_id, created_at DESC) | load lịch sử phân trang |
-| transcript_segments | (job_id, chunk_index) | ghép transcript đúng thứ tự |
+| transcript_segments | (job_id, chunk_index) | ghép transcript MP3 đúng thứ tự |
+| transcript_segments | (meeting_id, start_ms) | transcript cuộc họp theo dòng thời gian |
+| transcript_segments | CHECK một nguồn | chặn đoạn không thuộc về gì / thuộc cả hai |
+| meeting_messages | (meeting_id, created_at) | tải lịch sử chat trong phòng |
 | plan_items | (plan_id, order_index) | render đúng thứ tự |
 | usage_logs | (user_id, created_at), (kind, created_at) | tổng hợp chi phí |
 | summary_items | (job_id, order_index) | render đúng thứ tự ý tóm tắt |
@@ -651,13 +699,13 @@ src/db/
 ├── session.py            # engine, SessionLocal, Base, uuid_pk(), CreatedAtMixin/TimestampMixin, get_db
 ├── enums.py              # 14 Python Enum + helper pg_enum()
 └── models/
-    ├── __init__.py       # re-export 21 model (Alembic autogenerate cần cái này)
+    ├── __init__.py       # re-export 22 model (Alembic autogenerate cần cái này)
     ├── user.py           # users, oauth_accounts, refresh_tokens
     ├── chat.py           # conversations, conversation_members, messages, message_summaries
     ├── audio.py          # audio_jobs, transcript_segments, audio_highlights
     ├── ai_memory.py      # summary_items, citations, facts, user_profiles
     ├── plan.py           # plans, plan_items, plan_sources
-    ├── meeting.py        # meetings, meeting_participants, meeting_notes  (làm sau)
+    ├── meeting.py        # meetings, meeting_participants, meeting_notes, meeting_messages
     └── usage.py          # usage_logs
 
 alembic.ini               # sqlalchemy.url để TRỐNG — env.py đọc DATABASE_URL từ .env
@@ -666,8 +714,10 @@ alembic/
 ├── script.py.mako        # template migration (đã chỉnh cho hợp ruff)
 └── versions/
     ├── 20260802_1250_8a9d1cf05581_initial_schema_phase_1.py   # 17 bảng + 10 ENUM + pgvector
+    ├── 20260806_1040_b2c8e4f91a03_meeting_password_messages.py # Quân: password, mic/cam, meeting_messages
     ├── 20260806_1200_b3c7e1a94f22_add_speaker_to_transcript_segments.py
-    └── 20260806_1400_c5d8f2b16e07_add_ai_memory_tables.py     # 4 bảng AI + progress_stage
+    ├── 20260806_1400_c5d8f2b16e07_add_ai_memory_tables.py     # 4 bảng AI + progress_stage
+    └── 20260807_1100_d7e9a3c25b18_transcript_segments_meeting_source.py  # phương án A
 ```
 
 **Lệnh dùng hằng ngày** (hoặc `make migrate`, `make migration m="..."`, `make downgrade`, `make migrate-sql`):
@@ -728,7 +778,11 @@ alembic check                             # model và migration đã khớp chư
 
 ---
 
-**Trạng thái hiện tại:** toàn bộ 21 bảng đã có model + migration, `alembic check` sạch.
+**Trạng thái hiện tại:** toàn bộ 22 bảng đã có model + migration, `alembic check` sạch.
+
+> ⚠️ **Chuỗi migration là tuyến tính**: migration của Quân (`b2c8e4f91a03`) nằm **dưới** 3
+> migration của develop. Nhánh nào thêm migration mới phải nối sau `d7e9a3c25b18`, nếu
+> không alembic sẽ có 2 head và `upgrade` báo lỗi.
 
 **Việc còn lại với DB** (làm theo lộ trình ở [`docs/architecture/07-lo-trinh-trien-khai.md`](docs/architecture/07-lo-trinh-trien-khai.md)):
 
@@ -736,4 +790,4 @@ alembic check                             # model và migration đã khớp chư
 |---|---|
 | Trigger cập nhật `facts.tsv` | Bước 8 — RAG full-text |
 | Backfill `facts.embedding` | Bước 9 — bật vector |
-| Chốt lại schema module Meeting | Khi bắt đầu module 5.4 (xem §6) |
+| ~~Chốt lại schema module Meeting~~ | ✅ xong — phương án A (`d7e9a3c25b18`) |
