@@ -17,30 +17,87 @@ class AudioJob(CreatedAtMixin, Base):
     """1 lần upload mp3 = 1 job; `status` cập nhật dần để FE hiển thị tiến trình."""
 
     __tablename__ = "audio_jobs"
-    __table_args__ = (Index("ix_audio_jobs_user_created", "user_id", "created_at"),)
+    __table_args__ = (
+        Index(
+            "ix_audio_jobs_user_created",
+            "user_id",
+            "created_at",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
-    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    title: Mapped[str] = mapped_column(String(255), nullable=False)
-    status: Mapped[AudioJobStatus] = mapped_column(
-        pg_enum(AudioJobStatus, "audio_job_status"), nullable=False, default=AudioJobStatus.PENDING
-    )
-    source_object_key: Mapped[str] = mapped_column(Text, nullable=False)  # mp3 gốc trên R2 (≤500MB)
-    file_size_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    duration_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    summary_text: Mapped[str | None] = mapped_column(Text, nullable=True)  # kết quả tóm tắt dạng text
-    # audio highlight: ffmpeg cắt + ghép đoạn gốc, KHÔNG tổng hợp giọng mới
-    highlight_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
-    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)  # điền khi status=error
-    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    # Mô tả bước đang chạy để FE hiện tiến trình thật, vd "nhận dạng giọng nói (3/8)".
-    # `status` chỉ có 4 giá trị thô — cột này bổ sung chi tiết trong lúc status=processing.
-    progress_stage: Mapped[str | None] = mapped_column(Text, nullable=True)
 
-    segments: Mapped[list["TranscriptSegment"]] = relationship(back_populates="job", cascade="all, delete-orphan")
-    highlights: Mapped[list["AudioHighlight"]] = relationship(back_populates="job", cascade="all, delete-orphan")
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid,
+        ForeignKey(
+            "users.id",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+
+    title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+
+    status: Mapped[AudioJobStatus] = mapped_column(
+        pg_enum(
+            AudioJobStatus,
+            "audio_job_status",
+        ),
+        nullable=False,
+        default=AudioJobStatus.PENDING,
+    )
+
+    source_object_key: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+    )
+
+    file_size_bytes: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+    )
+
+    duration_sec: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    summary_text: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    highlight_object_key: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    error_message: Mapped[str | None] = mapped_column(
+        Text,
+        nullable=True,
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    segments: Mapped[list["TranscriptSegment"]] = relationship(
+        back_populates="job",
+        cascade="all, delete-orphan",
+    )
+
+    highlights: Mapped[list["AudioHighlight"]] = relationship(
+        back_populates="job",
+        cascade="all, delete-orphan",
+    )
+
     summary_items: Mapped[list["SummaryItem"]] = relationship(  # noqa: F821
-        back_populates="job", cascade="all, delete-orphan"
+        back_populates="job",
+        cascade="all, delete-orphan",
     )
 
 

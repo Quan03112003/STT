@@ -2,8 +2,13 @@ import { authStore } from "@/lib/authStore";
 import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/types/auth";
 import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
 import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
-import type { TranscriptionResult } from "@/types/voice";
-
+import type {
+  AudioJob,
+  TranscriptionResult,
+} from "@/types/voice";
+import type {
+  DashboardOverview,
+} from "@/types/dashboard";
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 /**
@@ -135,6 +140,38 @@ export const api = {
   getConversationMembers: async (conversationId: string) => apiFetch<ConversationMembers>(`/api/v1/chat/conversations/${conversationId}/members`),
   addConversationMember: async (conversationId: string, userId: string) => apiFetch<ConversationMembers>(`/api/v1/chat/conversations/${conversationId}/members`, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
   removeConversationMember: async (conversationId: string, userId: string) => apiFetch<void>(`/api/v1/chat/conversations/${conversationId}/members/${userId}`, { method: "DELETE" }),
+  getDashboardOverview:
+  async (): Promise<DashboardOverview> => {
+    return apiFetch<DashboardOverview>(
+      "/api/v1/dashboard/overview",
+    );
+  },
+  uploadVoiceJob: async (
+  file: File,
+  title?: string,
+): Promise<AudioJob> => {
+  const formData = new FormData();
+
+  formData.append(
+    "file",
+    file,
+  );
+
+  if (title?.trim()) {
+    formData.append(
+      "title",
+      title.trim(),
+    );
+  }
+
+  return apiFetch<AudioJob>(
+    "/api/v1/voice/jobs",
+    {
+      method: "POST",
+      body: formData,
+    },
+  );
+},
  getConversationMessages: async (
   conversationId: string,
 ) =>

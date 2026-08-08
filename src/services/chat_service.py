@@ -8,7 +8,7 @@ Nguyên tắc:
 - Lỗi thì raise `AppError` trong `src/core/exceptions.py`.
 - Endpoint gọi service, service gọi agent/DB/API ngoài — không nhảy cóc.
 """
-
+import re
 import uuid
 from datetime import UTC, datetime
 from io import BytesIO
@@ -318,7 +318,24 @@ def create_message(
     db.refresh(message)
 
     return _to_message_response(db, message)
+def _sanitize_voice_filename(name: str) -> str:
+    """Làm sạch tên người dùng để dùng làm tên file trên R2."""
 
+    cleaned = name.strip()
+
+    cleaned = re.sub(
+        r"[^\w\-]+",
+        "_",
+        cleaned,
+        flags=re.UNICODE,
+    )
+
+    cleaned = cleaned.strip("_")
+
+    if not cleaned:
+        return "user"
+
+    return cleaned[:100]
 def create_voice_message(
     db: Session,
     user_id: uuid.UUID,
@@ -328,7 +345,11 @@ def create_voice_message(
     content_type: str,
     duration_sec: int,
 ) -> MessageResponse:
-    """Upload voice lên R2 và lưu metadata message vào database."""
+    """Upload voice lên R2 và lưu metadata message vào database.
+
+    R2 object key:
+    mesvoice/{user_id}/{conversation_id}/{message_id}/{username}.{extension}
+    """
 
     conversation = _get_conversation_for_user(
         db,
@@ -337,7 +358,9 @@ def create_voice_message(
     )
 
     if not audio_data:
-        raise BadRequestError("File ghi âm rỗng")
+        raise BadRequestError(
+            "File ghi âm rỗng"
+        )
 
     allowed_content_types = {
         "audio/webm": "webm",
@@ -348,14 +371,27 @@ def create_voice_message(
         "audio/ogg;codecs=opus": "ogg",
     }
 
-    normalized_content_type = content_type.lower().strip()
+    normalized_content_type = (
+        content_type or ""
+    ).lower().strip()
 
-    extension = allowed_content_types.get(normalized_content_type)
+    extension = allowed_content_types.get(
+        normalized_content_type
+    )
 
     if extension is None:
-        base_content_type = normalized_content_type.split(";", 1)[0]
-        extension = allowed_content_types.get(base_content_type)
-        normalized_content_type = base_content_type
+        base_content_type = (
+            normalized_content_type
+            .split(";", 1)[0]
+        )
+
+        extension = allowed_content_types.get(
+            base_content_type
+        )
+
+        normalized_content_type = (
+            base_content_type
+        )
 
     if extension is None:
         raise BadRequestError(
@@ -372,22 +408,55 @@ def create_voice_message(
             "Tin nhắn thoại không được dài quá 5 phút"
         )
 
+    # Lấy thông tin người gửi.
+    sender = db.get(
+        User,
+        user_id,
+    )
+
+    if sender is None:
+        raise NotFoundError(
+            "Không tìm thấy người gửi"
+        )
+
+    sender_name = (
+        sender.full_name
+        or sender.email.split("@")[0]
+        or "user"
+    )
+
+    safe_sender_name = (
+        _sanitize_voice_filename(
+            sender_name
+        )
+    )
+
+    # Sinh trước message ID để dùng đồng thời
+    # cho database và đường dẫn R2.
     message_id = uuid.uuid4()
 
     object_key = (
-        f"voice/"
+        f"mesvoice/"
+        f"{user_id}/"
         f"{conversation.id}/"
-        f"{message_id}.{extension}"
+        f"{message_id}/"
+        f"{safe_sender_name}.{extension}"
     )
 
     storage = get_storage_service()
+
     uploaded = False
 
     try:
         storage.upload_file(
-            file_obj=BytesIO(audio_data),
+            file_obj=BytesIO(
+                audio_data
+            ),
             object_key=object_key,
-            content_type=normalized_content_type,
+            content_type=(
+                normalized_content_type
+                or "application/octet-stream"
+            ),
         )
 
         uploaded = True
@@ -407,13 +476,17 @@ def create_voice_message(
         db.commit()
         db.refresh(message)
 
-        return _to_message_response(db, message)
+        return _to_message_response(
+            db,
+            message,
+        )
 
     except StorageError as exc:
         db.rollback()
 
         raise ExternalServiceError(
-            "Không thể upload file ghi âm lên Cloudflare R2"
+            "Không thể upload file ghi âm "
+            "lên Cloudflare R2"
         ) from exc
 
     except Exception:
@@ -421,10 +494,15 @@ def create_voice_message(
 
         if uploaded:
             try:
-                storage.delete_file(object_key)
+                storage.delete_file(
+                    object_key
+                )
+
             except StorageError:
                 logger.exception(
-                    "Không thể xóa file R2 sau khi lưu database thất bại: %s",
+                    "Không thể xóa file R2 "
+                    "sau khi lưu database "
+                    "thất bại: %s",
                     object_key,
                 )
 
