@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from io import BytesIO
 from typing import BinaryIO
 
 import boto3
@@ -76,6 +77,20 @@ class StorageService:
             return object_key
         except (BotoCoreError, ClientError) as exc:
             raise StorageError("Upload file lên R2 thất bại") from exc
+
+    def download_file(self, object_key: str) -> bytes:
+        """Tải nguyên file về bộ nhớ — dùng khi worker AI cần file thật trên đĩa để chạy STT
+        (PhoWhisper đọc trực tiếp từ path, không nhận URL)."""
+        try:
+            buf = BytesIO()
+            self.client.download_fileobj(
+                Bucket=self.bucket_name,
+                Key=object_key,
+                Fileobj=buf,
+            )
+            return buf.getvalue()
+        except (BotoCoreError, ClientError) as exc:
+            raise StorageError("Không thể tải file từ R2") from exc
 
     def create_download_url(
         self,

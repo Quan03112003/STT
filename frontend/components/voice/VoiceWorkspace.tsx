@@ -7,6 +7,7 @@ import {
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { VoiceAiPanel } from "@/components/voice/VoiceAiPanel";
 import { useVoiceUpload } from "@/hooks/useVoiceUpload";
 
 
@@ -42,6 +43,12 @@ export function VoiceWorkspace() {
     dragging,
     setDragging,
   ] = useState(false);
+
+  // Tăng lên sau mỗi lần upload xong để VoiceAiPanel nạp lại danh sách file.
+  const [
+    reloadKey,
+    setReloadKey,
+  ] = useState(0);
 
   const {
     status,
@@ -105,10 +112,14 @@ export function VoiceWorkspace() {
       return;
     }
 
-    await upload(
+    const ket_qua = await upload(
       file,
       title,
     );
+
+    if (ket_qua) {
+      setReloadKey((n) => n + 1);
+    }
   }
 
 
@@ -420,10 +431,10 @@ export function VoiceWorkspace() {
               </h3>
 
               <p>
-                Trong phần hiện tại,
-                hệ thống lưu file và tạo
-                một job để module AI tiếp
-                tục xử lý sau.
+                File được lưu trên R2, sau đó
+                bạn tự bấm chạy nhận dạng
+                giọng nói và tóm tắt ở
+                bước 2 bên dưới.
               </p>
             </div>
 
@@ -550,20 +561,23 @@ export function VoiceWorkspace() {
 
             <div>
               <b>
-                AI xử lý ở bước tiếp theo
+                Hai bước AI tách riêng
               </b>
 
               <p>
-                Module hiện tại chỉ upload
-                file và tạo audio job.
-                Transcript và tóm tắt thuộc
-                module AI của nhóm.
+                Nhận dạng giọng nói chạy
+                trước và cho ra văn bản ngay.
+                Tóm tắt là bước riêng, chỉ
+                chạy khi bạn bấm.
               </p>
             </div>
           </div>
 
         </aside>
       </section>
+
+
+      <VoiceAiPanel reloadKey={reloadKey} />
     </div>
   );
 }

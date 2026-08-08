@@ -5,16 +5,32 @@ import uuid
 from io import BytesIO
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from src.core.exceptions import (
     BadRequestError,
     ExternalServiceError,
+    NotFoundError,
 )
 from src.core.logging import get_logger
-from src.db.enums import AudioJobStatus
-from src.db.models import AudioJob
-from src.models.voice import AudioJobResponse
+from src.db.enums import AudioJobStatus, ClaimType
+from src.db.models import (
+    AudioHighlight,
+    AudioJob,
+    Citation,
+    SummaryItem,
+    TranscriptSegment,
+)
+from src.models.voice import (
+    AudioJobResponse,
+    CitationItem,
+    HighlightItem,
+    JobSummaryResponse,
+    SummaryItemResponse,
+    TranscriptResponse,
+    TranscriptSegmentItem,
+)
 from src.services.storage_service import (
     StorageError,
     get_storage_service,
@@ -81,7 +97,12 @@ def _default_title(filename: str) -> str:
     return title[:255]
 
 
-def _to_response(job: AudioJob) -> AudioJobResponse:
+def _to_response(
+    job: AudioJob,
+    *,
+    has_transcript: bool = False,
+    has_summary: bool = False,
+) -> AudioJobResponse:
     return AudioJobResponse(
         id=job.id,
         user_id=job.user_id,
@@ -95,6 +116,9 @@ def _to_response(job: AudioJob) -> AudioJobResponse:
         error_message=job.error_message,
         completed_at=job.completed_at,
         created_at=job.created_at,
+        progress_stage=job.progress_stage,
+        has_transcript=has_transcript,
+        has_summary=has_summary,
     )
 
 
@@ -226,3 +250,218 @@ def create_audio_job(
                 )
 
         raise
+
+
+# ---------------------------------------------------------------------------
+# Đọc kết quả cho frontend
+# ---------------------------------------------------------------------------
+
+
+def _co_transcript(job_id: uuid.UUID):
+    return (
+        select(TranscriptSegment.id)
+        .where(TranscriptSegment.job_id == job_id)
+        .exists()
+    )
+
+
+def _co_tom_tat(job_id: uuid.UUID):
+    return (
+        select(SummaryItem.id)
+        .where(SummaryItem.job_id == job_id)
+        .exists()
+    )
+
+
+def get_job(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> AudioJobResponse:
+    """Trả 1 job kèm 2 cờ has_transcript/has_summary — frontend poll hàm này."""
+
+    job = _lay_job_cua_toi(db, user_id, job_id)
+
+    return _to_response(
+        job,
+        has_transcript=bool(
+            db.scalar(select(_co_transcript(job.id)))
+        ),
+        has_summary=bool(
+            db.scalar(select(_co_tom_tat(job.id)))
+        ),
+    )
+
+
+def list_jobs(
+    db: Session,
+    user_id: uuid.UUID,
+    limit: int = 50,
+) -> list[AudioJobResponse]:
+    """Danh sách job của user, mới nhất trước.
+
+    Hai cờ has_* lấy bằng EXISTS ngay trong câu SELECT chính, không đếm rời từng job —
+    danh sách 50 dòng mà đếm rời là 100 query thừa.
+    """
+
+    rows = db.execute(
+        select(
+            AudioJob,
+            _co_transcript(AudioJob.id),
+            _co_tom_tat(AudioJob.id),
+        )
+        .where(AudioJob.user_id == user_id)
+        .order_by(AudioJob.created_at.desc())
+        .limit(limit)
+    ).all()
+
+    return [
+        _to_response(
+            job,
+            has_transcript=bool(co_tr),
+            has_summary=bool(co_tt),
+        )
+        for job, co_tr, co_tt in rows
+    ]
+
+
+def get_transcript(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> TranscriptResponse:
+    """Transcript đã lưu sau bước voice-to-text."""
+
+    job = _lay_job_cua_toi(db, user_id, job_id)
+
+    rows = db.scalars(
+        select(TranscriptSegment)
+        .where(TranscriptSegment.job_id == job.id)
+        .order_by(
+            TranscriptSegment.start_ms,
+            TranscriptSegment.id,
+        )
+    ).all()
+
+    segments = [
+        TranscriptSegmentItem(
+            id=row.id,
+            start_ms=row.start_ms,
+            end_ms=row.end_ms,
+            # Curator ghi vào text_cleaned; chưa tóm tắt thì cột này còn NULL.
+            text=(
+                row.text_cleaned
+                or row.text_raw
+                or ""
+            ),
+            speaker_label=row.speaker_label,
+        )
+        for row in rows
+    ]
+
+    return TranscriptResponse(
+        job_id=job.id,
+        title=job.title,
+        duration_sec=job.duration_sec,
+        segments=segments,
+        full_text=" ".join(
+            s.text for s in segments if s.text
+        ),
+    )
+
+
+def get_summary(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> JobSummaryResponse:
+    """Bản tóm tắt + trích dẫn + mốc highlight sau khi 4 agent chạy xong."""
+
+    job = _lay_job_cua_toi(db, user_id, job_id)
+
+    items = db.scalars(
+        select(SummaryItem)
+        .where(SummaryItem.job_id == job.id)
+        .order_by(SummaryItem.order_index)
+    ).all()
+
+    # Gom trích dẫn của TẤT CẢ ý trong 1 query rồi mới nhóm lại — tránh N+1.
+    trich_dan: dict[uuid.UUID, list[CitationItem]] = {}
+
+    if items:
+        rows = db.scalars(
+            select(Citation)
+            .where(
+                Citation.claim_type == ClaimType.SUMMARY_ITEM,
+                Citation.claim_id.in_(
+                    [i.id for i in items]
+                ),
+            )
+            .order_by(Citation.start_ms)
+        ).all()
+
+        for row in rows:
+            trich_dan.setdefault(
+                row.claim_id,
+                [],
+            ).append(
+                CitationItem(
+                    quote=row.quote,
+                    start_ms=row.start_ms,
+                    end_ms=row.end_ms,
+                )
+            )
+
+    highlights = db.scalars(
+        select(AudioHighlight)
+        .where(AudioHighlight.job_id == job.id)
+        .order_by(AudioHighlight.order_index)
+    ).all()
+
+    return JobSummaryResponse(
+        job_id=job.id,
+        summary_text=job.summary_text,
+        items=[
+            SummaryItemResponse(
+                order_index=item.order_index,
+                topic=item.topic,
+                content=item.content,
+                confidence=item.confidence,
+                citations=trich_dan.get(
+                    item.id,
+                    [],
+                ),
+            )
+            for item in items
+        ],
+        highlights=[
+            HighlightItem(
+                order_index=h.order_index,
+                start_ms=h.start_ms,
+                end_ms=h.end_ms,
+                label=h.label,
+            )
+            for h in highlights
+        ],
+    )
+
+
+def _lay_job_cua_toi(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> AudioJob:
+    """Lấy job và chặn user đọc job của người khác.
+
+    Trả 404 (không phải 403) khi job thuộc người khác — nếu trả 403 thì kẻ dò ID biết
+    được job đó CÓ TỒN TẠI, còn 404 thì không phân biệt được với ID bịa.
+    """
+
+    job = db.get(AudioJob, job_id)
+
+    if job is None or job.user_id != user_id:
+        raise NotFoundError(
+            "Không tìm thấy audio job"
+        )
+
+    return job

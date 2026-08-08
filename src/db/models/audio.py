@@ -85,6 +85,13 @@ class AudioJob(CreatedAtMixin, Base):
         nullable=True,
     )
 
+    # Mô tả bước đang chạy để FE hiện tiến trình thật, vd "nhận dạng giọng nói (3/8)".
+    # `status` chỉ có 4 giá trị thô — cột này bổ sung chi tiết trong lúc status=processing.
+    # Cột này CÓ THẬT trên Neon (migration c5d8f2b16e07) — merge giao diện làm rớt mất khỏi
+    # model Python, không phải khỏi DB. Phát hiện qua: `job.progress_stage = "..."` không lỗi
+    # (Python cho set attribute tuỳ ý lên object thường) nhưng KHÔNG BAO GIỜ được lưu xuống DB.
+    progress_stage: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     segments: Mapped[list["TranscriptSegment"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",

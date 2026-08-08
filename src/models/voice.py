@@ -1,11 +1,10 @@
 """Schema của module upload audio/video.
 
-Module này hiện chỉ phụ trách:
-- Upload file lên Cloudflare R2.
-- Tạo audio_jobs.
-- Trả thông tin job cho frontend.
+Module này phụ trách:
+- Upload file lên Cloudflare R2, tạo audio_jobs.
+- Trả transcript (sau PhoWhisper) và bản tóm tắt (sau 4 agent) cho frontend.
 
-Worker AI sẽ xử lý transcript/summary ở module khác.
+Việc chạy STT/tóm tắt nằm ở `services/audio_pipeline_service.py`.
 """
 
 import uuid
@@ -76,3 +75,97 @@ class AudioJobResponse(BaseModel):
         ...,
         description="Thời điểm tạo job",
     )
+
+    progress_stage: str | None = Field(
+        default=None,
+        description=(
+            "Bước đang chạy, vd 'nhận dạng giọng nói "
+            "(PhoWhisper)'. Chỉ có giá trị khi "
+            "status=processing."
+        ),
+    )
+
+    # `status` chỉ có 4 giá trị thô nên không phân biệt được "mới upload" với "đã có
+    # transcript, chưa tóm tắt" — cả hai đều có thể là `done`/`pending`. Hai cờ dưới đây
+    # cho frontend biết nên bật nút nào, tính từ dữ liệu thật trong DB chứ không đoán
+    # theo status (tránh phải thêm giá trị ENUM mới + migration ALTER TYPE trên Postgres).
+    has_transcript: bool = Field(
+        default=False,
+        description="Đã có transcript_segments hay chưa",
+    )
+
+    has_summary: bool = Field(
+        default=False,
+        description="Đã chạy 4 agent và có summary_items hay chưa",
+    )
+
+
+class TranscriptSegmentItem(BaseModel):
+    """Một đoạn transcript có mốc thời gian, để FE tua đúng chỗ trong audio gốc."""
+
+    id: uuid.UUID
+    start_ms: int
+    end_ms: int
+    text: str = Field(
+        ...,
+        description=(
+            "Bản tốt nhất hiện có: đã qua Curator "
+            "thì là text_cleaned, chưa thì text_raw."
+        ),
+    )
+    speaker_label: str | None = Field(
+        default=None,
+        description=(
+            "Luôn None với file MP3 đơn — Phase 1 "
+            "không làm speaker diarization."
+        ),
+    )
+
+
+class TranscriptResponse(BaseModel):
+    job_id: uuid.UUID
+    title: str
+    duration_sec: int | None = None
+    segments: list[TranscriptSegmentItem] = Field(default_factory=list)
+    full_text: str = Field(
+        default="",
+        description="Toàn bộ transcript nối liền, để copy nhanh",
+    )
+
+
+class CitationItem(BaseModel):
+    """Câu gốc trong transcript mà một ý tóm tắt dựa vào (xem `citations`)."""
+
+    quote: str
+    start_ms: int
+    end_ms: int
+
+
+class SummaryItemResponse(BaseModel):
+    order_index: int
+    topic: str | None = None
+    content: str
+    confidence: float = Field(
+        ...,
+        description=(
+            "Critic hạ điểm khi bằng chứng yếu; "
+            "< 1.0 thì FE nên gắn nhãn 'AI suy luận'."
+        ),
+    )
+    citations: list[CitationItem] = Field(default_factory=list)
+
+
+class HighlightItem(BaseModel):
+    """Mốc thời gian Highlighter chọn là ý chính — ffmpeg sẽ cắt file gốc theo đây."""
+
+    order_index: int
+    start_ms: int
+    end_ms: int
+    label: str | None = None
+
+
+class JobSummaryResponse(BaseModel):
+    job_id: uuid.UUID
+    summary_text: str | None = None
+    items: list[SummaryItemResponse] = Field(default_factory=list)
+    highlights: list[HighlightItem] = Field(default_factory=list)

@@ -1,0 +1,209 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
+import {
+  ApiError,
+  api,
+} from "@/lib/api";
+
+import type {
+  AudioJob,
+  JobSummary,
+  JobTranscript,
+} from "@/types/voice";
+
+
+/**
+ * Khoảng cách giữa 2 lần hỏi trạng thái.
+ *
+ * STT một file 40 phút mất vài phút, tóm tắt còn lâu hơn (4 agent × nhiều lô LLM).
+ * Poll dày hơn nữa chỉ tạo request rác chứ không làm việc xử lý nhanh lên; 2 giây đủ
+ * để thanh tiến trình nhìn vẫn "sống".
+ */
+const POLL_MS = 2000;
+
+
+export function useVoiceJob() {
+  const [job, setJob] = useState<AudioJob | null>(null);
+  const [transcript, setTranscript] = useState<JobTranscript | null>(null);
+  const [summary, setSummary] = useState<JobSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  /** Đang chờ request POST trả về — khác với `job.status === "processing"`. */
+  const [starting, setStarting] = useState(false);
+
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * Tăng lên mỗi lần đổi job / unmount. Vòng poll cũ so số này với số hiện tại,
+   * lệch thì tự dừng — nếu không, chọn file B trong lúc file A đang poll sẽ khiến
+   * kết quả của A ghi đè lên màn hình của B.
+   */
+  const phienRef = useRef(0);
+
+  const dungPoll = useCallback(() => {
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  // Dọn timer khi rời màn — thiếu bước này thì React cảnh báo set state
+  // trên component đã unmount, và request vẫn chạy ngầm mãi.
+  useEffect(() => {
+    return () => {
+      phienRef.current += 1;
+      dungPoll();
+    };
+  }, [dungPoll]);
+
+
+  const napKetQua = useCallback(
+    async (moi: AudioJob) => {
+      if (moi.has_transcript) {
+        setTranscript(await api.getVoiceTranscript(moi.id));
+      }
+
+      if (moi.has_summary) {
+        setSummary(await api.getVoiceSummary(moi.id));
+      }
+    },
+    [],
+  );
+
+
+  /** Hỏi lại trạng thái tới khi backend chạy xong, rồi nạp transcript/tóm tắt mới. */
+  const poll = useCallback(
+    (jobId: string, phien: number) => {
+      timerRef.current = setTimeout(async () => {
+        if (phien !== phienRef.current) return;
+
+        try {
+          const moi = await api.getVoiceJob(jobId);
+          if (phien !== phienRef.current) return;
+
+          setJob(moi);
+
+          if (moi.status === "processing") {
+            poll(jobId, phien);
+            return;
+          }
+
+          if (moi.status === "error") {
+            setError(moi.error_message ?? "Xử lý thất bại");
+          }
+
+          await napKetQua(moi);
+        } catch (err) {
+          if (phien !== phienRef.current) return;
+          setError(err instanceof ApiError ? err.message : "Mất kết nối tới máy chủ");
+        }
+      }, POLL_MS);
+    },
+    [napKetQua],
+  );
+
+
+  /** Mở một job: nạp trạng thái + kết quả đã có, và bắt poll tiếp nếu nó đang chạy dở. */
+  const select = useCallback(
+    async (moi: AudioJob) => {
+      phienRef.current += 1;
+      const phien = phienRef.current;
+
+      dungPoll();
+      setJob(moi);
+      setTranscript(null);
+      setSummary(null);
+      setError(moi.status === "error" ? moi.error_message : null);
+
+      try {
+        await napKetQua(moi);
+      } catch (err) {
+        if (phien !== phienRef.current) return;
+        setError(err instanceof ApiError ? err.message : "Không tải được kết quả");
+      }
+
+      // Người dùng có thể F5 giữa chừng, hoặc bấm chạy ở tab khác.
+      if (moi.status === "processing" && phien === phienRef.current) {
+        poll(moi.id, phien);
+      }
+    },
+    [dungPoll, napKetQua, poll],
+  );
+
+
+  const chay = useCallback(
+    async (
+      jobId: string,
+      dat: (id: string) => Promise<AudioJob>,
+      xoaKetQuaCu: () => void,
+    ) => {
+      setStarting(true);
+      setError(null);
+      xoaKetQuaCu();
+
+      try {
+        const dangCho = await dat(jobId);
+
+        phienRef.current += 1;
+        const phien = phienRef.current;
+
+        // Backend mới nhận lệnh, chưa kịp đổi sang "processing" — hiện tạm để nút
+        // khoá lại ngay, giá trị thật sẽ đến ở lần poll đầu tiên.
+        setJob({ ...dangCho, status: "processing", progress_stage: "đang khởi động" });
+        poll(jobId, phien);
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Không gửi được yêu cầu");
+      } finally {
+        setStarting(false);
+      }
+    },
+    [poll],
+  );
+
+
+  const runTranscribe = useCallback(
+    (jobId: string) =>
+      chay(jobId, api.startTranscribe, () => {
+        // Chạy lại STT thì backend xoá cả transcript lẫn tóm tắt cũ (citations
+        // sẽ trỏ vào đoạn không còn tồn tại) — màn hình phải xoá theo cho khớp.
+        setTranscript(null);
+        setSummary(null);
+      }),
+    [chay],
+  );
+
+
+  const runSummarize = useCallback(
+    (jobId: string) => chay(jobId, api.startSummarize, () => setSummary(null)),
+    [chay],
+  );
+
+
+  const reset = useCallback(() => {
+    phienRef.current += 1;
+    dungPoll();
+    setJob(null);
+    setTranscript(null);
+    setSummary(null);
+    setError(null);
+  }, [dungPoll]);
+
+
+  return {
+    job,
+    transcript,
+    summary,
+    error,
+    starting,
+    busy: starting || job?.status === "processing",
+    select,
+    runTranscribe,
+    runSummarize,
+    reset,
+  };
+}

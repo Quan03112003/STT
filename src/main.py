@@ -18,6 +18,7 @@ from src.api.routes import router
 from src.config import get_settings
 from src.core.exceptions import register_exception_handlers
 from src.core.logging import get_logger, setup_logging
+from src.services.audio_pipeline_service import danh_dau_job_mo_coi
 
 logger = get_logger(__name__)
 
@@ -31,6 +32,13 @@ async def lifespan(app: FastAPI):
     setup_logging()
     settings = get_settings()
     logger.info("Starting %s in %s mode", settings.app_name, settings.app_env)
+
+    # Job AI chạy bằng BackgroundTasks nên chết theo tiến trình web. Dòng DB thì không —
+    # nó kẹt ở `processing` và giao diện quay vòng vô tận. Dọn ngay lúc khởi động.
+    mo_coi = danh_dau_job_mo_coi()
+    if mo_coi:
+        logger.warning("Đã đánh dấu lỗi cho %d audio job kẹt từ lần chạy trước", mo_coi)
+
     yield
     logger.info("Shutting down...")
 

@@ -170,7 +170,17 @@ def batched_by_block(blocks: list[Block], size: int) -> list[list[Segment]]:
 
 
 def load_transcript(path: str | Path) -> Transcript:
-    """Đọc file JSON đầu vào của pipeline. Chấp nhận 3 dạng:
+    """Đọc file JSON đầu vào của pipeline. Xem `parse_transcript()` cho các dạng chấp nhận."""
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    return parse_transcript(raw, default_title=Path(path).stem)
+
+
+def parse_transcript(raw: dict | list, *, default_title: str = "") -> Transcript:
+    """Dựng `Transcript` từ dict/list đã parse sẵn (không đụng đĩa) — dùng khi dữ liệu đến từ
+    R2/DB thay vì file, ví dụ `audio_pipeline_service.py` ghép `to_meeting_format()` thẳng vào
+    đây mà không cần ghi ra file tạm rồi đọc lại.
+
+    Chấp nhận 3 dạng:
 
     1. **Chuẩn** — có `blocks` (cả cuộc họp lẫn MP3 dùng chung):
        ``{"meeting_id"|"job_id", "title", "total_duration_sec", "blocks": [...]}``
@@ -182,8 +192,6 @@ def load_transcript(path: str | Path) -> Transcript:
 
     Dạng 2 và 3 được gói vào một block duy nhất để phần còn lại của pipeline xử lý y hệt.
     """
-    raw = json.loads(Path(path).read_text(encoding="utf-8"))
-
     # ---- dạng 1: có blocks ----
     if isinstance(raw, dict) and "blocks" in raw:
         meeting_id = raw.get("meeting_id")
@@ -200,7 +208,7 @@ def load_transcript(path: str | Path) -> Transcript:
         return Transcript(
             source_type="meeting" if meeting_id else "audio_job",
             source_id=meeting_id or raw.get("job_id"),
-            title=raw.get("title", Path(path).stem),
+            title=raw.get("title", default_title),
             total_duration_sec=int(raw.get("total_duration_sec", 0)),
             blocks=blocks,
         )
@@ -212,7 +220,7 @@ def load_transcript(path: str | Path) -> Transcript:
     return Transcript(
         source_type="audio_job",
         source_id=None,
-        title=Path(path).stem,
+        title=default_title,
         total_duration_sec=end // 1000,
         blocks=[Block(id="B1", header="Toàn bộ", start_ms=0, end_ms=end, segments=segments)],
     )

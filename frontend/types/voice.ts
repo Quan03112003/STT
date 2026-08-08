@@ -17,6 +17,67 @@ export interface AudioJob {
   error_message: string | null;
   completed_at: string | null;
   created_at: string;
+
+  /** Bước đang chạy, chỉ có khi status = "processing". */
+  progress_stage: string | null;
+
+  /**
+   * `status` không phân biệt được "mới upload" với "đã có transcript, chưa tóm tắt"
+   * — cả hai đều có thể là done/pending. Hai cờ này quyết định nút nào được bật.
+   */
+  has_transcript: boolean;
+  has_summary: boolean;
+}
+
+
+export interface TranscriptSegmentItem {
+  id: string;
+  start_ms: number;
+  end_ms: number;
+  text: string;
+  speaker_label: string | null;
+}
+
+
+export interface JobTranscript {
+  job_id: string;
+  title: string;
+  duration_sec: number | null;
+  segments: TranscriptSegmentItem[];
+  full_text: string;
+}
+
+
+export interface CitationItem {
+  quote: string;
+  start_ms: number;
+  end_ms: number;
+}
+
+
+export interface SummaryItem {
+  order_index: number;
+  topic: string | null;
+  content: string;
+  /** Critic hạ điểm khi bằng chứng yếu; < 1 thì hiển thị nhãn "AI suy luận". */
+  confidence: number;
+  citations: CitationItem[];
+}
+
+
+export interface HighlightItem {
+  order_index: number;
+  start_ms: number;
+  end_ms: number;
+  label: string | null;
+}
+
+
+export interface JobSummary {
+  job_id: string;
+  summary_text: string | null;
+  items: SummaryItem[];
+  highlights: HighlightItem[];
 }
 
 

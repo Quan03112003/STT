@@ -4,6 +4,8 @@ import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummar
 import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
 import type {
   AudioJob,
+  JobSummary,
+  JobTranscript,
   TranscriptionResult,
 } from "@/types/voice";
 import type {
@@ -172,6 +174,29 @@ export const api = {
     },
   );
 },
+
+  listVoiceJobs: async () =>
+    apiFetch<AudioJob[]>("/api/v1/voice/jobs"),
+
+  /** Poll khi status = "processing" để lấy `progress_stage` mới nhất. */
+  getVoiceJob: async (jobId: string) =>
+    apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}`),
+
+  /**
+   * Hai hàm `start*` chỉ ĐẶT LỆNH — backend trả 202 ngay rồi chạy nền,
+   * không chờ STT/LLM xong. Phải poll `getVoiceJob` để biết lúc nào xong.
+   */
+  startTranscribe: async (jobId: string) =>
+    apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}/transcribe`, { method: "POST" }),
+
+  getVoiceTranscript: async (jobId: string) =>
+    apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/transcript`),
+
+  startSummarize: async (jobId: string) =>
+    apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}/summarize`, { method: "POST" }),
+
+  getVoiceSummary: async (jobId: string) =>
+    apiFetch<JobSummary>(`/api/v1/voice/jobs/${jobId}/summary`),
  getConversationMessages: async (
   conversationId: string,
 ) =>
