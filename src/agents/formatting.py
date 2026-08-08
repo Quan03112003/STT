@@ -22,6 +22,7 @@ toàn bộ tính năng trích dẫn nguồn.
 from __future__ import annotations
 
 import json
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
@@ -277,3 +278,112 @@ def dump_transcript(tr: Transcript) -> dict:
 # Giữ tên cũ cho script/notebook đã viết trước đó.
 def load_tien_output(path: str | Path) -> list[Segment]:
     return load_transcript(path).segments
+
+
+# ---------------------------------------------------------------------------
+# Cầu nối: output PHẲNG thật của Tiến -> schema chuẩn (có `blocks`)
+# ---------------------------------------------------------------------------
+
+
+def _dong_block(idx: int, segs: list[dict], block_ms: int, total_ms: int) -> dict:
+    """Đóng 1 block với biên NOMINAL (mốc tròn theo `block_ms`), không lấy từ segment thật.
+
+    Header dạng "[00:00 - 07:30]" chỉ đẹp khi biên là mốc tròn (0, 450000, 900000...) —
+    giống hệt quy ước trong `data/mock/test.json`. Segment cuối trong block có thể kết thúc
+    trễ hơn `end_ms` một chút vì KHÔNG bao giờ cắt đôi một câu (xem `to_meeting_format`).
+    """
+    start_ms = idx * block_ms
+    end_ms = min((idx + 1) * block_ms, total_ms) if total_ms else (idx + 1) * block_ms
+    return {
+        "block_id": f"B{idx + 1}",
+        "header": f"Block {idx + 1} [{ms_to_mmss(start_ms)} - {ms_to_mmss(end_ms)}]",
+        "start_ms": start_ms,
+        "end_ms": end_ms,
+        "segments": segs,
+    }
+
+
+def to_meeting_format(
+    items: list[dict],
+    *,
+    title: str,
+    job_id: str | None = None,
+    meeting_id: str | None = None,
+    total_duration_sec: int | float | None = None,
+    block_minutes: float = 7.5,
+) -> dict:
+    """Bọc output PHẲNG thật của Tiến thành schema chuẩn mà `load_transcript()`/pipeline cần.
+
+    Tiến's STT hiện xuất ra (`TranscriptSegment.to_dict()` trong `src/services/transcription.py`):
+
+        [{"text": "...", "start": 24.5, "duration": 6.44}, ...]
+
+    — không có `id`, không quy đổi ms, không có `blocks`, không có `job_id`/`meeting_id`.
+    `load_transcript()` VẪN đọc được dạng này (gói cả file vào 1 block giả `B1`), nhưng làm
+    vậy thì mất tác dụng của:
+      - Curator chia lô theo ranh giới block thật (ít hại — vẫn cắt lô 8 đoạn đúng bên trong).
+      - Highlighter map-per-block (HẠI THẬT — 1 block = phải đọc nguyên giờ họp trong 1 lần
+        gọi LLM, đúng vấn đề "Lost in the Middle" đã đo và sửa. Xem `nodes/highlighter.py`).
+      - Ràng buộc "từ/đến phải cùng 1 block" của Highlighter mất tác dụng chặn khoảng quá dài.
+
+    ĐÂY LÀ GIẢI PHÁP TẠM — chia block theo MỐC THỜI GIAN CỐ ĐỊNH (`block_minutes`), KHÔNG phải
+    theo khoảng lặng thật (Tiến đang làm phần đó). Một segment KHÔNG bao giờ bị cắt đôi giữa
+    hai block — nó thuộc về block chứa mốc `start_ms` của chính nó, nên block cuối có thể lệch
+    vài giây so với biên lý thuyết. Khi Tiến bàn giao block cắt theo khoảng lặng thật, chỉ cần
+    thay bước chia block ở đây bằng dữ liệu thật của anh ấy — phần còn lại (sinh `id`, quy đổi
+    ms, bọc `job_id`/`meeting_id`) vẫn dùng nguyên.
+
+    `job_id`/`meeting_id`: đúng một trong hai, giống ràng buộc `CHECK` ở bảng
+    `transcript_segments` (xem `alembic/versions/..._transcript_segments_meeting_source.py`).
+    Không truyền cái nào thì tự sinh `job_id` ngẫu nhiên (đúng use case MP3 upload — module 5.1).
+
+    `speaker_label`/`speaker_user_id`: giữ nguyên nếu `items` đã có (trường hợp ghép với dữ
+    liệu LiveKit của Quân sau này), để trống thì `None` — đúng thiết kế NULL với MP3 đơn.
+    """
+    if job_id and meeting_id:
+        raise ValueError("chỉ truyền MỘT trong job_id/meeting_id, không phải cả hai")
+    if not job_id and not meeting_id:
+        job_id = str(uuid.uuid4())
+
+    segs: list[dict] = []
+    for i, it in enumerate(items):
+        start_ms = round(float(it["start"]) * 1000)
+        end_ms = start_ms + round(float(it.get("duration", 0)) * 1000)
+        segs.append(
+            {
+                "id": it.get("id") or f"S{i}",
+                "start_ms": start_ms,
+                "end_ms": end_ms,
+                "text_raw": (it.get("text") or it.get("text_raw") or "").strip(),
+                "text_cleaned": "",
+                "speaker_label": it.get("speaker_label"),
+                "speaker_user_id": it.get("speaker_user_id"),
+            }
+        )
+
+    total_ms = (
+        int(float(total_duration_sec) * 1000)
+        if total_duration_sec
+        else (segs[-1]["end_ms"] if segs else 0)
+    )
+    block_ms = max(1, int(block_minutes * 60_000))
+
+    blocks: list[dict] = []
+    cur: list[dict] = []
+    cur_idx: int | None = None
+    for s in segs:
+        idx = s["start_ms"] // block_ms
+        if cur and idx != cur_idx:
+            blocks.append(_dong_block(cur_idx, cur, block_ms, total_ms))
+            cur = []
+        cur_idx = idx
+        cur.append(s)
+    if cur:
+        blocks.append(_dong_block(cur_idx, cur, block_ms, total_ms))
+
+    payload = {
+        "title": title,
+        "total_duration_sec": round(total_ms / 1000),
+        "blocks": blocks,
+    }
+    return {"meeting_id": meeting_id, **payload} if meeting_id else {"job_id": job_id, **payload}
