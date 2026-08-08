@@ -1,4 +1,7 @@
-"""Nodes cho voice-to-text pipeline: transcribe -> analyze (ý chính + tóm tắt + keywords)."""
+"""Nodes cho voice-to-text pipeline: transcribe -> analyze (ý chính + tóm tắt + keywords).
+
+Nhận dạng chỉ dùng Whisper; không LLM sửa transcript.
+"""
 
 import asyncio
 from pathlib import Path
@@ -25,24 +28,6 @@ class MeetingAnalysis(BaseModel):
     main_points: list[str] = Field(description="Tối đa 7 ý chính, mỗi ý 1 câu ngắn gọn")
     action_items: list[ActionItem] = Field(description="Các việc cần làm được chốt trong cuộc họp")
     keywords: list[str] = Field(description="5-10 từ khóa quan trọng nhất, sắp theo độ quan trọng")
-
-
-# ASR nhận dạng giọng miền Trung / Tây Nguyên kém hơn -> dùng LLM sửa lại theo ngữ cảnh
-CORRECTION_PROMPT = """Bạn là chuyên gia tiếng Việt, am hiểu phương ngữ cả ba miền Bắc, Trung, Nam \
-và Tây Nguyên. Văn bản dưới đây được nhận dạng tự động từ giọng nói (ASR) nên có nhiều lỗi, \
-đặc biệt khi người nói mang giọng địa phương (ví dụ ASR nghe nhầm dấu hỏi/ngã, âm cuối, \
-"quý ba" thành "thứ ba", "hạn chót" thành "hàng chót"...).
-
-Nhiệm vụ: sửa lại transcript cho đúng, dựa vào ngữ cảnh toàn bài:
-- Sửa các từ bị nhận dạng sai thành từ đúng theo nghĩa của câu
-- Giữ nguyên từ phương ngữ người nói dùng thật (mô, tê, răng, rứa, chi, hỉ...), KHÔNG đổi sang từ toàn dân
-- Thêm dấu câu, viết hoa cho dễ đọc
-- TUYỆT ĐỐI không thêm, bớt hay tóm tắt nội dung
-
-Chỉ trả về transcript đã sửa, không giải thích.
-
-=== TRANSCRIPT ASR ===
-{transcript}"""
 
 
 # Tiêu chí rõ ràng giúp LLM phân biệt ý chính vs nội dung phụ trong cuộc họp
@@ -145,28 +130,10 @@ async def transcribe_node(state: AgentState) -> dict:
 
     return {
         "transcript": result.text,
+        "raw_transcript": result.text,
         "language": result.language,
         "duration": result.duration,
     }
-
-
-async def correct_transcript_node(state: AgentState) -> dict:
-    """Sửa lỗi ASR (giọng vùng miền, từ nghe nhầm) bằng LLM trước khi phân tích."""
-    transcript = state.get("transcript", "")
-
-    # Sửa toàn văn buộc LLM in lại toàn bộ transcript (output token đắt gấp 4 lần input).
-    # Với họp dài, bỏ qua bước này — prompt map/analyze đã tự suy nghĩa đúng khi trích ý.
-    if len(transcript) > LONG_TRANSCRIPT_CHARS:
-        return {}
-
-    try:
-        llm = get_llm()
-        corrected = await llm.ainvoke(CORRECTION_PROMPT.format(transcript=transcript))
-    except Exception:
-        # Bước phụ trợ: nếu LLM lỗi thì giữ transcript gốc và đi tiếp
-        return {}
-
-    return {"raw_transcript": transcript, "transcript": corrected.content.strip()}
 
 
 async def _analyze_map_reduce(transcript: str) -> MeetingAnalysis:

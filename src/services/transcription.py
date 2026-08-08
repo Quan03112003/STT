@@ -3,8 +3,9 @@
 Pipeline: decode -> bandpass giọng nói -> khử nhạc nền/ồn -> VAD -> transcribe.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
+from pathlib import Path
 
 import noisereduce as nr
 import numpy as np
@@ -24,11 +25,31 @@ SPEECH_HIGH_HZ = 7600
 
 
 @dataclass
+class TranscriptSegment:
+    """Một đoạn nhận dạng — form xuất chuẩn."""
+
+    text: str
+    start: float  # giây
+    duration: float  # giây
+
+    def to_dict(self) -> dict:
+        return {
+            "text": self.text,
+            "start": round(float(self.start), 3),
+            "duration": round(float(self.duration), 3),
+        }
+
+
+@dataclass
 class TranscriptionResult:
     text: str
     language: str
     duration: float  # giây
     denoised: bool  # đã áp dụng khử ồn/nhạc nền hay không
+    segments: list[TranscriptSegment] = field(default_factory=list)
+
+    def segments_json(self) -> list[dict]:
+        return [s.to_dict() for s in self.segments]
 
 
 def _ensure_cuda_dlls() -> None:
@@ -229,9 +250,118 @@ def transcribe_audio(
         temperature=0.0,
         condition_on_previous_text=False,  # nhanh hơn, giảm lỗi lan theo đoạn trước
         no_speech_threshold=0.5,
+        word_timestamps=True,
         initial_prompt=_build_initial_prompt(),
     )
-    text = " ".join(segment.text.strip() for segment in segments).strip()
+    seg_list = _collect_segments(segments, audio_duration=duration)
+    text = " ".join(s.text for s in seg_list).strip()
     return TranscriptionResult(
-        text=text, language=info.language, duration=duration, denoised=apply_denoise
+        text=text,
+        language=info.language,
+        duration=duration,
+        denoised=apply_denoise,
+        segments=seg_list,
+    )
+
+
+def _collect_segments(segments, audio_duration: float | None = None) -> list[TranscriptSegment]:
+    """Gom segment Whisper → [{text, start, duration}], sửa timestamp lỗi nếu cần."""
+    raw = list(segments)
+    starts: list[float] = []
+    ends: list[float] = []
+    texts: list[str] = []
+
+    for segment in raw:
+        text = segment.text.strip()
+        if not text:
+            continue
+        start = float(segment.start)
+        end = float(segment.end)
+        words = getattr(segment, "words", None) or []
+        if words:
+            w_starts = [float(w.start) for w in words if getattr(w, "start", None) is not None]
+            w_ends = [float(w.end) for w in words if getattr(w, "end", None) is not None]
+            if w_starts and w_ends and w_ends[-1] > w_starts[0]:
+                start, end = w_starts[0], w_ends[-1]
+        texts.append(text)
+        starts.append(start)
+        ends.append(end)
+
+    # Một số bản CT2 trả end ≈ start dù text dài → nội suy theo mốc kế tiếp
+    out: list[TranscriptSegment] = []
+    for i, text in enumerate(texts):
+        start = starts[i]
+        end = ends[i]
+        if end <= start + 0.25:
+            if i + 1 < len(starts):
+                end = max(start + 0.25, starts[i + 1])
+            elif audio_duration is not None:
+                end = max(start + 0.25, float(audio_duration))
+            else:
+                # ước lượng thô: ~12 ký tự/giây tiếng Việt nói
+                end = start + max(0.5, len(text) / 12.0)
+        out.append(
+            TranscriptSegment(text=text, start=start, duration=max(0.0, end - start))
+        )
+    return out
+
+
+def write_segments_json(path: str | Path, segments: list[TranscriptSegment] | list[dict]) -> Path:
+    """Ghi mảng [{text, start, duration}, ...] ra file .json."""
+    import json
+
+    out = Path(path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    payload = [
+        s.to_dict() if isinstance(s, TranscriptSegment) else s for s in segments
+    ]
+    out.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return out
+
+
+def transcribe_array(
+    audio: np.ndarray,
+    language: str | None = None,
+    *,
+    beam_size: int | None = None,
+    time_offset: float = 0.0,
+) -> TranscriptionResult:
+    """Transcribe buffer float32 mono 16kHz (dùng cho live mic / chunk).
+
+    time_offset: cộng vào start của mỗi segment (live: vị trí trong buổi ghi).
+    """
+    settings = get_settings()
+    if language is None:
+        language = settings.whisper_language or None
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1)
+    duration = len(pcm) / SAMPLE_RATE
+    if pcm.size == 0:
+        return TranscriptionResult(
+            text="", language=language or "", duration=0.0, denoised=False, segments=[]
+        )
+
+    model = get_whisper_model()
+    segments, info = model.transcribe(
+        pcm,
+        language=language,
+        vad_filter=True,
+        vad_parameters={"min_silence_duration_ms": 300},
+        beam_size=beam_size if beam_size is not None else settings.whisper_beam_size,
+        temperature=0.0,
+        condition_on_previous_text=False,
+        no_speech_threshold=0.6,
+        word_timestamps=True,
+        initial_prompt=_build_initial_prompt(),
+    )
+    seg_list = _collect_segments(segments, audio_duration=duration)
+    if time_offset:
+        seg_list = [
+            TranscriptSegment(
+                text=s.text, start=s.start + time_offset, duration=s.duration
+            )
+            for s in seg_list
+        ]
+    text = " ".join(s.text for s in seg_list).strip()
+    return TranscriptionResult(
+        text=text, language=info.language, duration=duration, denoised=False, segments=seg_list
     )

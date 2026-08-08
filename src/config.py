@@ -20,6 +20,15 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     cors_origins: str = "http://localhost:3000"
 
+    mic_device_id: int | None = None
+
+    @field_validator("mic_device_id", mode="before")
+    @classmethod
+    def _empty_mic_to_none(cls, v: Any) -> Any:
+        if v is None or v == "":
+            return None
+        return v
+
     # LLM: openai (DeepSeek — mặc định) | local (Qwen transformers) | ollama | gemini
     # MẶC ĐỊNH LÀ DEEPSEEK, không phải Qwen local: các agent (Curator, Analyst, Critic...)
     # đều cần structured output, mà LocalQwenChat chưa hỗ trợ. Ai muốn chạy Qwen local thì

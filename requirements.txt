@@ -12,7 +12,6 @@ langchain-google-genai>=2.0.0
 langchain-ollama>=0.2.0
 langgraph>=0.2.0
 
-# Local LLM (Qwen2.5-3B via transformers)
 # bitsandbytes (4-bit) chỉ dùng được khi có CUDA — trên máy/worker không GPU thì
 # transformers tự chạy fp32/bf16 trên CPU, cài vẫn được nhưng không quantize.
 torch>=2.2.0
@@ -25,6 +24,7 @@ sentencepiece>=0.2.0
 faster-whisper>=1.0.0
 noisereduce>=3.0.0
 scipy>=1.11.0
+sounddevice>=0.5.0  # realtime mic STT
 
 # Dev: tạo audio test tiếng Việt (giọng vi-VN của Microsoft Edge)
 edge-tts>=6.1.0
