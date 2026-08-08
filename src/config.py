@@ -1,7 +1,7 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,14 +20,23 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     cors_origins: str = "http://localhost:3000"
 
-    # LLM: local (Qwen transformers) | ollama | gemini | openai
-    llm_provider: Literal["local", "ollama", "gemini", "openai"] = "local"
+    # Mic input cho live STT (None / bỏ trống = mic mặc định Windows)
+    mic_device_id: int | None = None
+
+    @field_validator("mic_device_id", mode="before")
+    @classmethod
+    def _empty_mic_to_none(cls, v: Any) -> Any:
+        if v is None or v == "":
+            return None
+        return v
+
+    # LLM: gemini | openai
+    llm_provider: Literal["gemini", "openai"] = "gemini"
     google_api_key: str = ""
     openai_api_key: str = ""
-    # local: Qwen/Qwen2.5-3B-Instruct | ollama: asr-fixer | gemini: gemini-2.0-flash-lite
-    model_name: str = "Qwen/Qwen2.5-3B-Instruct"
+    # gemini: gemini-2.0-flash-lite | openai: gpt-4o-mini
+    model_name: str = "gemini-2.0-flash-lite"
     llm_temperature: float = Field(default=0.2, ge=0.0, le=2.0)
-    ollama_base_url: str = "http://127.0.0.1:11434"
 
     # Whisper (speech-to-text, chạy local qua faster-whisper)
     # Chính xác: diepho/PhoWhisper-medium-ct2 | Nhanh: diepho/PhoWhisper-small-ct2
