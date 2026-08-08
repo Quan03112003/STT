@@ -1,40 +1,406 @@
 "use client";
 
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
+
 import { authStore } from "@/lib/authStore";
-import type { ChatMessage, ConversationSummary } from "@/types/chat";
+import type {
+  ChatMessage,
+  ConversationSummary,
+} from "@/types/chat";
 
 interface Props {
   messages: ChatMessage[];
   conversation: ConversationSummary | null;
 }
 
-export function MessageList({ messages, conversation }: Props) {
+interface VoiceMessageProps {
+  message: ChatMessage;
+  isMine: boolean;
+  isActive: boolean;
+  onActivate: (messageId: string) => void;
+  onDeactivate: (messageId: string) => void;
+}
+
+function formatAudioTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) {
+    return "0:00";
+  }
+
+  const roundedSeconds = Math.floor(seconds);
+  const minutes = Math.floor(roundedSeconds / 60);
+  const remainingSeconds = roundedSeconds % 60;
+
+  return `${minutes}:${String(remainingSeconds).padStart(
+    2,
+    "0",
+  )}`;
+}
+
+function formatMessageTime(value: string): string {
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  return date.toLocaleTimeString("vi-VN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function VoiceMessage({
+  message,
+  isMine,
+  isActive,
+  onActivate,
+  onDeactivate,
+}: VoiceMessageProps) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+
+  const [duration, setDuration] = useState(
+    message.audio_duration_sec ?? 0,
+  );
+
+  const [audioError, setAudioError] = useState<
+    string | null
+  >(null);
+
+  const progress =
+    duration > 0
+      ? Math.min(
+          100,
+          Math.max(0, (currentTime / duration) * 100),
+        )
+      : 0;
+
+  useEffect(() => {
+    const audio = audioRef.current;
+
+    if (!audio) {
+      return;
+    }
+
+    if (!isActive && !audio.paused) {
+      audio.pause();
+      setIsPlaying(false);
+    }
+  }, [isActive]);
+
+  useEffect(() => {
+    return () => {
+      const audio = audioRef.current;
+
+      if (audio) {
+        audio.pause();
+      }
+    };
+  }, []);
+
+  async function togglePlayback(): Promise<void> {
+    const audio = audioRef.current;
+
+    if (!audio || !message.audio_url) {
+      setAudioError(
+        "Không tìm thấy đường dẫn file ghi âm.",
+      );
+      return;
+    }
+
+    setAudioError(null);
+
+    if (!audio.paused) {
+      audio.pause();
+      setIsPlaying(false);
+      onDeactivate(message.id);
+      return;
+    }
+
+    try {
+      onActivate(message.id);
+      await audio.play();
+      setIsPlaying(true);
+    } catch (error) {
+      console.error(
+        "Không thể phát tin nhắn thoại:",
+        error,
+      );
+
+      setIsPlaying(false);
+      onDeactivate(message.id);
+
+      setAudioError(
+        "Không thể phát file ghi âm. Đường dẫn có thể đã hết hạn.",
+      );
+    }
+  }
+
+  function handleProgressClick(
+    event: MouseEvent<HTMLButtonElement>,
+  ): void {
+    const audio = audioRef.current;
+
+    if (!audio || duration <= 0) {
+      return;
+    }
+
+    const bounds =
+      event.currentTarget.getBoundingClientRect();
+
+    const clickPosition =
+      (event.clientX - bounds.left) / bounds.width;
+
+    const nextTime =
+      Math.min(1, Math.max(0, clickPosition)) *
+      duration;
+
+    audio.currentTime = nextTime;
+    setCurrentTime(nextTime);
+  }
+
+  return (
+    <div
+      className={`voice-message ${
+        isMine ? "voice-message-mine" : ""
+      } ${isPlaying ? "voice-message-playing" : ""}`}
+    >
+      <audio
+        ref={audioRef}
+        src={message.audio_url ?? undefined}
+        preload="metadata"
+        onLoadedMetadata={(event) => {
+          const audioDuration =
+            event.currentTarget.duration;
+
+          if (
+            Number.isFinite(audioDuration) &&
+            audioDuration > 0
+          ) {
+            setDuration(audioDuration);
+          }
+        }}
+        onTimeUpdate={(event) => {
+          setCurrentTime(
+            event.currentTarget.currentTime,
+          );
+        }}
+        onPlay={() => {
+          setIsPlaying(true);
+          onActivate(message.id);
+        }}
+        onPause={() => {
+          setIsPlaying(false);
+        }}
+        onEnded={() => {
+          setIsPlaying(false);
+          setCurrentTime(0);
+          onDeactivate(message.id);
+
+          if (audioRef.current) {
+            audioRef.current.currentTime = 0;
+          }
+        }}
+        onError={() => {
+          setIsPlaying(false);
+          onDeactivate(message.id);
+
+          setAudioError(
+            "Không tải được file ghi âm.",
+          );
+        }}
+      />
+
+      <button
+        type="button"
+        className="voice-play-button"
+        aria-label={
+          isPlaying
+            ? "Tạm dừng tin nhắn thoại"
+            : "Phát tin nhắn thoại"
+        }
+        onClick={() => {
+          void togglePlayback();
+        }}
+        disabled={!message.audio_url}
+      >
+        <span aria-hidden="true">
+          {isPlaying ? "Ⅱ" : "▶"}
+        </span>
+      </button>
+
+      <div className="voice-message-body">
+        <button
+          type="button"
+          className="voice-progress-button"
+          aria-label="Chọn vị trí phát âm thanh"
+          onClick={handleProgressClick}
+          disabled={!message.audio_url}
+        >
+          <span className="voice-progress-track">
+            <span
+              className="voice-progress-fill"
+              style={{
+                width: `${progress}%`,
+              }}
+            />
+
+            <span
+              className="voice-progress-thumb"
+              style={{
+                left: `${progress}%`,
+              }}
+            />
+          </span>
+        </button>
+
+        <div className="voice-message-meta">
+          <span>
+            {formatAudioTime(currentTime)}
+          </span>
+
+          <span>
+            {formatAudioTime(duration)}
+          </span>
+        </div>
+
+        {audioError ? (
+          <span className="voice-message-error">
+            {audioError}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+export function MessageList({
+  messages,
+  conversation,
+}: Props) {
   const currentUser = authStore.getUser();
 
+  const [activeVoiceId, setActiveVoiceId] =
+    useState<string | null>(null);
+
+  const streamEndRef = useRef<HTMLDivElement | null>(
+    null,
+  );
+
+  useEffect(() => {
+    streamEndRef.current?.scrollIntoView({
+      behavior: "smooth",
+      block: "end",
+    });
+  }, [messages.length]);
+
+  useEffect(() => {
+    setActiveVoiceId(null);
+  }, [conversation?.id]);
+
   if (!conversation) {
-    return <div className="message-stream"><p className="conversation-title">Chọn một cuộc trò chuyện để xem lịch sử.</p></div>;
+    return (
+      <div className="message-stream">
+        <div className="message-empty-state">
+          <div className="message-empty-icon">
+            💬
+          </div>
+
+          <p className="conversation-title">
+            Chọn một cuộc trò chuyện để xem lịch sử.
+          </p>
+        </div>
+      </div>
+    );
   }
 
   return (
     <div className="message-stream">
-      <div className="date-divider">Hôm nay</div>
+      <div className="date-divider">
+        <span>Hôm nay</span>
+      </div>
 
-      {messages.length === 0 && <p className="conversation-title">Chưa có tin nhắn nào. Hãy gửi lời chào đầu tiên.</p>}
+      {messages.length === 0 ? (
+        <div className="message-empty-state">
+          <div className="message-empty-icon">
+            👋
+          </div>
+
+          <p className="conversation-title">
+            Chưa có tin nhắn nào.
+          </p>
+
+          <span>
+            Hãy gửi lời chào đầu tiên.
+          </span>
+        </div>
+      ) : null}
 
       {messages.map((message) => {
-        const isMine = message.sender_id === currentUser?.id;
+        const isMine =
+          message.sender_id === currentUser?.id;
+
+        const senderName = isMine
+          ? "Bạn"
+          : message.sender_name ?? "Người dùng";
+
+        const isVoice =
+          message.type === "voice";
+
         return (
-          <div key={message.id} className={`message ${isMine ? "user" : "member"}`}>
+          <div
+            key={message.id}
+            className={`message ${
+              isMine ? "user" : "member"
+            } ${isVoice ? "message-has-voice" : ""}`}
+          >
             <div className="message-content">
               <div className="message-top">
-                <strong>{isMine ? "Bạn" : message.sender_name ?? "Người dùng"}</strong>
-                <span>{new Date(message.created_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</span>
+                <strong>{senderName}</strong>
+
+                <span>
+                  {formatMessageTime(
+                    message.created_at,
+                  )}
+                </span>
               </div>
-              <p>{message.content}</p>
+
+              {isVoice ? (
+                <VoiceMessage
+                  message={message}
+                  isMine={isMine}
+                  isActive={
+                    activeVoiceId === message.id
+                  }
+                  onActivate={(messageId) => {
+                    setActiveVoiceId(messageId);
+                  }}
+                  onDeactivate={(messageId) => {
+                    setActiveVoiceId(
+                      (currentId) =>
+                        currentId === messageId
+                          ? null
+                          : currentId,
+                    );
+                  }}
+                />
+              ) : (
+                <p className="message-text">
+                  {message.content}
+                </p>
+              )}
             </div>
           </div>
         );
       })}
+
+      <div ref={streamEndRef} />
     </div>
   );
 }

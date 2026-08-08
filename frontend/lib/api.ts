@@ -2,8 +2,13 @@ import { authStore } from "@/lib/authStore";
 import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/types/auth";
 import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
 import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
-import type { TranscriptionResult } from "@/types/voice";
-
+import type {
+  AudioJob,
+  TranscriptionResult,
+} from "@/types/voice";
+import type {
+  DashboardOverview,
+} from "@/types/dashboard";
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 /**
@@ -135,8 +140,101 @@ export const api = {
   getConversationMembers: async (conversationId: string) => apiFetch<ConversationMembers>(`/api/v1/chat/conversations/${conversationId}/members`),
   addConversationMember: async (conversationId: string, userId: string) => apiFetch<ConversationMembers>(`/api/v1/chat/conversations/${conversationId}/members`, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
   removeConversationMember: async (conversationId: string, userId: string) => apiFetch<void>(`/api/v1/chat/conversations/${conversationId}/members/${userId}`, { method: "DELETE" }),
-  getConversationMessages: async (conversationId: string) => apiFetch<ChatMessage[]>(`/api/v1/chat/conversations/${conversationId}/messages`),
-  sendConversationMessage: async (conversationId: string, content: string) => apiFetch<ChatMessage>(`/api/v1/chat/conversations/${conversationId}/messages`, { method: "POST", body: JSON.stringify({ content, type: "text" }) }),
+  getDashboardOverview:
+  async (): Promise<DashboardOverview> => {
+    return apiFetch<DashboardOverview>(
+      "/api/v1/dashboard/overview",
+    );
+  },
+  uploadVoiceJob: async (
+  file: File,
+  title?: string,
+): Promise<AudioJob> => {
+  const formData = new FormData();
+
+  formData.append(
+    "file",
+    file,
+  );
+
+  if (title?.trim()) {
+    formData.append(
+      "title",
+      title.trim(),
+    );
+  }
+
+  return apiFetch<AudioJob>(
+    "/api/v1/voice/jobs",
+    {
+      method: "POST",
+      body: formData,
+    },
+  );
+},
+ getConversationMessages: async (
+  conversationId: string,
+) =>
+  apiFetch<ChatMessage[]>(
+    `/api/v1/chat/conversations/${conversationId}/messages`,
+  ),
+
+sendConversationMessage: async (
+  conversationId: string,
+  content: string,
+) =>
+  apiFetch<ChatMessage>(
+    `/api/v1/chat/conversations/${conversationId}/messages`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        content,
+        type: "text",
+      }),
+    },
+  ),
+
+sendVoiceMessage: async (
+  conversationId: string,
+  audioBlob: Blob,
+  durationSec: number,
+): Promise<ChatMessage> => {
+  const mimeType = audioBlob.type || "audio/webm";
+
+  let extension = "webm";
+
+  if (mimeType.includes("mp4")) {
+    extension = "m4a";
+  } else if (mimeType.includes("mpeg")) {
+    extension = "mp3";
+  } else if (mimeType.includes("ogg")) {
+    extension = "ogg";
+  }
+
+  const audioFile = new File(
+    [audioBlob],
+    `voice-${Date.now()}.${extension}`,
+    {
+      type: mimeType,
+    },
+  );
+
+  const formData = new FormData();
+
+  formData.append("audio", audioFile);
+  formData.append(
+    "duration_sec",
+    String(Math.max(1, Math.round(durationSec))),
+  );
+
+  return apiFetch<ChatMessage>(
+    `/api/v1/chat/conversations/${conversationId}/voice-messages`,
+    {
+      method: "POST",
+      body: formData,
+    },
+  );
+},
 
   /**
    * Google dùng flow authorization code (claude.md §3) nên KHÔNG gọi bằng fetch:

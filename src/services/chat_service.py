@@ -8,19 +8,46 @@ Nguyên tắc:
 - Lỗi thì raise `AppError` trong `src/core/exceptions.py`.
 - Endpoint gọi service, service gọi agent/DB/API ngoài — không nhảy cóc.
 """
-
+import re
 import uuid
 from datetime import UTC, datetime
+from io import BytesIO
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.agents.graph import agent
-from src.core.exceptions import BadRequestError, ConflictError, ExternalServiceError, ForbiddenError, NotFoundError
+from src.core.exceptions import (
+    BadRequestError,
+    ConflictError,
+    ExternalServiceError,
+    ForbiddenError,
+    NotFoundError,
+)
 from src.core.logging import get_logger
-from src.db.enums import ConversationType, MessageSenderRole, MessageType
-from src.db.models import Conversation, ConversationMember, Message, User
-from src.models.chat import ChatResponse, ConversationMembersResponse, ConversationParticipantResponse, ConversationSummaryResponse, MessageResponse, SendMessageRequest
+from src.db.enums import (
+    ConversationType,
+    MessageSenderRole,
+    MessageType,
+)
+from src.db.models import (
+    Conversation,
+    ConversationMember,
+    Message,
+    User,
+)
+from src.models.chat import (
+    ChatResponse,
+    ConversationMembersResponse,
+    ConversationParticipantResponse,
+    ConversationSummaryResponse,
+    MessageResponse,
+    SendMessageRequest,
+)
+from src.services.storage_service import (
+    StorageError,
+    get_storage_service,
+)
 
 logger = get_logger(__name__)
 
@@ -101,7 +128,18 @@ def list_conversations_for_user(db: Session, user_id: uuid.UUID) -> list[Convers
                 created_at=conversation.created_at,
                 updated_at=latest_activity_at,
                 partner=_to_participant(participant_user),
-                last_message=last_message.content if last_message is not None else None,
+                last_message=(
+                    "🎤 Tin nhắn thoại"
+                    if (
+                        last_message is not None
+                        and last_message.type == MessageType.VOICE
+                    )
+                    else (
+                        last_message.content
+                        if last_message is not None
+                        else None
+                    )
+                ),
             )
         )
 
@@ -243,24 +281,232 @@ def get_messages_for_conversation(db: Session, user_id: uuid.UUID, conversation_
     return [_to_message_response(db, message) for message in messages]
 
 
-def create_message(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID, payload: SendMessageRequest) -> MessageResponse:
-    """Lưu tin nhắn mới vào database."""
-    conversation = _get_conversation_for_user(db, user_id, conversation_id)
-    message_type = MessageType.TEXT if payload.type.lower() == "text" else MessageType.VOICE
+def create_message(
+    db: Session,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    payload: SendMessageRequest,
+) -> MessageResponse:
+    """Lưu tin nhắn text mới vào database."""
+
+    conversation = _get_conversation_for_user(
+        db,
+        user_id,
+        conversation_id,
+    )
+
+    if payload.type.lower() != MessageType.TEXT.value:
+        raise BadRequestError(
+            "Endpoint này chỉ dùng để gửi tin nhắn văn bản"
+        )
+
+    content = payload.content.strip()
+
+    if not content:
+        raise BadRequestError("Nội dung tin nhắn không được để trống")
 
     message = Message(
         conversation_id=conversation.id,
         sender_id=user_id,
         sender_role=MessageSenderRole.USER,
-        type=message_type,
-        content=payload.content,
+        type=MessageType.TEXT,
+        content=content,
     )
+
     db.add(message)
     db.commit()
     db.refresh(message)
+
     return _to_message_response(db, message)
+def _sanitize_voice_filename(name: str) -> str:
+    """Làm sạch tên người dùng để dùng làm tên file trên R2."""
 
+    cleaned = name.strip()
 
+    cleaned = re.sub(
+        r"[^\w\-]+",
+        "_",
+        cleaned,
+        flags=re.UNICODE,
+    )
+
+    cleaned = cleaned.strip("_")
+
+    if not cleaned:
+        return "user"
+
+    return cleaned[:100]
+def create_voice_message(
+    db: Session,
+    user_id: uuid.UUID,
+    conversation_id: uuid.UUID,
+    *,
+    audio_data: bytes,
+    content_type: str,
+    duration_sec: int,
+) -> MessageResponse:
+    """Upload voice lên R2 và lưu metadata message vào database.
+
+    R2 object key:
+    mesvoice/{user_id}/{conversation_id}/{message_id}/{username}.{extension}
+    """
+
+    conversation = _get_conversation_for_user(
+        db,
+        user_id,
+        conversation_id,
+    )
+
+    if not audio_data:
+        raise BadRequestError(
+            "File ghi âm rỗng"
+        )
+
+    allowed_content_types = {
+        "audio/webm": "webm",
+        "audio/webm;codecs=opus": "webm",
+        "audio/mp4": "m4a",
+        "audio/mpeg": "mp3",
+        "audio/ogg": "ogg",
+        "audio/ogg;codecs=opus": "ogg",
+    }
+
+    normalized_content_type = (
+        content_type or ""
+    ).lower().strip()
+
+    extension = allowed_content_types.get(
+        normalized_content_type
+    )
+
+    if extension is None:
+        base_content_type = (
+            normalized_content_type
+            .split(";", 1)[0]
+        )
+
+        extension = allowed_content_types.get(
+            base_content_type
+        )
+
+        normalized_content_type = (
+            base_content_type
+        )
+
+    if extension is None:
+        raise BadRequestError(
+            "Định dạng âm thanh không được hỗ trợ"
+        )
+
+    if duration_sec < 1:
+        raise BadRequestError(
+            "Thời lượng ghi âm phải lớn hơn 0 giây"
+        )
+
+    if duration_sec > 300:
+        raise BadRequestError(
+            "Tin nhắn thoại không được dài quá 5 phút"
+        )
+
+    # Lấy thông tin người gửi.
+    sender = db.get(
+        User,
+        user_id,
+    )
+
+    if sender is None:
+        raise NotFoundError(
+            "Không tìm thấy người gửi"
+        )
+
+    sender_name = (
+        sender.full_name
+        or sender.email.split("@")[0]
+        or "user"
+    )
+
+    safe_sender_name = (
+        _sanitize_voice_filename(
+            sender_name
+        )
+    )
+
+    # Sinh trước message ID để dùng đồng thời
+    # cho database và đường dẫn R2.
+    message_id = uuid.uuid4()
+
+    object_key = (
+        f"mesvoice/"
+        f"{user_id}/"
+        f"{conversation.id}/"
+        f"{message_id}/"
+        f"{safe_sender_name}.{extension}"
+    )
+
+    storage = get_storage_service()
+
+    uploaded = False
+
+    try:
+        storage.upload_file(
+            file_obj=BytesIO(
+                audio_data
+            ),
+            object_key=object_key,
+            content_type=(
+                normalized_content_type
+                or "application/octet-stream"
+            ),
+        )
+
+        uploaded = True
+
+        message = Message(
+            id=message_id,
+            conversation_id=conversation.id,
+            sender_id=user_id,
+            sender_role=MessageSenderRole.USER,
+            type=MessageType.VOICE,
+            content=None,
+            audio_object_key=object_key,
+            audio_duration_sec=duration_sec,
+        )
+
+        db.add(message)
+        db.commit()
+        db.refresh(message)
+
+        return _to_message_response(
+            db,
+            message,
+        )
+
+    except StorageError as exc:
+        db.rollback()
+
+        raise ExternalServiceError(
+            "Không thể upload file ghi âm "
+            "lên Cloudflare R2"
+        ) from exc
+
+    except Exception:
+        db.rollback()
+
+        if uploaded:
+            try:
+                storage.delete_file(
+                    object_key
+                )
+
+            except StorageError:
+                logger.exception(
+                    "Không thể xóa file R2 "
+                    "sau khi lưu database "
+                    "thất bại: %s",
+                    object_key,
+                )
+
+        raise
 def _find_direct_conversation_for_users(db: Session, user_id: uuid.UUID, participant_id: uuid.UUID) -> Conversation | None:
     """Tìm cuộc chat 1-1 giữa 2 user, tránh tạo trùng khi người dùng đã có hội thoại với nhau."""
     matching_ids_stmt = (
@@ -281,11 +527,25 @@ def _find_direct_conversation_for_users(db: Session, user_id: uuid.UUID, partici
     return db.get(Conversation, conversation_id)
 
 
-def _get_last_message_content(db: Session, conversation_id: uuid.UUID | None) -> str | None:
+def _get_last_message_content(
+    db: Session,
+    conversation_id: uuid.UUID | None,
+) -> str | None:
     if conversation_id is None:
         return None
-    last_message = _get_last_message(db, conversation_id)
-    return last_message.content if last_message is not None else None
+
+    last_message = _get_last_message(
+        db,
+        conversation_id,
+    )
+
+    if last_message is None:
+        return None
+
+    if last_message.type == MessageType.VOICE:
+        return "🎤 Tin nhắn thoại"
+
+    return last_message.content
 
 
 def _get_latest_activity_at(db: Session, conversation_id: uuid.UUID | None, fallback: datetime) -> datetime:
@@ -358,8 +618,37 @@ def _to_participant(user: User | None) -> ConversationParticipantResponse | None
     )
 
 
-def _to_message_response(db: Session, message: Message) -> MessageResponse:
-    sender_user = db.get(User, message.sender_id) if message.sender_id is not None else None
+def _to_message_response(
+    db: Session,
+    message: Message,
+) -> MessageResponse:
+    sender_user = (
+        db.get(User, message.sender_id)
+        if message.sender_id is not None
+        else None
+    )
+
+    audio_url: str | None = None
+
+    if (
+        message.type == MessageType.VOICE
+        and message.audio_object_key
+    ):
+        try:
+            storage = get_storage_service()
+            audio_url = storage.create_download_url(
+                message.audio_object_key
+            )
+        except StorageError as exc:
+            logger.exception(
+                "Không thể tạo presigned URL cho voice message %s",
+                message.id,
+            )
+
+            raise ExternalServiceError(
+                "Không thể tạo đường dẫn phát file ghi âm"
+            ) from exc
+
     return MessageResponse(
         id=message.id,
         conversation_id=message.conversation_id,
@@ -367,6 +656,12 @@ def _to_message_response(db: Session, message: Message) -> MessageResponse:
         sender_role=message.sender_role.value,
         type=message.type.value,
         content=message.content,
+        audio_url=audio_url,
+        audio_duration_sec=message.audio_duration_sec,
         created_at=message.created_at,
-        sender_name=sender_user.full_name if sender_user is not None else None,
+        sender_name=(
+            sender_user.full_name
+            if sender_user is not None
+            else None
+        ),
     )

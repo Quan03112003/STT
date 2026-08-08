@@ -56,6 +56,16 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = "sqlite:///./data/app.db"
+    # Cloudflare R2
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket_name: str = ""
+    r2_presigned_url_expire_seconds: int = Field(
+        default=3600,
+        ge=60,
+        le=604800,
+    )
 
     # Vector Store
     chroma_persist_dir: str = "./data/chroma"
