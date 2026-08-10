@@ -1,0 +1,21 @@
+{
+  "meeting_id": "hop",
+  "audio_file": "data/hop.mp3",
+  "duration_s": 634.0,
+  "mode": "align",
+  "enroll_dir": "data/enroll/hop",
+  "speakers": {
+    "SPEAKER_00": {"name": "Nguyễn Văn A", "role": "Chủ tịch"},
+    "SPEAKER_01": {"name": "Trần Thị B", "role": "Thư ký"},
+    "SPEAKER_02": {"name": "Lê Văn C", "role": "Thành viên"}
+  },
+  "turns": [
+    {
+      "speaker": "SPEAKER_01",
+      "name": "Trần Thị B",
+      "text": "Khai mạc phiên họp...",
+      "start": 18.121,
+      "duration": 12.5
+    }
+  ]
+}
