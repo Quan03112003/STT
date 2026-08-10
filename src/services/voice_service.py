@@ -31,6 +31,7 @@ from src.models.voice import (
     TranscriptResponse,
     TranscriptSegmentItem,
 )
+from src.services.job_status_service import doi_chieu_voi_rq
 from src.services.storage_service import (
     StorageError,
     get_storage_service,
@@ -282,6 +283,10 @@ def get_job(
 
     job = _lay_job_cua_toi(db, user_id, job_id)
 
+    # Sửa job kẹt `processing` do worker chết — đây là chỗ DUY NHẤT phát hiện được,
+    # vì không có tiến trình nào quét định kỳ. Xem `job_status_service`.
+    doi_chieu_voi_rq(db, job)
+
     return _to_response(
         job,
         has_transcript=bool(
@@ -314,6 +319,11 @@ def list_jobs(
         .order_by(AudioJob.created_at.desc())
         .limit(limit)
     ).all()
+
+    # Màn danh sách cũng phải sửa job kẹt — người dùng hay F5 ở đây trước khi mở chi tiết.
+    # Chỉ job `processing` mới chạm Redis (hàm tự lọc), nên gần như luôn là 0 lần gọi.
+    for job, _, _ in rows:
+        doi_chieu_voi_rq(db, job)
 
     return [
         _to_response(

@@ -1,42 +1,46 @@
 """API module Voice Intelligence: upload → voice-to-text → tóm tắt.
 
-Hai bước AI chạy nền qua `BackgroundTasks` và trả về 202 ngay, KHÔNG chờ xong: PhoWhisper
-mất vài chục giây tới vài phút, giữ kết nối HTTP suốt thời gian đó sẽ timeout ở proxy.
+Hai bước AI được đẩy vào hàng đợi RQ và trả về 202 ngay, KHÔNG chờ xong: PhoWhisper mất vài
+chục giây tới vài phút, giữ kết nối HTTP suốt thời gian đó sẽ timeout ở proxy.
 Frontend gọi `GET /voice/jobs/{id}` để theo dõi `status` + `progress_stage`.
 
-FastAPI chạy background task dạng `def` thường trong threadpool nên không chặn event loop.
-Đây vẫn là giải pháp TẠM cho tới khi có RQ/Celery (`.claude/claude.md` §8) — hạn chế thật:
-task chết theo tiến trình web, restart server giữa chừng thì job kẹt ở `processing`.
+TRƯỚC ĐÂY dùng `BackgroundTasks` — chạy ngay trong tiến trình web, nên restart server là job
+chết mà DB vẫn kẹt `processing` vĩnh viễn (xem `docs/architecture/11-han-che-va-huong-mo-rong.md`
+§1a). Giờ worker là tiến trình riêng (`scripts/rq_worker.py`), restart web không đụng tới job.
 """
 
 import uuid
+from collections.abc import Callable
 
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     File,
     Form,
     UploadFile,
     status,
 )
+from redis.exceptions import RedisError
+from rq import Retry
 
 from src.api.deps import (
     CurrentUser,
     DbSession,
 )
-from src.core.exceptions import BadRequestError
+from src.config import get_settings
+from src.core.exceptions import BadRequestError, ExternalServiceError
 from src.db.enums import AudioJobStatus
+from src.db.models import AudioJob
 from src.models.voice import (
     AudioJobResponse,
     JobSummaryResponse,
     TranscriptResponse,
 )
+from src.queue import get_queue
 from src.services import voice_service
 from src.services.audio_pipeline_service import (
     summarize_job,
     transcribe_job,
 )
-
 
 router = APIRouter(
     prefix="/voice",
@@ -45,6 +49,49 @@ router = APIRouter(
 
 
 MAX_FILE_SIZE = 100 * 1024 * 1024
+
+
+def _dat_vao_hang_doi(
+    db: DbSession,
+    job_id: uuid.UUID,
+    ham: Callable[[uuid.UUID], None],
+) -> AudioJobResponse:
+    """Đẩy một bước AI vào hàng đợi RQ rồi đánh dấu job là đang xử lý.
+
+    THỨ TỰ QUAN TRỌNG — enqueue TRƯỚC, ghi DB SAU:
+    nếu ghi DB trước mà enqueue hỏng thì job kẹt `processing` với `rq_job_id` rỗng, tức
+    `doi_chieu_voi_rq()` không có gì để tra và job kẹt vĩnh viễn — đúng con bug vừa sửa.
+    Làm ngược lại thì trường hợp xấu nhất chỉ là worker chạy trước khi DB kịp ghi, mà worker
+    tự đặt `status` của nó nên hệ thống tự lành.
+
+    Đặt `processing` ngay tại đây (chưa đợi worker nhặt) là có chủ đích: frontend poll ngay
+    sau khi bấm nút, thấy `status` cũ (`done` từ lần chạy trước) sẽ tưởng đã xong và hiện lại
+    kết quả cũ. Nhãn "đang chờ trong hàng đợi" cũng đúng sự thật hơn là im lặng.
+    """
+    settings = get_settings()
+
+    try:
+        rq_job = get_queue().enqueue(
+            ham,
+            job_id,
+            # Thử lại cho lỗi chớp nhoáng (mạng R2, LLM rate limit). Giãn dần 30s -> 2 phút.
+            # Cần worker chạy kèm scheduler — xem scripts/rq_worker.py.
+            retry=Retry(max=settings.rq_max_retry, interval=[30, 120]),
+        )
+    except RedisError as exc:
+        raise ExternalServiceError(
+            "Hàng đợi xử lý chưa sẵn sàng. Khởi động Redis bằng "
+            "`docker compose up -d redis` rồi thử lại."
+        ) from exc
+
+    job = db.get(AudioJob, job_id)
+    job.rq_job_id = rq_job.id
+    job.status = AudioJobStatus.PROCESSING
+    job.progress_stage = "đang chờ trong hàng đợi"
+    job.error_message = None
+    db.commit()
+
+    return voice_service.get_job(db, job.user_id, job_id)
 
 
 @router.post(
@@ -145,7 +192,6 @@ def get_voice_job(
 def start_transcribe(
     db: DbSession,
     user: CurrentUser,
-    background: BackgroundTasks,
     job_id: uuid.UUID,
 ) -> AudioJobResponse:
     job = voice_service.get_job(
@@ -159,12 +205,11 @@ def start_transcribe(
             "File này đang được xử lý, vui lòng đợi"
         )
 
-    background.add_task(
-        transcribe_job,
+    return _dat_vao_hang_doi(
+        db,
         job_id,
+        transcribe_job,
     )
-
-    return job
 
 
 @router.get(
@@ -193,7 +238,6 @@ def get_transcript(
 def start_summarize(
     db: DbSession,
     user: CurrentUser,
-    background: BackgroundTasks,
     job_id: uuid.UUID,
 ) -> AudioJobResponse:
     job = voice_service.get_job(
@@ -214,12 +258,11 @@ def start_summarize(
             "Cần chạy voice-to-text trước khi tóm tắt"
         )
 
-    background.add_task(
-        summarize_job,
+    return _dat_vao_hang_doi(
+        db,
         job_id,
+        summarize_job,
     )
-
-    return job
 
 
 @router.get(

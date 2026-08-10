@@ -1,15 +1,21 @@
-"""Worker TẠM THỜI xử lý audio_jobs đang chờ (status=pending).
+"""Chạy audio_jobs đang chờ (status=pending) TRỰC TIẾP, không qua hàng đợi.
 
-KHÔNG PHẢI RQ/Celery thật — vẫn là câu hỏi "còn mở" ở `.claude/claude.md` §8. Đây là cầu nối
-polling đơn giản giữa luồng upload (frontend → R2 → `audio_jobs`) và 4 agent
-(Curator→Analyst→Critic→Highlighter), để CÓ KẾT QUẢ THẬT ngay trong lúc hàng đợi thật
-(RQ/Celery) chưa dựng xong. Khi có RQ, logic xử lý (`process_audio_job()`) giữ nguyên — chỉ
-đổi chỗ gọi nó từ vòng lặp dưới đây sang một task RQ.
+KHÔNG CÒN LÀ ĐƯỜNG CHÍNH NỮA. Luồng chính giờ là RQ: nút trên giao diện → `endpoints/voice.py`
+đẩy vào queue → `scripts/rq_worker.py` chạy. Xem `docs/architecture/11-han-che-va-huong-mo-rong.md` §5.
+
+Script này giữ lại làm đường phụ, hữu ích khi:
+  - Redis chưa bật mà vẫn muốn chạy thử pipeline
+  - chạy hàng loạt job tồn từ dòng lệnh, không cần mở giao diện
+  - debug: chạy thẳng trong tiến trình này nên `pdb`/traceback hiện ngay tại chỗ
+
+KHÁC BIỆT CẦN BIẾT: chạy đường này thì `audio_jobs.rq_job_id` để trống, nên
+`job_status_service.doi_chieu_voi_rq()` KHÔNG cứu được nếu script bị Ctrl+C giữa chừng —
+job sẽ kẹt ở `processing` và phải sửa tay. Đường RQ không có nhược điểm đó.
 
     # xử lý hết job đang pending rồi thoát
     python scripts/process_audio_jobs.py
 
-    # chạy liên tục như một worker thật, quét job mới mỗi 5s
+    # chạy liên tục, quét job mới mỗi 5s
     python scripts/process_audio_jobs.py --watch --interval 5
 """
 

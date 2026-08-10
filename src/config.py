@@ -1,7 +1,7 @@
 from functools import lru_cache
-from typing import Literal, Any
+from typing import Any, Literal
 
-from pydantic import Field, model_validator, field_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     cors_origins: str = "http://localhost:3000"
+
+    # Redis — broker cho hàng đợi RQ (xem `src/queue.py`). Mặc định trỏ vào service
+    # `redis` trong docker-compose.yml đã publish ra cổng 6379 của máy host.
+    redis_url: str = "redis://localhost:6379/0"
+    # Trần thời gian một job STT/tóm tắt được phép chạy trước khi RQ coi là chết.
+    # 2 tiếng, KHÔNG phải mặc định 180s của RQ: file 15 phút hiện mất 15-20 phút,
+    # để mặc định thì RQ giết ngang mọi job dài — xem docs/architecture/11 §1b.
+    rq_job_timeout: int = Field(default=7200, ge=60)
+    rq_max_retry: int = Field(default=2, ge=0, le=5)
 
     mic_device_id: int | None = None
 
