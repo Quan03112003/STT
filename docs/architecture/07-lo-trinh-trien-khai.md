@@ -230,6 +230,12 @@ bắt được phần lớn lỗi. Chỉ tầng 3 gọi LLM.
 | 12 | Personalizer | Lọc `facts.owner_user_id` — hạ tầng đã có |
 | 13 | Meeting realtime + nhãn người nói | LiveKit per-track ([chi tiết](03-trich-dan-nguon.md)) |
 
+> **Trước khi làm bước 11-13, đọc [11 — Hạn chế & hướng mở rộng](11-han-che-va-huong-mo-rong.md).**
+> Tài liệu đó truy nguyên nhân gốc của các hạn chế đang gặp (STT chậm, job chết âm thầm) và
+> chỉ ra rằng **thứ tự trên cần đảo lại**: Personalizer (bước 12) rẻ hơn nhiều so với vẻ ngoài
+> vì `user_profiles`/`facts` đã có sẵn — thiếu đúng một node Fact Extractor; còn nhãn người nói
+> cho file MP3 (mở rộng của bước 13) thì đắt và bị tốc độ STT chặn.
+
 ---
 
 ## Làm song song

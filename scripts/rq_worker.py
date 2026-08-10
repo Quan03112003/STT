@@ -1,0 +1,127 @@
+"""Worker RQ xử lý hàng đợi `audio` — chạy STT và tóm tắt ở TIẾN TRÌNH RIÊNG.
+
+    python scripts/rq_worker.py              # chạy mãi, chờ job mới
+    python scripts/rq_worker.py --burst      # làm hết job đang chờ rồi thoát (dùng cho CI)
+
+Đây là thứ thay `BackgroundTasks`. Vì worker nằm ngoài tiến trình web nên `uvicorn --reload`
+nhảy hay Ctrl+C server đều KHÔNG giết job đang chạy nữa.
+
+VÌ SAO `SimpleWorker` CHỨ KHÔNG PHẢI `Worker` MẶC ĐỊNH
+
+`Worker` mặc định fork một tiến trình con cho MỖI job. Với PhoWhisper điều đó rất đắt:
+
+    - `@lru_cache` ở `get_whisper_model()` nằm trong tiến trình con -> chết theo con
+    - mỗi job nạp lại model ~1.3 GB từ đầu, mất vài chục giây trước khi làm được gì
+    - trên macOS, fork sau khi đã nạp thư viện native (torch/ctranslate2) còn hay crash
+      (phải đặt OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES mới tránh được)
+
+`SimpleWorker` chạy job ngay trong tiến trình worker, nên model nạp MỘT LẦN rồi giữ ấm cho
+mọi job sau. Đánh đổi: không có cách ly tiến trình — job làm sập worker thì mất cả worker
+(RQ tự đánh dấu job failed, và `job_status_service` sẽ dọn `status` trong Postgres).
+
+`with_scheduler=True` là BẮT BUỘC: `Retry(interval=[30, 120])` bên `endpoints/voice.py` đặt
+job vào lịch chờ, không có scheduler thì job hẹn giờ nằm im mãi không ai chạy.
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from rq import SimpleWorker  # noqa: E402
+from rq.job import Job  # noqa: E402
+from rq.queue import Queue  # noqa: E402
+
+from src.config import get_settings  # noqa: E402
+from src.core.logging import setup_logging  # noqa: E402
+from src.queue import TEN_QUEUE, get_queue, get_redis, redis_song  # noqa: E402
+from src.services.llm import describe_llm, supports_structured_output  # noqa: E402
+
+DIM, RESET, GREEN, YELLOW, RED = "\033[2m", "\033[0m", "\033[32m", "\033[33m", "\033[31m"
+
+# Nhịp tim: đập mỗi 30s, khai báo sống thêm 90s. Worker bị kill thì key hết hạn sau ~90s
+# và `job_status_service._worker_con_song()` phát hiện ra ngay.
+NHIP_GIAY = 30
+SONG_THEM_GIAY = 90
+
+
+class WorkerCoNhipTim(SimpleWorker):
+    """`SimpleWorker` + nhịp tim chạy nền trong lúc job làm việc.
+
+    VÌ SAO PHẢI TỰ LÀM: `SimpleWorker.get_heartbeat_ttl()` khai báo TTL = `job.timeout + 60`
+    — với timeout 2 tiếng của mình là hơn 2 TIẾNG — rồi chạy job thẳng trong luồng chính,
+    không đập nhịp lần nào nữa cho tới khi job xong.
+
+    Hệ quả nếu để nguyên: worker bị SIGKILL/OOM thì key của nó vẫn nằm trong Redis suốt 2
+    tiếng, `Worker.all()` vẫn thấy nó "sống", và job kẹt `processing` đúng 2 tiếng mới được
+    phát hiện. Tức là cơ chế nhịp tim ở `job_status_service` coi như vô dụng.
+
+    (Bản `Worker` mặc định không dính lỗi này vì tiến trình cha đập nhịp hộ trong lúc tiến
+    trình con làm việc — nhưng fork lại làm mất model PhoWhisper đã nạp, xem docstring trên.)
+
+    Luồng nhịp tim là daemon: worker chết thì nó chết theo, đúng ý — nhịp tim phải tắt cùng
+    lúc với thứ mà nó đang chứng minh là còn sống.
+    """
+
+    def execute_job(self, job: Job, queue: Queue) -> None:
+        dung = threading.Event()
+
+        def dap_nhip() -> None:
+            while not dung.wait(NHIP_GIAY):
+                try:
+                    self.heartbeat(SONG_THEM_GIAY)
+                except Exception:  # Redis chớp nhoáng — lần sau đập lại, đừng làm chết job
+                    pass
+
+        nhip = threading.Thread(target=dap_nhip, daemon=True, name="rq-heartbeat")
+        nhip.start()
+        try:
+            super().execute_job(job, queue)
+        finally:
+            dung.set()
+
+    def get_heartbeat_ttl(self, job: Job) -> int:
+        # Lần đập đầu tiên (do RQ gọi lúc nhận job) cũng phải ngắn, nếu không thì cửa sổ
+        # 2 tiếng vẫn xuất hiện trong 30 giây đầu trước khi luồng nhịp tim kịp chạy.
+        return SONG_THEM_GIAY
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Worker RQ cho hàng đợi audio")
+    ap.add_argument("--burst", action="store_true", help="Làm hết job đang chờ rồi thoát")
+    args = ap.parse_args()
+
+    setup_logging()
+    settings = get_settings()
+
+    if not redis_song():
+        print(
+            f"{RED}Không kết nối được Redis tại {settings.redis_url}{RESET}\n"
+            f"Khởi động bằng: {DIM}docker compose up -d redis{RESET}"
+        )
+        return 1
+
+    # Cảnh báo sớm thay vì để job tóm tắt chạy tới nơi mới chết: STT vẫn dùng được
+    # bình thường nếu thiếu LLM, nên chỉ cảnh báo chứ không chặn worker khởi động.
+    if not supports_structured_output():
+        print(f"{YELLOW}Cảnh báo: {describe_llm()} không hỗ trợ structured output — "
+              f"job tóm tắt sẽ lỗi, job STT vẫn chạy bình thường.{RESET}")
+
+    print(
+        f"{GREEN}Worker sẵn sàng{RESET} · queue={TEN_QUEUE} · redis={settings.redis_url}\n"
+        f"{DIM}LLM: {describe_llm()} · timeout mỗi job: {settings.rq_job_timeout}s "
+        f"· retry: {settings.rq_max_retry} lần{RESET}\n"
+        f"{DIM}Ctrl+C để dừng (job đang chạy sẽ được chạy nốt).{RESET}"
+    )
+
+    worker = WorkerCoNhipTim([get_queue()], connection=get_redis())
+    worker.work(burst=args.burst, with_scheduler=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

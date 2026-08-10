@@ -44,6 +44,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from rq import get_current_job
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -291,35 +292,17 @@ def process_audio_job(job_id: uuid.UUID) -> None:
 # ---------------------------------------------------------------------------
 
 
-def danh_dau_job_mo_coi() -> int:
-    """Đánh dấu lỗi cho mọi job còn `processing` lúc server khởi động. Trả về số job đã sửa.
-
-    VÌ SAO CẦN: hai bước AI chạy bằng `BackgroundTasks` — tức là NẰM TRONG tiến trình web.
-    Server tắt/restart (Ctrl+C, `--reload` khi sửa code, deploy) là task chết ngay lập tức,
-    nhưng dòng DB vẫn nằm nguyên ở `processing`. Job đó thành "ma": giao diện quay vòng vô
-    tận, và cả endpoint lẫn `_chay_mot_giai_doan()` đều chặn không cho chạy lại vì tưởng nó
-    đang chạy dở. Không có hàm này thì user KHÔNG có cách nào cứu, phải sửa tay trong DB.
-
-    An toàn vì suy luận này luôn đúng với `BackgroundTasks`: vừa khởi động thì chưa thể có
-    job nào của tiến trình này đang chạy, nên `processing` chắc chắn là rác của lần trước.
-    KHI CHUYỂN SANG RQ/CELERY PHẢI BỎ HÀM NÀY — lúc đó worker chạy ở tiến trình riêng, web
-    restart không giết job, và hàm này sẽ giết oan job đang chạy thật.
-    """
-    db = SessionLocal()
-    try:
-        mo_coi = db.scalars(
-            select(AudioJob).where(AudioJob.status == AudioJobStatus.PROCESSING)
-        ).all()
-        for job in mo_coi:
-            job.status = AudioJobStatus.ERROR
-            job.error_message = (
-                "Máy chủ khởi động lại khi đang xử lý dở. Bấm chạy lại để tiếp tục."
-            )
-            job.progress_stage = None
-        db.commit()
-        return len(mo_coi)
-    finally:
-        db.close()
+# ĐÃ GỠ: `danh_dau_job_mo_coi()`
+#
+# Hàm cũ dọn mọi job `processing` mỗi lần server khởi động, dựa trên suy luận "BackgroundTasks
+# chạy trong tiến trình web nên web vừa bật thì `processing` chắc chắn là rác".
+#
+# Suy luận đó CHẾT theo BackgroundTasks. Giờ worker là tiến trình riêng: restart web trong khi
+# worker vẫn đang chạy job là chuyện bình thường. Giữ lại hàm này thì mỗi lần `uvicorn --reload`
+# nhảy sẽ đánh dấu lỗi đúng những job đang chạy tốt.
+#
+# Thay bằng `services/job_status_service.py:doi_chieu_voi_rq()` — hỏi Redis xem job còn sống
+# thật không, thay vì suy đoán từ thời điểm khởi động.
 
 
 def _chay_mot_giai_doan(
@@ -333,11 +316,11 @@ def _chay_mot_giai_doan(
         if job is None:
             logger.error("Không tìm thấy audio_job %s", job_id)
             return
-        # Chặn chạy đè: bấm nút hai lần, hoặc worker CLI trùng với nút trên giao diện.
-        if job.status == AudioJobStatus.PROCESSING:
-            logger.info("Job %s đang chạy dở, bỏ qua yêu cầu %s", job_id, ten)
-            return
 
+        # KHÔNG chặn `status == PROCESSING` ở đây nữa. Endpoint đã đặt `processing` ngay
+        # lúc bỏ vào hàng đợi (để giao diện biết là đang xếp hàng), nên nếu chặn thì worker
+        # sẽ từ chối đúng job mà chính nó vừa được giao. Việc chống bấm hai lần chuyển hẳn
+        # lên endpoint — nơi biết được job đã nằm trong hàng đợi hay chưa.
         job.status = AudioJobStatus.PROCESSING
         job.error_message = None
         db.commit()
@@ -351,15 +334,29 @@ def _chay_mot_giai_doan(
 
     except Exception as exc:
         db.rollback()
+        logger.exception("Bước %s của audio_job %s thất bại", ten, job_id)
+
+        # Còn lượt thử lại thì NÉM LẠI lỗi cho RQ tự enqueue lần nữa, và CHƯA ghi `error`.
+        # Nuốt lỗi ở đây (như bản cũ) khiến RQ tưởng job thành công -> `Retry` vô tác dụng.
+        # Chưa ghi `error` để người dùng không thấy màn hình nhấp nháy lỗi rồi lại chạy tiếp;
+        # trạng thái giữ nguyên `processing` suốt các lần thử, đúng với thực tế.
+        if _con_luot_thu_lai():
+            raise
+
         job = db.get(AudioJob, job_id)
         if job is not None:
             job.status = AudioJobStatus.ERROR
             job.error_message = f"[{ten}] {exc}"[:2000]
             job.progress_stage = None
             db.commit()
-        logger.exception("Bước %s của audio_job %s thất bại", ten, job_id)
     finally:
         db.close()
+
+
+def _con_luot_thu_lai() -> bool:
+    """Job RQ hiện tại còn lượt retry không. Chạy ngoài RQ (script CLI) thì luôn là không."""
+    rq_job = get_current_job()
+    return rq_job is not None and (rq_job.retries_left or 0) > 0
 
 
 def _tai_ve_tam(object_key: str) -> str:

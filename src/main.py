@@ -18,7 +18,7 @@ from src.api.routes import router
 from src.config import get_settings
 from src.core.exceptions import register_exception_handlers
 from src.core.logging import get_logger, setup_logging
-from src.services.audio_pipeline_service import danh_dau_job_mo_coi
+from src.queue import redis_song
 
 logger = get_logger(__name__)
 
@@ -33,11 +33,15 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     logger.info("Starting %s in %s mode", settings.app_name, settings.app_env)
 
-    # Job AI chạy bằng BackgroundTasks nên chết theo tiến trình web. Dòng DB thì không —
-    # nó kẹt ở `processing` và giao diện quay vòng vô tận. Dọn ngay lúc khởi động.
-    mo_coi = danh_dau_job_mo_coi()
-    if mo_coi:
-        logger.warning("Đã đánh dấu lỗi cho %d audio job kẹt từ lần chạy trước", mo_coi)
+    # Job nền giờ chạy ở worker RQ riêng, KHÔNG dọn job `processing` lúc khởi động nữa:
+    # restart web trong lúc worker đang chạy là bình thường, dọn ở đây là giết oan.
+    # Việc phát hiện job chết chuyển sang `job_status_service.doi_chieu_voi_rq()`.
+    if not redis_song():
+        logger.warning(
+            "Không kết nối được Redis (%s) — nút chạy STT/tóm tắt sẽ báo lỗi. "
+            "Bật bằng: docker compose up -d redis",
+            settings.redis_url,
+        )
 
     yield
     logger.info("Shutting down...")

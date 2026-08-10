@@ -1,6 +1,25 @@
 version: "3.8"
 
 services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      # Publish ra host để `dev.sh` (uvicorn + worker chạy thẳng trên máy, không
+      # trong container) kết nối được qua redis://localhost:6379.
+      - "6379:6379"
+    # appendonly: hàng đợi nằm hết trong Redis. Không bật thì Redis restart là mất
+    # sạch job đang chờ — DB vẫn ghi `processing` còn job thì không tồn tại nữa.
+    # (Trường hợp đó vẫn được `doi_chieu_voi_rq()` dọn, nhưng mất việc là mất thật.)
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
   backend:
     build:
       context: .
@@ -9,6 +28,12 @@ services:
       - "8000:8000"
     env_file:
       - .env
+    environment:
+      # Trong mạng container thì host là tên service, không phải localhost.
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
     volumes:
       - ./data:/app/data
     restart: unless-stopped
@@ -17,3 +42,6 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+volumes:
+  redis-data:

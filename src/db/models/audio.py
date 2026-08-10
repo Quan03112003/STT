@@ -92,6 +92,13 @@ class AudioJob(CreatedAtMixin, Base):
     # (Python cho set attribute tuỳ ý lên object thường) nhưng KHÔNG BAO GIỜ được lưu xuống DB.
     progress_stage: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # ID của job bên RQ (Redis). Nối HAI NGUỒN SỰ THẬT lại với nhau: `status` nằm ở
+    # Postgres, còn "job còn sống hay đã chết" chỉ Redis mới biết. Không có cột này thì
+    # worker bị SIGKILL là `status` kẹt `processing` vĩnh viễn — đúng con bug cũ thời
+    # BackgroundTasks, RQ KHÔNG tự chữa (xem docs/architecture/11 §5).
+    # NULL khi: job vừa upload chưa chạy lần nào, hoặc chạy bằng scripts/process_audio_jobs.py.
+    rq_job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
     segments: Mapped[list["TranscriptSegment"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",
