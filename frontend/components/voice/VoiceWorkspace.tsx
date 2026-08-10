@@ -10,6 +10,8 @@ import { Icon } from "@/components/ui/Icon";
 import { VoiceAiPanel } from "@/components/voice/VoiceAiPanel";
 import { useVoiceUpload } from "@/hooks/useVoiceUpload";
 
+import type { AudioJob } from "@/types/voice";
+
 
 const allowedTypes = [
   "audio/mpeg",
@@ -44,15 +46,26 @@ export function VoiceWorkspace() {
     setDragging,
   ] = useState(false);
 
-  // Tăng lên sau mỗi lần upload xong để VoiceAiPanel nạp lại danh sách file.
   const [
     reloadKey,
     setReloadKey,
   ] = useState(0);
 
+  /*
+   * Job đang được chọn ở VoiceAiPanel.
+   *
+   * Parent cần biết job này để phần Quy trình phía trên
+   * có thể tích xanh đúng theo has_transcript / has_summary.
+   */
+  const [
+    activeAiJob,
+    setActiveAiJob,
+  ] = useState<AudioJob | null>(null);
+
+
   const {
     status,
-    job,
+    job: uploadedJob,
     error,
     upload,
     reset,
@@ -95,7 +108,6 @@ export function VoiceWorkspace() {
 
     setFile(next);
 
-    // Mặc định title = tên file bỏ extension.
     setTitle(
       next.name.replace(
         /\.[^.]+$/,
@@ -112,13 +124,21 @@ export function VoiceWorkspace() {
       return;
     }
 
-    const ket_qua = await upload(
+    const result = await upload(
       file,
       title,
     );
 
-    if (ket_qua) {
-      setReloadKey((n) => n + 1);
+    if (result) {
+      setReloadKey(
+        (value) => value + 1,
+      );
+
+      /*
+       * Upload xong coi job vừa tạo
+       * là job hiện tại của workflow.
+       */
+      setActiveAiJob(result);
     }
   }
 
@@ -135,8 +155,66 @@ export function VoiceWorkspace() {
   }
 
 
+  const step1Done =
+    Boolean(activeAiJob)
+    || Boolean(
+      uploadedJob
+      && status === "success",
+    );
+
+  const step2Done =
+    Boolean(
+      activeAiJob?.has_transcript,
+    );
+
+  const step3Done =
+    Boolean(
+      activeAiJob?.has_summary,
+    );
+
+
+  const steps = [
+    {
+      number: "01",
+      icon: "upload" as const,
+      label: "BƯỚC ĐẦU TIÊN",
+      title: "Chọn file",
+      description:
+        "Tải file mới hoặc chọn một file đã có trong danh sách bên dưới.",
+      done: step1Done,
+      active:
+        !step1Done,
+    },
+    {
+      number: "02",
+      icon: "mic" as const,
+      label: "SPEECH TO TEXT",
+      title: "Chuyển thành văn bản",
+      description:
+        "Nhận dạng giọng nói và chuyển toàn bộ nội dung audio thành transcript.",
+      done: step2Done,
+      active:
+        step1Done
+        && !step2Done,
+    },
+    {
+      number: "03",
+      icon: "sparkles" as const,
+      label: "AI SUMMARY",
+      title: "Tóm tắt bằng AI",
+      description:
+        "Phân tích transcript, rút ra nội dung chính và các điểm quan trọng.",
+      done: step3Done,
+      active:
+        step2Done
+        && !step3Done,
+    },
+  ];
+
+
   return (
     <div>
+
       <section className="page-heading">
         <div>
           <span className="eyebrow">
@@ -144,19 +222,24 @@ export function VoiceWorkspace() {
           </span>
 
           <h1>
-            Tải file âm thanh
+            Phân tích file âm thanh
           </h1>
 
           <p>
-            Tải file âm thanh hoặc video.
-            File sẽ được lưu an toàn trên hệ thống
-            và chuyển sang hàng chờ để AI xử lý.
+            Tải file lên, chuyển giọng nói
+            thành văn bản và tóm tắt nội dung
+            bằng AI theo từng bước.
           </p>
         </div>
       </section>
 
 
       <section className="workspace-grid">
+
+        {/* =========================
+            UPLOAD
+        ========================== */}
+
         <div className="panel upload-panel">
 
           <div className="panel-head">
@@ -166,7 +249,7 @@ export function VoiceWorkspace() {
               </span>
 
               <h3>
-                Chọn file cần tải lên
+                Chọn file
               </h3>
             </div>
 
@@ -221,6 +304,7 @@ export function VoiceWorkspace() {
                 );
               }}
             />
+
 
             <span className="upload-illustration">
               <Icon
@@ -289,18 +373,10 @@ export function VoiceWorkspace() {
               </div>
 
 
-              <div
-                style={{
-                  marginTop: 16,
-                }}
-              >
+              <div className="voice-title-field">
+
                 <label
                   htmlFor="voice-title"
-                  style={{
-                    display: "block",
-                    marginBottom: 8,
-                    fontWeight: 600,
-                  }}
                 >
                   Tên hiển thị
                 </label>
@@ -319,20 +395,9 @@ export function VoiceWorkspace() {
                       event.target.value,
                     );
                   }}
-                  placeholder={
-                    "Nhập tên cho file"
-                  }
-                  style={{
-                    width: "100%",
-                    minHeight: 44,
-                    padding:
-                      "0 14px",
-                    border:
-                      "1px solid var(--border, #d9dee8)",
-                    borderRadius: 10,
-                    font: "inherit",
-                  }}
+                  placeholder="Nhập tên cho file"
                 />
+
               </div>
             </>
           )}
@@ -340,6 +405,7 @@ export function VoiceWorkspace() {
 
           {status === "uploading" && (
             <div className="processing-card">
+
               <div>
                 <span>
                   <Icon
@@ -352,41 +418,40 @@ export function VoiceWorkspace() {
               </div>
 
               <small>
-                File đang được lưu vào
-                Cloudflare R2.
+                File đang được lưu
+                trên hệ thống.
               </small>
+
             </div>
           )}
 
 
-          {job && status === "success" && (
-            <div className="processing-card">
-              <div>
-                <span>
+          {uploadedJob
+            && status === "success"
+            && (
+              <div className="voice-upload-success">
+
+                <span className="voice-upload-success-icon">
                   <Icon
                     name="check"
-                    size={16}
+                    size={17}
                   />
-
-                  Tải file thành công
                 </span>
+
+                <div>
+                  <b>
+                    Tải file thành công
+                  </b>
+
+                  <small>
+                    Bây giờ bạn có thể
+                    chuyển file thành văn bản
+                    ở phần bên dưới.
+                  </small>
+                </div>
+
               </div>
-
-              <small>
-                File đã được lưu và
-                đang chờ hệ thống AI xử lý.
-              </small>
-
-              <small>
-                Trạng thái:{" "}
-                <b>
-                  {job.status === "pending"
-                    ? "Chờ xử lý"
-                    : job.status}
-                </b>
-              </small>
-            </div>
-          )}
+            )}
 
 
           {error && (
@@ -405,104 +470,101 @@ export function VoiceWorkspace() {
             onClick={start}
           >
             <Icon
-              name="upload"
+              name={
+                status === "success"
+                  ? "check"
+                  : "upload"
+              }
               size={18}
             />
 
             {status === "uploading"
               ? "Đang tải lên..."
               : status === "success"
-                ? "Tải file thành công"
+                ? "Đã tải file"
                 : "Tải file lên"}
           </Button>
 
         </div>
 
 
+        {/* =========================
+            WORKFLOW
+        ========================== */}
+
         <aside className="panel process-guide">
+
           <div className="process-guide-header">
+
             <div>
               <span className="eyebrow">
-                QUY TRÌNH
+                QUY TRÌNH XỬ LÝ
               </span>
 
               <h3>
-                File sẽ được xử lý thế nào?
+                3 bước từ audio đến kết quả AI
               </h3>
 
               <p>
-                File được lưu trên R2, sau đó
-                bạn tự bấm chạy nhận dạng
-                giọng nói và tóm tắt ở
-                bước 2 bên dưới.
+                Hoàn thành từng bước theo thứ tự.
+                Khi một bước xử lý thành công,
+                hệ thống sẽ tự đánh dấu hoàn tất.
               </p>
             </div>
 
+
             <span className="process-status">
               <span aria-hidden="true" />
-              Sẵn sàng
+
+              {step3Done
+                ? "Hoàn tất"
+                : step1Done
+                  ? "Đang thực hiện"
+                  : "Sẵn sàng"}
             </span>
+
           </div>
 
 
           <div className="process-timeline">
 
-            {[
-              {
-                icon: "upload" as const,
-                title:
-                  "Kiểm tra file",
-                description:
-                  "Kiểm tra định dạng và dung lượng file trước khi upload.",
-                label:
-                  "Kiểm tra đầu vào",
-              },
-              {
-                icon: "storage" as const,
-                title:
-                  "Lưu trên Cloudflare R2",
-                description:
-                  "File gốc được lưu theo tài khoản và audio job.",
-                label:
-                  "Object Storage",
-              },
-              {
-                icon: "check" as const,
-                title:
-                  "Tạo Audio Job",
-                description:
-                  "Tạo bản ghi với trạng thái pending để AI xử lý sau.",
-                label:
-                  "PostgreSQL",
-              },
-            ].map(
-              (
-                step,
-                index,
-                steps,
-              ) => (
+            {steps.map(
+              (step, index) => (
                 <div
-                  className="process-step"
-                  key={step.title}
+                  className={
+                    `process-step ${
+                      step.done
+                        ? "process-step-done"
+                        : step.active
+                          ? "process-step-active"
+                          : "process-step-waiting"
+                    }`
+                  }
+                  key={step.number}
                 >
+
                   <div
                     className="process-step-rail"
                     aria-hidden="true"
                   >
+
                     <span className="process-step-number">
-                      {String(
-                        index + 1,
-                      ).padStart(
-                        2,
-                        "0",
-                      )}
+                      {step.done
+                        ? (
+                          <Icon
+                            name="check"
+                            size={15}
+                          />
+                        )
+                        : step.number}
                     </span>
 
                     {index
-                      < steps.length
-                        - 1 && (
-                      <span className="process-step-line" />
-                    )}
+                      < steps.length - 1
+                      && (
+                        <span className="process-step-line" />
+                      )}
+
                   </div>
 
 
@@ -511,11 +573,13 @@ export function VoiceWorkspace() {
                     <div className="process-step-icon">
                       <Icon
                         name={step.icon}
-                        size={22}
+                        size={21}
                       />
                     </div>
 
+
                     <div className="process-step-content">
+
                       <span className="process-step-label">
                         {step.label}
                       </span>
@@ -525,34 +589,39 @@ export function VoiceWorkspace() {
                       </h4>
 
                       <p>
-                        {
-                          step.description
-                        }
+                        {step.description}
                       </p>
+
                     </div>
 
-                    <span
-                      className="process-step-state"
-                      aria-hidden="true"
-                    >
-                      <Icon
-                        name="check"
-                        size={14}
-                      />
+
+                    <span className="process-step-state">
+
+                      {step.done ? (
+                        <Icon
+                          name="check"
+                          size={15}
+                        />
+                      ) : step.active ? (
+                        <span className="voice-step-pulse" />
+                      ) : (
+                        <span className="voice-step-dot" />
+                      )}
+
                     </span>
 
                   </div>
+
                 </div>
               ),
             )}
+
           </div>
 
 
           <div className="process-note">
-            <span
-              className="process-note-icon"
-              aria-hidden="true"
-            >
+
+            <span className="process-note-icon">
               <Icon
                 name="sparkles"
                 size={17}
@@ -561,23 +630,33 @@ export function VoiceWorkspace() {
 
             <div>
               <b>
-                Hai bước AI tách riêng
+                Xử lý từng bước
               </b>
 
               <p>
-                Nhận dạng giọng nói chạy
-                trước và cho ra văn bản ngay.
-                Tóm tắt là bước riêng, chỉ
-                chạy khi bạn bấm.
+                Chuyển thành văn bản phải
+                hoàn tất trước khi bạn có thể
+                sử dụng tính năng tóm tắt AI.
               </p>
             </div>
+
           </div>
 
         </aside>
+
       </section>
 
 
-      <VoiceAiPanel reloadKey={reloadKey} />
+      <VoiceAiPanel
+        reloadKey={reloadKey}
+        initialJobId={
+          uploadedJob?.id
+        }
+        onJobChange={
+          setActiveAiJob
+        }
+      />
+
     </div>
   );
 }
