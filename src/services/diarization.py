@@ -6,6 +6,7 @@ Pipeline: audio 16k mono → segmentation ONNX + embedding → clustering
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -89,8 +90,14 @@ def diarize_audio(
     num_speakers: int | None = None,
     cluster_threshold: float | None = None,
     merge_gap_s: float | None = None,
+    on_progress: Callable[[int], None] | None = None,
 ) -> list[DiarizationSegment]:
-    """Chạy diarization trên buffer float32 mono."""
+    """Chạy diarization trên buffer float32 mono.
+
+    `on_progress(phan_tram)` — báo tiến độ 0-100. sherpa gọi callback này TRONG luồng đang
+    chạy `process()`, nên hàm truyền vào tuyệt đối không được đụng SQLAlchemy Session
+    (Session không thread-safe). Chỉ ghi vào biến/dict rồi để luồng khác đẩy xuống DB.
+    """
     settings = get_settings()
     pcm = np.asarray(audio, dtype=np.float32).reshape(-1)
     if pcm.size == 0:
@@ -111,7 +118,18 @@ def diarize_audio(
             np.float32
         )
 
-    raw = engine.process(pcm).sort_by_start_time()
+    # sherpa nhận callback (đã_xử_lý, tổng) -> int; trả 0 để tiếp tục chạy.
+    # Bọc try/except vì lỗi ném ra từ callback sẽ băng qua ranh giới C++/pybind11 —
+    # một lỗi vặt khi báo tiến độ không được phép làm hỏng cả job.
+    def _bao(da_xong: int, tong: int) -> int:
+        if on_progress and tong > 0:
+            try:
+                on_progress(min(100, int(da_xong * 100 / tong)))
+            except Exception:
+                pass
+        return 0
+
+    raw = engine.process(pcm, callback=_bao if on_progress else None).sort_by_start_time()
     segments = [
         DiarizationSegment(
             speaker=f"SPEAKER_{int(r.speaker):02d}",

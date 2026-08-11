@@ -62,14 +62,30 @@ export function useVoiceJob() {
   }, [dungPoll]);
 
 
+  /**
+   * `phien` PHẢI kiểm tra lại NGAY TRƯỚC MỖI setState, không phải một lần ở đầu hàm.
+   *
+   * Lỗi thật đã xảy ra: bấm job A (có tóm tắt) → bắt đầu tải tóm tắt A qua mạng → chưa
+   * xong thì bấm sang job B (chưa có gì) → state bị xoá đúng lúc đó → nhưng request tải
+   * tóm tắt A đã bay ra mạng từ trước, resolve TRỄ, rồi setSummary(tóm tắt A) đè lên state
+   * vừa xoá — kết quả: màn hình hiện đúng tiêu đề job B nhưng tóm tắt của job A.
+   *
+   * Kiểm tra `phien` một lần trước khi gọi `napKetQua` (như bản cũ) không đủ, vì bản thân
+   * hai lệnh `await` bên trong mới là chỗ có độ trễ thật; giữa hai lệnh đó `phien` có thể
+   * đã đổi.
+   */
   const napKetQua = useCallback(
-    async (moi: AudioJob) => {
+    async (moi: AudioJob, phien: number) => {
       if (moi.has_transcript) {
-        setTranscript(await api.getVoiceTranscript(moi.id));
+        const tr = await api.getVoiceTranscript(moi.id);
+        if (phien !== phienRef.current) return;
+        setTranscript(tr);
       }
 
       if (moi.has_summary) {
-        setSummary(await api.getVoiceSummary(moi.id));
+        const tt = await api.getVoiceSummary(moi.id);
+        if (phien !== phienRef.current) return;
+        setSummary(tt);
       }
     },
     [],
@@ -97,7 +113,7 @@ export function useVoiceJob() {
             setError(moi.error_message ?? "Xử lý thất bại");
           }
 
-          await napKetQua(moi);
+          await napKetQua(moi, phien);
         } catch (err) {
           if (phien !== phienRef.current) return;
           setError(err instanceof ApiError ? err.message : "Mất kết nối tới máy chủ");
@@ -121,7 +137,7 @@ export function useVoiceJob() {
       setError(moi.status === "error" ? moi.error_message : null);
 
       try {
-        await napKetQua(moi);
+        await napKetQua(moi, phien);
       } catch (err) {
         if (phien !== phienRef.current) return;
         setError(err instanceof ApiError ? err.message : "Không tải được kết quả");
@@ -154,7 +170,13 @@ export function useVoiceJob() {
 
         // Backend mới nhận lệnh, chưa kịp đổi sang "processing" — hiện tạm để nút
         // khoá lại ngay, giá trị thật sẽ đến ở lần poll đầu tiên.
-        setJob({ ...dangCho, status: "processing", progress_stage: "đang khởi động" });
+        setJob({
+          ...dangCho,
+          status: "processing",
+          progress_stage: "đang khởi động",
+          progress_stt: null,
+          progress_diarize: null,
+        });
         poll(jobId, phien);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : "Không gửi được yêu cầu");

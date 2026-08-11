@@ -62,6 +62,18 @@ class Settings(BaseSettings):
     # Preprocess threads (STT decode vẫn CUDA). Parallel với Sherpa: để 4
     whisper_cpu_threads: int = Field(default=4, ge=1, le=32)
 
+    # Chạy STT ở đâu:
+    #   local — nạp PhoWhisper ngay trong worker (theo whisper_device: cuda | cpu)
+    #   modal — gửi file sang GPU thuê của Modal (xem modal_app.py)
+    # TÁCH RIÊNG khỏi `whisper_device` chứ không thêm giá trị "modal" vào đó: GPU nằm ở
+    # phía Modal, nên whisper_compute_type/whisper_cpu_threads vô nghĩa với máy local, và
+    # nhất là để không phá logic fallback _whisper_force_cpu của luồng CUDA.
+    # Máy Mac hưởng lợi kép khi dùng modal: CTranslate2 không chạy được GPU của Apple, mà
+    # STT đi xa còn giải phóng toàn bộ CPU local cho sherpa chạy song song.
+    stt_backend: Literal["local", "modal"] = "local"
+    modal_app_name: str = "p034-stt-gpu"
+    modal_class_name: str = "PhoWhisperGPU"
+
     # Diarization (sherpa-onnx) — tải bằng scripts/download_diarization_models.ps1
     diarization_segmentation_model: str = (
         "models/diarization/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"

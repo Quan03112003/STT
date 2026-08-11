@@ -240,9 +240,18 @@ async def _curate_batch(batch: list[Segment], attempt: int = 1) -> dict[str, str
     )
 
     try:
-        result: CuratedBatch = await llm.ainvoke(prompt)
+        result: CuratedBatch | None = await llm.ainvoke(prompt)
     except Exception as exc:  # lỗi mạng / parse / rate limit
         logger.warning("Curator lô %s lỗi (lần %d): %s", batch[0].id, attempt, exc)
+        return await _retry_or_give_up(batch, attempt)
+
+    if result is None:
+        # `with_structured_output(method="function_calling")` không phải lúc nào cũng raise
+        # khi LLM không gọi đúng function — có lúc trả về None thẳng (model trả lời bằng
+        # text thường thay vì tool call). KHÔNG được để lọt xuống `result.segments` bên
+        # dưới: đó là AttributeError trên None, nằm ngoài try/except này, sập cả pipeline
+        # dù retry/fallback đã có sẵn cho đúng tình huống "LLM trả lời hỏng".
+        logger.warning("Curator lô %s: LLM không trả về kết quả hợp lệ (lần %d)", batch[0].id, attempt)
         return await _retry_or_give_up(batch, attempt)
 
     got = {s.id: s.text.strip() for s in result.segments if s.text.strip()}

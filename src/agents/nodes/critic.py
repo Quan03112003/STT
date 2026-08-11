@@ -48,7 +48,7 @@ from pydantic import BaseModel, Field
 
 from src.agents.formatting import Segment, as_numbered_transcript, context_window
 from src.agents.nodes.analyst import Summary, SummaryItem
-from src.services.llm import get_structured_llm
+from src.services.llm import ainvoke_ket_qua, get_structured_llm
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +177,10 @@ async def _tang_3(item: SummaryItem, segments: list[Segment], by_id: dict, topic
         evidence=_dung_bang_chung(item, segments, by_id),
     )
     try:
-        return await llm.ainvoke(prompt)
+        # ainvoke_ket_qua tự thử lại + phát hiện trường hợp LLM trả về None (không raise) —
+        # trước đây gọi thẳng llm.ainvoke() thì None lọt qua except bên dưới, rồi vỡ ở chỗ
+        # đọc `.verdict` bên ngoài hàm này, dạng lỗi y hệt đã gặp thật ở Curator.
+        return await ainvoke_ket_qua(llm, prompt, ten="Critic")
     except Exception as exc:
         logger.warning("Critic tầng 3 lỗi ở ý '%s': %s", item.content[:40], exc)
         # Lỗi kỹ thuật KHÔNG được biến thành phán quyết xấu -> giữ nguyên, đánh dấu chưa kiểm

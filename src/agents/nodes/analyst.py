@@ -20,7 +20,7 @@ import logging
 from pydantic import BaseModel, Field
 
 from src.agents.formatting import Block, Segment, as_blocked_transcript, as_numbered_transcript
-from src.services.llm import get_structured_llm
+from src.services.llm import ainvoke_ket_qua, get_structured_llm
 
 logger = logging.getLogger(__name__)
 
@@ -145,7 +145,11 @@ async def _summarize_once(segments: list[Segment], blocks: list[Block] | None = 
     """Có `blocks` thì dựng transcript kèm tiêu đề block để LLM sinh được `block_topics`."""
     llm = get_structured_llm(Summary, temperature=0.2)
     text = as_blocked_transcript(blocks) if blocks else as_numbered_transcript(segments)
-    return await llm.ainvoke(ANALYST_PROMPT.format(transcript=text))
+    # Trước đây gọi thẳng llm.ainvoke() không có try/except lẫn kiểm tra None — bất kỳ lỗi
+    # mạng thoáng qua hay lần LLM trả lời sai định dạng nào cũng sập cả pipeline ngay lập
+    # tức. Không có "tóm tắt một nửa" hợp lý ở Analyst nên vẫn để lỗi bay lên sau khi thử
+    # lại, nhưng giờ có MỘT lần thử lại trước khi bỏ cuộc.
+    return await ainvoke_ket_qua(llm, ANALYST_PROMPT.format(transcript=text), ten="Analyst")
 
 
 def _windows(segments: list[Segment]) -> list[list[Segment]]:
@@ -184,7 +188,7 @@ async def analyze(
             f"--- Phần {i} ---\n{p.model_dump_json(indent=2)}" for i, p in enumerate(phan, 1)
         )
         llm = get_structured_llm(Summary, temperature=0.2)
-        summary = await llm.ainvoke(REDUCE_PROMPT.format(parts=parts))
+        summary = await ainvoke_ket_qua(llm, REDUCE_PROMPT.format(parts=parts), ten="Analyst (reduce)")
 
     summary, canh_bao = _validate_evidence(summary, segments)
 

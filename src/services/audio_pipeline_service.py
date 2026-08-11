@@ -50,6 +50,7 @@ from sqlalchemy.orm import Session
 
 from src.agents.formatting import Transcript, parse_transcript, to_meeting_format
 from src.agents.meeting_graph import run_meeting_pipeline
+from src.config import get_settings
 from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType
 from src.db.models import AudioHighlight, AudioJob, Citation, SummaryItem, TranscriptSegment
 from src.db.session import SessionLocal
@@ -92,26 +93,91 @@ def _transcribe(db: Session, job: AudioJob) -> None:
 
     tmp_path = _tai_ve_tam(job.source_object_key)
     try:
-        job.progress_stage = "nhận dạng giọng nói (PhoWhisper)"
-        db.commit()
-
-        ket_qua = transcribe_audio(tmp_path)
+        items, do_dai = _chay_stt(db, job, tmp_path)
     finally:
         os.unlink(tmp_path)
 
-    job.duration_sec = round(ket_qua.duration)
+    job.duration_sec = round(do_dai)
     job.progress_stage = "đang lưu transcript"
     db.commit()
 
-    # Bọc output PHẲNG thật của Tiến thành schema chuẩn — job_id = chính job này.
+    # Bọc output PHẲNG thành schema chuẩn — job_id = chính job này.
     meeting_json = to_meeting_format(
-        ket_qua.segments_json(),
+        items,
         title=job.title,
         job_id=str(job.id),
-        total_duration_sec=ket_qua.duration,
+        total_duration_sec=do_dai,
     )
     tr = parse_transcript(meeting_json, default_title=job.title)
     _ghi_transcript(db, job, tr)
+
+
+def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]:
+    """Nhận dạng giọng nói, kèm tách người nói nếu có đủ model.
+
+    Import muộn (trong hàm) chứ không ở đầu file: `diarize_stt` kéo theo sherpa-onnx và
+    numpy, mà module này lại được `endpoints/voice.py` import — để ở đầu file thì tiến
+    trình web cũng phải nạp cả đống thứ nó không bao giờ dùng.
+    """
+    from src.services.diarization import models_ready
+
+    settings = get_settings()
+
+    if not models_ready():
+        # Thiếu model sherpa thì vẫn chạy được, chỉ là không có nhãn người nói.
+        logger.warning("Chưa có model diarization — chạy STT thuần, không tách người nói")
+        job.progress_stage = "nhận dạng giọng nói (PhoWhisper)"
+        db.commit()
+        kq = transcribe_audio(path)
+        return kq.segments_json(), kq.duration
+
+    from src.services.diarize_stt import diarize_and_transcribe
+
+    nguon = "GPU Modal" if settings.stt_backend == "modal" else f"máy này ({settings.whisper_device})"
+    job.progress_stage = f"nhận dạng giọng nói + tách người nói ({nguon})"
+    job.progress_stt = 0
+    job.progress_diarize = 0
+    db.commit()
+
+    def ghi_tien_do(pt: dict[str, int]) -> None:
+        # Chỉ được gọi từ luồng chính của diarize_and_transcribe (nó đã gom số từ hai
+        # luồng con rồi mới gọi ra) — nên chạm DB ở đây là an toàn.
+        job.progress_stt = pt.get("stt", 0)
+        job.progress_diarize = pt.get("diarize", 0)
+        db.commit()
+
+    r = diarize_and_transcribe(path, on_progress=ghi_tien_do)
+
+    job.progress_stt = 100
+    job.progress_diarize = 100
+    db.commit()
+
+    # Ba con số cần để biết bên nào là nút cổ chai khi chạy song song. Ghi mức INFO để
+    # hiện thẳng trên terminal worker, không phải đi lục DB.
+    logger.info(
+        "STT xong | audio %.1fs · stt %.1fs (%s) · diarize %.1fs (CPU) · tổng %.1fs "
+        "· song song=%s · %d lượt nói",
+        r.audio_duration_s,
+        r.stt_s,
+        nguon,
+        r.diarize_s,
+        r.wall_s,
+        r.parallel,
+        len(r.turns),
+    )
+
+    items = [
+        {
+            "text": t.text,
+            "start": t.start,
+            "duration": t.duration,
+            # Nhãn ẩn danh của sherpa ("speaker_00"). Ánh xạ sang người thật trong hệ
+            # thống là việc của bước định danh sau này (§2) — chưa làm.
+            "speaker_label": t.speaker,
+        }
+        for t in r.turns
+    ]
+    return items, r.audio_duration_s
 
 
 def _ghi_transcript(db: Session, job: AudioJob, tr: Transcript) -> None:
@@ -329,6 +395,8 @@ def _chay_mot_giai_doan(
 
         job.status = AudioJobStatus.DONE
         job.progress_stage = None
+        job.progress_stt = None
+        job.progress_diarize = None
         job.completed_at = datetime.now(UTC)
         db.commit()
 

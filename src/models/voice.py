@@ -99,6 +99,24 @@ class AudioJobResponse(BaseModel):
         description="Đã chạy 4 agent và có summary_items hay chưa",
     )
 
+    # Hai thanh riêng chứ không gộp: STT (GPU Modal) nhanh hơn diarization (CPU) nhiều
+    # lần, gộp lại thì thanh vọt lên rồi đứng im rất lâu — nhìn như treo.
+    progress_stt: int | None = Field(
+        default=None,
+        description=(
+            "Tiến độ nhận dạng giọng nói 0-100. "
+            "None = chưa chạy hoặc đã xong."
+        ),
+    )
+
+    progress_diarize: int | None = Field(
+        default=None,
+        description=(
+            "Tiến độ tách người nói 0-100. "
+            "None = chưa chạy hoặc không có model."
+        ),
+    )
+
 
 class TranscriptSegmentItem(BaseModel):
     """Một đoạn transcript có mốc thời gian, để FE tua đúng chỗ trong audio gốc."""
@@ -131,6 +149,39 @@ class TranscriptResponse(BaseModel):
         default="",
         description="Toàn bộ transcript nối liền, để copy nhanh",
     )
+
+
+class SegmentTextEdit(BaseModel):
+    """Một dòng transcript người dùng sửa lại nội dung."""
+
+    id: uuid.UUID
+    text: str = Field(..., max_length=5000)
+
+
+class TranscriptEditRequest(BaseModel):
+    """Body của `PUT /voice/jobs/{job_id}/transcript`.
+
+    Hai việc tách rời, làm được độc lập: sửa câu chữ và đặt tên người nói. Client chỉ gửi
+    những gì thực sự đổi — không cần gửi lại toàn bộ transcript mỗi lần xác nhận.
+    """
+
+    segments: list[SegmentTextEdit] = Field(
+        default_factory=list,
+        description="Các dòng có sửa nội dung (id + text mới)",
+    )
+
+    speaker_names: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "Nhãn nhận diện thô (vd 'SPEAKER_01') -> tên thật người dùng gán. "
+            "Áp dụng cho MỌI đoạn trong job mang đúng nhãn thô đó."
+        ),
+    )
+
+
+class AudioPlaybackUrlResponse(BaseModel):
+    url: str = Field(..., description="URL tạm thời để phát trực tiếp file gốc")
+    expires_in: int = Field(..., description="Số giây URL còn hiệu lực")
 
 
 class CitationItem(BaseModel):

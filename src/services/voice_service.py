@@ -5,9 +5,10 @@ import uuid
 from io import BytesIO
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from src.config import get_settings
 from src.core.exceptions import (
     BadRequestError,
     ExternalServiceError,
@@ -24,10 +25,12 @@ from src.db.models import (
 )
 from src.models.voice import (
     AudioJobResponse,
+    AudioPlaybackUrlResponse,
     CitationItem,
     HighlightItem,
     JobSummaryResponse,
     SummaryItemResponse,
+    TranscriptEditRequest,
     TranscriptResponse,
     TranscriptSegmentItem,
 )
@@ -120,6 +123,8 @@ def _to_response(
         progress_stage=job.progress_stage,
         has_transcript=has_transcript,
         has_summary=has_summary,
+        progress_stt=job.progress_stt,
+        progress_diarize=job.progress_diarize,
     )
 
 
@@ -377,6 +382,83 @@ def get_transcript(
         full_text=" ".join(
             s.text for s in segments if s.text
         ),
+    )
+
+
+def update_transcript(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    edit: TranscriptEditRequest,
+) -> TranscriptResponse:
+    """Áp sửa tay của người dùng: nội dung câu chữ + tên thật cho từng người nói.
+
+    Hai việc độc lập, cùng chạy trong một request:
+      1. Sửa nội dung — ghi vào `text_cleaned`, KHÔNG đụng `text_raw` (bản PhoWhisper gốc
+         phải giữ nguyên làm nguồn đối chiếu, xoá là mất luôn bằng chứng transcript thật).
+      2. Đổi tên người nói — nhãn thô (`SPEAKER_01`) chỉ tồn tại trong phạm vi MỘT file
+         audio (do sherpa tự đánh số cụm giọng), nên đổi tên là ghi đè LUÔN vào
+         `speaker_label` cho mọi đoạn cùng job mang đúng nhãn đó — không phải một bảng
+         ánh xạ riêng, vì Phase 1 chưa có việc "nhận lại người cũ ở file khác" (đó là §2
+         trong docs/architecture/11-han-che-va-huong-mo-rong.md, chưa làm).
+    """
+    job = _lay_job_cua_toi(db, user_id, job_id)
+
+    if edit.segments:
+        # Chặn sửa vào đoạn của job khác: id trong payload phải khớp job_id thật.
+        ma_hop_le = set(
+            db.scalars(
+                select(TranscriptSegment.id).where(
+                    TranscriptSegment.job_id == job.id,
+                    TranscriptSegment.id.in_([s.id for s in edit.segments]),
+                )
+            ).all()
+        )
+        for s in edit.segments:
+            if s.id not in ma_hop_le:
+                continue  # id lạ/của job khác — bỏ qua thay vì báo lỗi cả request
+            noi_dung = s.text.strip()
+            db.execute(
+                update(TranscriptSegment)
+                .where(TranscriptSegment.id == s.id)
+                .values(text_cleaned=noi_dung or None)
+            )
+
+    for nhan_tho, ten_that in edit.speaker_names.items():
+        ten = ten_that.strip()
+        if not nhan_tho.strip() or not ten:
+            continue
+        db.execute(
+            update(TranscriptSegment)
+            .where(
+                TranscriptSegment.job_id == job.id,
+                TranscriptSegment.speaker_label == nhan_tho,
+            )
+            .values(speaker_label=ten)
+        )
+
+    db.commit()
+    return get_transcript(db, user_id, job_id)
+
+
+def get_playback_url(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> AudioPlaybackUrlResponse:
+    """URL tạm để phát trực tiếp file gốc — dùng khi người dùng cần NGHE để nhận ra
+    SPEAKER_0x là ai, thay vì chỉ đoán qua chữ."""
+    job = _lay_job_cua_toi(db, user_id, job_id)
+    settings = get_settings()
+
+    try:
+        url = get_storage_service().create_download_url(job.source_object_key)
+    except StorageError as exc:
+        raise ExternalServiceError("Không tạo được đường phát audio") from exc
+
+    return AudioPlaybackUrlResponse(
+        url=url,
+        expires_in=settings.r2_presigned_url_expire_seconds,
     )
 
 

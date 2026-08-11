@@ -6,8 +6,10 @@ Align + parallel: chữ ≈ STT thuần, wall ≈ max(diarize, stt). Không LLM.
 from __future__ import annotations
 
 import re
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -232,14 +234,43 @@ def _assign_words_to_turns(
     return turns
 
 
-def _stt_words(audio: np.ndarray) -> tuple[list[TimedWord], float]:
+def _stt_words(
+    audio: np.ndarray,
+    audio_path: str | None = None,
+    on_progress: Callable[[int], None] | None = None,
+) -> tuple[list[TimedWord], float]:
+    """STT ra danh sách từ kèm mốc thời gian. Chạy tại máy hay trên Modal tuỳ `stt_backend`.
+
+    `audio_path` chỉ dùng cho backend `modal`: gửi file gốc đã nén (vài MB) thay vì mảng PCM
+    đã giải mã (hàng trăm MB). Modal decode lại từ cùng file nên mốc thời gian vẫn nằm trên
+    cùng trục với bản diarize ở máy local — điều kiện bắt buộc để `_assign_words_to_turns`
+    ghép đúng.
+    """
     settings = get_settings()
     t1 = time.perf_counter()
+
+    if settings.stt_backend == "modal":
+        if not audio_path:
+            raise ValueError("backend 'modal' cần audio_path để gửi file gốc")
+        from src.services.stt_modal import transcribe_file_modal
+
+        words, _full, _dur, _so_do = transcribe_file_modal(audio_path, on_progress=on_progress)
+        # `modal_app.py` cố ý chặn trần 99% trong lúc GPU còn chạy (100% chỉ nên có
+        # nghĩa "kết quả đã về tay"). Nhánh local tự báo 100 sau khi transcribe_pcm_words
+        # trả về (dòng dưới) — nhánh Modal BỊ THIẾU bước này, nên trước đây đứng mãi ở
+        # 99% dù đã xong thật, nhìn giống "hơi lâu". Bù nốt ở đây cho khớp nhánh local.
+        if on_progress:
+            on_progress(100)
+        return words, time.perf_counter() - t1
+
     words, _full, _dur = transcribe_pcm_words(
         audio,
         vad_filter=settings.diarization_stt_vad,
         use_glossary_prompt=False,
+        on_progress=on_progress,
     )
+    if on_progress:
+        on_progress(100)
     return words, time.perf_counter() - t1
 
 
@@ -248,6 +279,7 @@ def _run_diarize(
     *,
     num_speakers: int | None,
     cluster_threshold: float | None,
+    on_progress: Callable[[int], None] | None = None,
 ) -> tuple[list[DiarizationSegment], float]:
     t0 = time.perf_counter()
     segs = diarize_audio(
@@ -255,7 +287,10 @@ def _run_diarize(
         SAMPLE_RATE,
         num_speakers=num_speakers,
         cluster_threshold=cluster_threshold,
+        on_progress=on_progress,
     )
+    if on_progress:
+        on_progress(100)
     return segs, time.perf_counter() - t0
 
 
@@ -264,6 +299,7 @@ def diarize_and_transcribe(
     *,
     num_speakers: int | None = None,
     cluster_threshold: float | None = None,
+    on_progress: Callable[[dict[str, int]], None] | None = None,
 ) -> DiarizeSTTResult:
     """Diarize (CPU) ∥ PhoWhisper (GPU) → gán speaker theo word timestamps."""
     if not models_ready():
@@ -280,7 +316,31 @@ def diarize_and_transcribe(
     audio = np.asarray(audio, dtype=np.float32).reshape(-1)
     audio_dur = len(audio) / SAMPLE_RATE
 
-    get_whisper_model()
+    # Nạp sẵn model để thời gian nạp không bị tính nhầm vào stt_s. Backend `modal` thì
+    # BỎ QUA — model nằm ở phía Modal, nạp bản local ở đây là tốn vô ích vài chục giây
+    # và ~1,3 GB RAM cho thứ không ai dùng (trên Mac còn không có GPU để mà nạp).
+    if settings.stt_backend == "local":
+        get_whisper_model()
+
+    # Hai callback dưới đây chạy ở HAI LUỒNG KHÁC NHAU. Chúng chỉ được ghi vào dict có
+    # khoá, tuyệt đối không đụng DB: SQLAlchemy Session không thread-safe, hai luồng cùng
+    # commit là hỏng session. Luồng chính (đang rảnh vì chờ future) mới là nơi đẩy số ra
+    # ngoài qua `on_progress`, nên phía gọi chỉ nhận cập nhật từ đúng một luồng.
+    tien_do = {"stt": 0, "diarize": 0}
+    khoa = threading.Lock()
+
+    def _dat(ten: str):
+        def ghi(pt: int) -> None:
+            with khoa:
+                tien_do[ten] = pt
+
+        return ghi
+
+    def _bao_ra_ngoai() -> None:
+        if on_progress:
+            with khoa:
+                on_progress(dict(tien_do))
+
     parallel = False
     use_parallel = bool(settings.diarization_parallel)
     wall0 = time.perf_counter()
@@ -292,8 +352,18 @@ def diarize_and_transcribe(
                 audio,
                 num_speakers=num_speakers,
                 cluster_threshold=cluster_threshold,
+                on_progress=_dat("diarize"),
             )
-            fut_stt = pool.submit(_stt_words, audio)
+            fut_stt = pool.submit(_stt_words, audio, str(path), _dat("stt"))
+
+            # Thay vì .result() chặn thẳng: chờ theo nhịp 2s để còn đẩy tiến độ ra ngoài.
+            cho_xong = [fut_diar, fut_stt]
+            while True:
+                _xong, con_lai = wait(cho_xong, timeout=2)
+                _bao_ra_ngoai()
+                if not con_lai:
+                    break
+
             diar_segs, diarize_s = fut_diar.result()
             words, stt_s = fut_stt.result()
     else:
@@ -301,8 +371,11 @@ def diarize_and_transcribe(
             audio,
             num_speakers=num_speakers,
             cluster_threshold=cluster_threshold,
+            on_progress=_dat("diarize"),
         )
-        words, stt_s = _stt_words(audio)
+        _bao_ra_ngoai()
+        words, stt_s = _stt_words(audio, str(path), _dat("stt"))
+        _bao_ra_ngoai()
     wall_s = time.perf_counter() - wall0
 
     turns = _assign_words_to_turns(

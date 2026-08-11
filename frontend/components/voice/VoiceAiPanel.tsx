@@ -8,10 +8,104 @@ import {
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
 import { api } from "@/lib/api";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
 
 import type { AudioJob } from "@/types/voice";
+
+
+/**
+ * Một thanh tiến độ cho một bước.
+ *
+ * `phanTram = null` nghĩa là bước này KHÔNG chạy (vd máy thiếu model tách người nói)
+ * — khác hẳn với 0 là "đã bắt đầu, chưa xong đoạn nào". Trường hợp null thì ẩn hẳn
+ * thanh đi, hiện thanh 0% đứng yên sẽ khiến người dùng tưởng nó bị kẹt.
+ *
+ * `phanTram === 0` kéo dài THẬT trên file dài — đo được: tách người nói mất ~20s
+ * chỉ để phân đoạn xong mới có mốc % đầu tiên, và bên chuyển văn bản (Modal GPU) chỉ
+ * báo mốc đầu ở khoảng 87%. Số 0% đứng yên nhiều phút liền nhìn giống hệt bị treo,
+ * nên giai đoạn này đổi nhãn thành "đang phân tích..." kèm chấm nhấp nháy thay vì
+ * "0%" đứng im — người dùng thấy có hoạt động thật dù chưa có số để hiện.
+ */
+function ThanhTienDo({
+  nhan,
+  phanTram,
+}: {
+  nhan: string;
+  phanTram: number | null;
+}) {
+  if (phanTram === null || phanTram === undefined) {
+    return null;
+  }
+
+  const xong = phanTram >= 100;
+  const chuaCoSo = phanTram <= 0;
+
+  return (
+    <div style={{ marginTop: 10 }}>
+      <div
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          fontSize: 12,
+          marginBottom: 4,
+          color: "var(--text-muted, #6b7280)",
+        }}
+      >
+        <span>
+          {nhan}
+          {chuaCoSo && (
+            <span className="voice-ai-progress-dots" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+          )}
+        </span>
+
+        <b>
+          {xong
+            ? "Xong"
+            : chuaCoSo
+              ? "đang phân tích..."
+              : `${phanTram}%`}
+        </b>
+      </div>
+
+      <div
+        role="progressbar"
+        aria-label={nhan}
+        aria-valuenow={chuaCoSo ? undefined : phanTram}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuetext={chuaCoSo ? "Đang phân tích, chưa có số cụ thể" : undefined}
+        style={{
+          height: 6,
+          borderRadius: 999,
+          background: "var(--border, #e5e7eb)",
+          overflow: "hidden",
+        }}
+      >
+        <span
+          className={chuaCoSo ? "voice-ai-progress-indeterminate" : undefined}
+          style={{
+            display: "block",
+            height: "100%",
+            // Chưa có số thật thì không vẽ theo % (0% = vệt không nhìn thấy, trông
+            // như đứng im) — thay bằng vệt ngắn chạy qua lại cho thấy có hoạt động.
+            width: chuaCoSo ? "30%" : `${Math.min(100, Math.max(0, phanTram))}%`,
+            borderRadius: 999,
+            background: xong
+              ? "var(--success, #16a34a)"
+              : "var(--primary, #6d5efc)",
+            transition: chuaCoSo ? undefined : "width .4s ease",
+          }}
+        />
+      </div>
+    </div>
+  );
+}
 
 
 function mmss(ms: number) {
@@ -109,6 +203,8 @@ export function VoiceAiPanel({
     runTranscribe,
     runSummarize,
   } = useVoiceJob();
+
+  const [dangSuaTranscript, setDangSuaTranscript] = useState(false);
 
 
   const napDanhSach =
@@ -706,7 +802,7 @@ export function VoiceAiPanel({
                     aria-hidden="true"
                   />
 
-                  <div>
+                  <div style={{ flex: 1 }}>
                     <b>
                       {job.progress_stage
                         ?? "Đang xử lý..."}
@@ -716,6 +812,19 @@ export function VoiceAiPanel({
                       Quá trình đang chạy,
                       vui lòng chờ hoàn tất.
                     </small>
+
+                    {/* Hai thanh riêng: chuyển văn bản chạy trên GPU nhanh hơn tách
+                        người nói (CPU) nhiều lần. Gộp một thanh thì nó vọt lên gần
+                        đầy rồi đứng im rất lâu — người dùng tưởng treo. */}
+                    <ThanhTienDo
+                      nhan="Chuyển thành văn bản"
+                      phanTram={job.progress_stt}
+                    />
+
+                    <ThanhTienDo
+                      nhan="Tách người nói"
+                      phanTram={job.progress_diarize}
+                    />
                   </div>
 
                 </div>
@@ -755,62 +864,94 @@ export function VoiceAiPanel({
                     </h4>
 
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void navigator
-                          .clipboard
-                          .writeText(
-                            transcript
-                              .full_text,
-                          );
-                      }}
-                    >
-                      <Icon
-                        name="copy"
-                        size={14}
-                      />
-
-                      Sao chép
-                    </button>
-
-                  </div>
-
-
-                  <div className="voice-ai-transcript">
-
-                    {transcript
-                      .segments
-                      .map((segment) => (
-                        <p
-                          key={
-                            segment.id
-                          }
+                    {dangSuaTranscript ? (
+                      <small style={{ color: "var(--text-muted, #6b7280)" }}>
+                        Đang chỉnh sửa
+                      </small>
+                    ) : (
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <button
+                          type="button"
+                          onClick={() => setDangSuaTranscript(true)}
                         >
-                          <span className="voice-ai-time">
-                            {mmss(
-                              segment
-                                .start_ms,
-                            )}
-                          </span>
+                          <Icon
+                            name="edit"
+                            size={14}
+                          />
 
-                          {segment
-                            .speaker_label
-                            && (
-                              <b>
-                                {
-                                  segment
-                                    .speaker_label
-                                }
-                                :{" "}
-                              </b>
-                            )}
+                          Chỉnh sửa
+                        </button>
 
-                          {segment.text}
-                        </p>
-                      ))}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator
+                              .clipboard
+                              .writeText(
+                                transcript
+                                  .full_text,
+                              );
+                          }}
+                        >
+                          <Icon
+                            name="copy"
+                            size={14}
+                          />
+
+                          Sao chép
+                        </button>
+                      </div>
+                    )}
 
                   </div>
+
+
+                  {dangSuaTranscript && job ? (
+                    <TranscriptEditor
+                      jobId={job.id}
+                      segments={transcript.segments}
+                      onCancel={() => setDangSuaTranscript(false)}
+                      onSaved={async () => {
+                        await select(job);
+                        setDangSuaTranscript(false);
+                      }}
+                    />
+                  ) : (
+                    <div className="voice-ai-transcript">
+
+                      {transcript
+                        .segments
+                        .map((segment) => (
+                          <p
+                            key={
+                              segment.id
+                            }
+                          >
+                            <span className="voice-ai-time">
+                              {mmss(
+                                segment
+                                  .start_ms,
+                              )}
+                            </span>
+
+                            {segment
+                              .speaker_label
+                              && (
+                                <b>
+                                  {
+                                    segment
+                                      .speaker_label
+                                  }
+                                  :{" "}
+                                </b>
+                              )}
+
+                            {segment.text}
+                          </p>
+                        ))}
+
+                    </div>
+                  )}
 
                 </div>
               )}

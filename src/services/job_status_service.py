@@ -112,13 +112,7 @@ def _ly_do_da_chet(rq_job_id: str) -> str | None:
     if trang_thai == JobStatus.FINISHED:
         return "Job nền kết thúc nhưng chưa ghi được kết quả. Bấm chạy lại."
 
-    # (3) NHỊP TIM: job nói đang chạy, nhưng worker giữ nó đã biến mất khỏi Redis.
-    # Đây là trường hợp SIGKILL/OOM — RQ chưa kịp đánh dấu failed, chỉ có nhịp tim
-    # của worker hết hạn mới tố giác được.
-    if trang_thai == JobStatus.STARTED and rq_job.worker_name:
-        if not _worker_con_song(rq_job.worker_name):
-            return "Worker xử lý job đã tắt giữa chừng (bị kill hoặc hết RAM). Bấm chạy lại."
-
+    # (3) NHỊP TIM — TẠM VÔ HIỆU HOÁ, xem `_worker_con_song()` bên dưới.
     if trang_thai in CON_SONG:
         return None
 
@@ -126,5 +120,25 @@ def _ly_do_da_chet(rq_job_id: str) -> str | None:
 
 
 def _worker_con_song(worker_name: str) -> bool:
-    """Worker còn ghi nhịp tim vào Redis hay không."""
+    """Worker còn ghi nhịp tim vào Redis hay không.
+
+    HIỆN KHÔNG DÙNG ĐỂ KẾT LUẬN JOB ĐÃ CHẾT — và đây là lý do.
+
+    Ý tưởng ban đầu: worker bị SIGKILL thì key `rq:worker:<name>` hết hạn và biến mất khỏi
+    `Worker.all()`, nhờ đó phát hiện job chết trong ~90s thay vì chờ hết `job_timeout` (2h).
+    Bài test giết worker bằng SIGKILL đã chạy đúng như vậy.
+
+    NHƯNG quan sát được trên máy thật: worker ĐANG CHẠY BÌNH THƯỜNG mà key của nó vẫn hết
+    hạn — tên còn trong set `rq:workers:<queue>` nhưng hash `rq:worker:<name>` thì không còn,
+    nên `Worker.all()` lọc nó ra và trả về rỗng. Luồng nhịp tim trong `WorkerCoNhipTim`
+    (scripts/rq_worker.py) chưa refresh được như thiết kế; chưa tìm ra nguyên nhân gốc.
+
+    Hệ quả nếu vẫn dùng: job đang chạy tốt bị đánh dấu `error` giữa chừng — TỆ HƠN hẳn con
+    bug ban đầu (job kẹt `processing`), vì nó phá ngang việc đang chạy đúng.
+
+    Nguyên tắc chọn hướng sai: thà để job kẹt lâu hơn rồi người dùng bấm lại, còn hơn giết
+    nhầm việc đang chạy. Nên tạm bỏ tín hiệu này; phát hiện job chết giờ dựa vào trạng thái
+    RQ (failed/stopped/canceled/không còn trong Redis) — chậm hơn nhưng không bao giờ sai
+    theo chiều nguy hiểm. Bật lại khi đã sửa được nhịp tim và đo lại trên máy thật.
+    """
     return any(w.name == worker_name for w in Worker.all(connection=get_redis()))

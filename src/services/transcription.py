@@ -3,6 +3,7 @@
 Pipeline: decode -> bandpass giọng nói -> khử nhạc nền/ồn -> VAD -> transcribe.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -350,8 +351,13 @@ def transcribe_pcm_words(
     vad_filter: bool = True,
     use_glossary_prompt: bool = False,
     beam_size: int | None = None,
+    on_progress: Callable[[int], None] | None = None,
 ) -> tuple[list[TimedWord], str, float]:
-    """STT buffer 16k mono → (words, full_text, duration_s)."""
+    """STT buffer 16k mono → (words, full_text, duration_s).
+
+    `on_progress(phan_tram)` được gọi trong lúc duyệt kết quả, 0-99. Gọi từ chính luồng
+    đang chạy STT nên tuyệt đối không đụng SQLAlchemy Session ở trong đó.
+    """
     settings = get_settings()
     if language is None:
         language = settings.whisper_language or None
@@ -380,8 +386,19 @@ def transcribe_pcm_words(
         word_timestamps=True,
         initial_prompt=prompt,
     )
-    # exhaust generator once
-    raw = list(segments)
+    # exhaust generator once — đoạn chỉ thực sự được giải mã khi duyệt tới, nên vòng lặp
+    # này cũng là chỗ duy nhất biết được đã xử lý tới đâu. `segment.end` là vị trí trên
+    # trục thời gian -> tiến độ THẬT, không phải đoán theo thời gian trôi.
+    raw = []
+    moc_cuoi = -1
+    for segment in segments:
+        raw.append(segment)
+        if on_progress and duration > 0:
+            pt = min(99, int(float(segment.end) * 100 / duration))
+            if pt > moc_cuoi:
+                moc_cuoi = pt
+                on_progress(pt)
+
     words = collect_timed_words(raw)
     text = " ".join(w.text for w in words).strip()
     if not text:

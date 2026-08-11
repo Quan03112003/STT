@@ -32,7 +32,9 @@ from src.db.enums import AudioJobStatus
 from src.db.models import AudioJob
 from src.models.voice import (
     AudioJobResponse,
+    AudioPlaybackUrlResponse,
     JobSummaryResponse,
+    TranscriptEditRequest,
     TranscriptResponse,
 )
 from src.queue import get_queue
@@ -223,6 +225,42 @@ def get_transcript(
     job_id: uuid.UUID,
 ) -> TranscriptResponse:
     return voice_service.get_transcript(
+        db,
+        user.id,
+        job_id,
+    )
+
+
+@router.put(
+    "/jobs/{job_id}/transcript",
+    response_model=TranscriptResponse,
+    summary="Sửa nội dung transcript và/hoặc đặt tên cho SPEAKER_0x",
+)
+def update_transcript(
+    db: DbSession,
+    user: CurrentUser,
+    job_id: uuid.UUID,
+    edit: TranscriptEditRequest,
+) -> TranscriptResponse:
+    return voice_service.update_transcript(
+        db,
+        user.id,
+        job_id,
+        edit,
+    )
+
+
+@router.get(
+    "/jobs/{job_id}/audio-url",
+    response_model=AudioPlaybackUrlResponse,
+    summary="URL tạm để nghe file gốc (nhận diện SPEAKER_0x là ai)",
+)
+def get_audio_url(
+    db: DbSession,
+    user: CurrentUser,
+    job_id: uuid.UUID,
+) -> AudioPlaybackUrlResponse:
+    return voice_service.get_playback_url(
         db,
         user.id,
         job_id,

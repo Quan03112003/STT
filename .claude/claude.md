@@ -131,7 +131,7 @@ Lý do:
 
 ## 8. Việc còn cần quyết định trước/trong khi code
 
-- RQ hay Celery cho background job? (RQ đơn giản hơn, Celery mạnh hơn nếu job phức tạp) — *còn mở*
+- ~~RQ hay Celery cho background job?~~ → **ĐÃ CHỐT: RQ** — đã xây và chạy được end-to-end (upload → R2 → STT → tóm tắt), thay `BackgroundTasks`. Chi tiết + việc còn tồn: [`docs/architecture/12-tien-do-du-an.md`](../docs/architecture/12-tien-do-du-an.md) §1
 - ~~Có cần pgvector ngay ở Phase 1?~~ → **ĐÃ CHỐT**: bật extension Phase 1, chưa embedding dữ liệu (pipeline để Phase 2)
 - Giới hạn số thành viên tối đa/nhóm chat? — *còn mở (chỉ là validation ở service, không đổi schema)*
 - Giới hạn số người tham gia/cuộc họp (ảnh hưởng lựa chọn LiveKit self-host vs cloud)? — *còn mở*
