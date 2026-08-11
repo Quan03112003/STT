@@ -2,10 +2,15 @@
 
 Pipeline: audio 16k mono → segmentation ONNX + embedding → clustering
 → [{speaker, start, end}].
+
+ƯỚC LƯỢNG SỐ NGƯỜI (không cần nhập tay):
+  `num_clusters=-1` + `threshold` (FastClustering). threshold LỚN → ÍT speaker hơn.
+  Sau đó `prune_spurious_speakers` gộp các nhãn nói quá ít (role ảo do kênh/ồn/prosody).
 """
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -45,7 +50,11 @@ def models_ready() -> bool:
 
 @lru_cache
 def get_diarization_engine(
-    num_speakers: int, cluster_threshold: float, num_threads: int
+    num_speakers: int,
+    cluster_threshold: float,
+    num_threads: int,
+    min_duration_on: float,
+    min_duration_off: float,
 ):
     """Load sherpa-onnx OfflineSpeakerDiarization (CPU ONNX)."""
     import sherpa_onnx
@@ -75,12 +84,76 @@ def get_diarization_engine(
             num_clusters=num_speakers,
             threshold=cluster_threshold,
         ),
-        min_duration_on=0.3,
-        min_duration_off=0.5,
+        min_duration_on=min_duration_on,
+        min_duration_off=min_duration_off,
     )
     if not config.validate():
         raise RuntimeError("Cấu hình diarization không hợp lệ — kiểm tra file model.")
     return sherpa_onnx.OfflineSpeakerDiarization(config)
+
+
+def prune_spurious_speakers(
+    segments: list[DiarizationSegment],
+    *,
+    min_sec: float,
+    min_ratio: float,
+    merge_gap_s: float,
+) -> list[DiarizationSegment]:
+    """Gộp speaker nói quá ít vào nhãn lân cận — chữa over-split khi auto-cluster.
+
+    Không cần biết trước số người: chỉ giữ những giọng có đủ thời lượng nói thật.
+    """
+    if not segments or (min_sec <= 0 and min_ratio <= 0):
+        return segments
+
+    dur: dict[str, float] = defaultdict(float)
+    for s in segments:
+        dur[s.speaker] += s.duration
+    total = sum(dur.values()) or 1.0
+    floor = max(min_sec, total * min_ratio)
+    keep = {sp for sp, d in dur.items() if d >= floor}
+    if not keep:
+        # File rất ngắn: giữ speaker nói nhiều nhất
+        keep = {max(dur, key=dur.get)}
+    if len(keep) == len(dur):
+        return _renumber_speakers(segments)
+
+    remapped: list[DiarizationSegment] = []
+    for i, s in enumerate(segments):
+        if s.speaker in keep:
+            remapped.append(
+                DiarizationSegment(speaker=s.speaker, start=s.start, end=s.end)
+            )
+            continue
+        prev = next((x for x in reversed(remapped) if x.speaker in keep), None)
+        nxt = next((x for x in segments[i + 1 :] if x.speaker in keep), None)
+        if prev and nxt:
+            target = (
+                prev.speaker
+                if (s.start - prev.end) <= (nxt.start - s.end)
+                else nxt.speaker
+            )
+        elif prev:
+            target = prev.speaker
+        elif nxt:
+            target = nxt.speaker
+        else:
+            target = next(iter(keep))
+        remapped.append(DiarizationSegment(speaker=target, start=s.start, end=s.end))
+
+    merged = merge_speaker_segments(remapped, gap_s=merge_gap_s)
+    return _renumber_speakers(merged)
+
+
+def _renumber_speakers(segments: list[DiarizationSegment]) -> list[DiarizationSegment]:
+    """SPEAKER_00..N theo thứ tự xuất hiện — UI/đếm role ổn định."""
+    order: dict[str, str] = {}
+    out: list[DiarizationSegment] = []
+    for s in segments:
+        if s.speaker not in order:
+            order[s.speaker] = f"SPEAKER_{len(order):02d}"
+        out.append(DiarizationSegment(speaker=order[s.speaker], start=s.start, end=s.end))
+    return out
 
 
 def diarize_audio(
@@ -103,13 +176,22 @@ def diarize_audio(
     if pcm.size == 0:
         return []
 
-    n = settings.diarization_num_speakers if num_speakers is None else num_speakers
+    # User chọn N (≥1) → ép đúng N cluster, không prune.
+    # None / không hợp lệ → dùng cấu hình (thường -1 = auto + prune speaker ảo).
+    fixed = num_speakers is not None and num_speakers >= 1
+    n = num_speakers if fixed else settings.diarization_num_speakers
     thr = (
         settings.diarization_cluster_threshold
         if cluster_threshold is None
         else cluster_threshold
     )
-    engine = get_diarization_engine(n, thr, settings.diarization_num_threads)
+    engine = get_diarization_engine(
+        n,
+        thr,
+        settings.diarization_num_threads,
+        settings.diarization_min_duration_on,
+        settings.diarization_min_duration_off,
+    )
 
     if sample_rate != engine.sample_rate:
         from scipy import signal
@@ -137,11 +219,19 @@ def diarize_audio(
             end=float(r.end),
         )
         for r in raw
-        if float(r.end) - float(r.start) >= 0.3
+        if float(r.end) - float(r.start) >= settings.diarization_min_duration_on
     ]
 
     gap = settings.diarization_merge_gap_s if merge_gap_s is None else merge_gap_s
-    return merge_speaker_segments(segments, gap_s=gap)
+    segments = merge_speaker_segments(segments, gap_s=gap)
+    if fixed:
+        return _renumber_speakers(segments)
+    return prune_spurious_speakers(
+        segments,
+        min_sec=settings.diarization_min_speaker_sec,
+        min_ratio=settings.diarization_min_speaker_ratio,
+        merge_gap_s=gap,
+    )
 
 
 def merge_speaker_segments(

@@ -8,8 +8,10 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="vi">
-      <body>{children}</body>
+    // suppressHydrationWarning: extension trình duyệt (Grammarly, Dark Reader…) hay
+    // gắn attribute vào <html>/<body> trước khi React hydrate → lệch attribute, không phải bug app.
+    <html lang="vi" suppressHydrationWarning>
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

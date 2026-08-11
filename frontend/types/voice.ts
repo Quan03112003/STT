@@ -36,6 +36,9 @@ export interface AudioJob {
    */
   progress_stt: number | null;
   progress_diarize: number | null;
+
+  /** Số người nói đã chọn khi nhận dạng; null = tự nhận dạng. */
+  num_speakers: number | null;
 }
 
 

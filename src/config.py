@@ -81,11 +81,22 @@ class Settings(BaseSettings):
     diarization_embedding_model: str = (
         "models/diarization/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
     )
-    # -1 = tự ước lượng số speaker qua threshold
+    # -1 = tự ước lượng số speaker qua threshold (KHÔNG cần nhập số người).
+    # Biết chắc N người thì đặt N — chính xác hơn auto.
     diarization_num_speakers: int = Field(default=-1, ge=-1, le=20)
-    diarization_cluster_threshold: float = Field(default=0.5, ge=0.1, le=2.0)
-    # Gộp đoạn cùng speaker nếu cách nhau dưới ngưỡng (giây)
+    # Chỉ có hiệu lực khi num_speakers=-1. LỚN hơn → ÍT speaker hơn (ít tách thừa).
+    # 0.5 (mặc định cũ sherpa) hay over-split trên MP3 họp tiếng Việt + embedding zh-CN.
+    diarization_cluster_threshold: float = Field(default=0.72, ge=0.1, le=2.0)
+    # Đoạn speech ngắn hơn ngưỡng này bị sherpa bỏ (giây)
+    diarization_min_duration_on: float = Field(default=0.4, ge=0.0, le=5.0)
+    # Khoảng lặng cùng speaker ngắn hơn ngưỡng này được gộp trong sherpa (giây)
+    diarization_min_duration_off: float = Field(default=0.6, ge=0.0, le=5.0)
+    # Gộp đoạn cùng speaker nếu cách nhau dưới ngưỡng (giây) — bước Python sau sherpa
     diarization_merge_gap_s: float = Field(default=0.8, ge=0.0, le=5.0)
+    # Speaker có tổng thời lượng nói < ngưỡng này bị gộp vào speaker lân cận (chống role ảo)
+    diarization_min_speaker_sec: float = Field(default=8.0, ge=0.0, le=120.0)
+    # Hoặc < tỉ lệ tổng thời lượng speech (lấy max với min_speaker_sec)
+    diarization_min_speaker_ratio: float = Field(default=0.04, ge=0.0, le=0.5)
     # VAD khi STT cả file. Nhạc/hát: false
     diarization_stt_vad: bool = True
     # Diarize (CPU) + STT (GPU) song song → wall ≈ max(hai bên)

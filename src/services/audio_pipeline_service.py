@@ -146,7 +146,11 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
         job.progress_diarize = pt.get("diarize", 0)
         db.commit()
 
-    r = diarize_and_transcribe(path, on_progress=ghi_tien_do)
+    r = diarize_and_transcribe(
+        path,
+        num_speakers=job.num_speakers,
+        on_progress=ghi_tien_do,
+    )
 
     job.progress_stt = 100
     job.progress_diarize = 100

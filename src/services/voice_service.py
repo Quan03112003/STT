@@ -125,6 +125,7 @@ def _to_response(
         has_summary=has_summary,
         progress_stt=job.progress_stt,
         progress_diarize=job.progress_diarize,
+        num_speakers=job.num_speakers,
     )
 
 

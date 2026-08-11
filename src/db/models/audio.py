@@ -107,6 +107,10 @@ class AudioJob(CreatedAtMixin, Base):
     progress_stt: Mapped[int | None] = mapped_column(Integer, nullable=True)
     progress_diarize: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Số người nói user chọn lúc bấm "Chuyển thành văn bản".
+    # NULL = để sherpa tự ước lượng; 1–20 = ép FastClustering.num_clusters.
+    num_speakers: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     segments: Mapped[list["TranscriptSegment"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",

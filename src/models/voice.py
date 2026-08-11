@@ -117,6 +117,16 @@ class AudioJobResponse(BaseModel):
         ),
     )
 
+    num_speakers: int | None = Field(
+        default=None,
+        description=(
+            "Số người nói đã chọn khi chạy nhận dạng. "
+            "None = tự nhận dạng."
+        ),
+        ge=1,
+        le=20,
+    )
+
 
 class TranscriptSegmentItem(BaseModel):
     """Một đoạn transcript có mốc thời gian, để FE tua đúng chỗ trong audio gốc."""

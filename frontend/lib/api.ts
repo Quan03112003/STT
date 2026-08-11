@@ -218,8 +218,19 @@ export const api = {
    * Hai hàm `start*` chỉ ĐẶT LỆNH — backend trả 202 ngay rồi chạy nền,
    * không chờ STT/LLM xong. Phải poll `getVoiceJob` để biết lúc nào xong.
    */
-  startTranscribe: async (jobId: string) =>
-    apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}/transcribe`, { method: "POST" }),
+  startTranscribe: async (
+    jobId: string,
+    numSpeakers?: number | null,
+  ) => {
+    const q =
+      numSpeakers != null && Number.isFinite(numSpeakers)
+        ? `?num_speakers=${Math.trunc(numSpeakers)}`
+        : "";
+    return apiFetch<AudioJob>(
+      `/api/v1/voice/jobs/${jobId}/transcribe${q}`,
+      { method: "POST" },
+    );
+  },
 
   getVoiceTranscript: async (jobId: string) =>
     apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/transcript`),

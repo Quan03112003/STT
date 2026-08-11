@@ -16,6 +16,7 @@ from fastapi import (
     APIRouter,
     File,
     Form,
+    Query,
     UploadFile,
     status,
 )
@@ -195,6 +196,15 @@ def start_transcribe(
     db: DbSession,
     user: CurrentUser,
     job_id: uuid.UUID,
+    num_speakers: int | None = Query(
+        default=None,
+        ge=1,
+        le=20,
+        description=(
+            "Số người nói trong file. "
+            "Bỏ trống / null = tự nhận dạng."
+        ),
+    ),
 ) -> AudioJobResponse:
     job = voice_service.get_job(
         db,
@@ -206,6 +216,11 @@ def start_transcribe(
         raise BadRequestError(
             "File này đang được xử lý, vui lòng đợi"
         )
+
+    # Lưu trước khi enqueue — worker đọc từ DB (RQ chỉ nhận job_id).
+    orm = db.get(AudioJob, job_id)
+    orm.num_speakers = num_speakers
+    db.commit()
 
     return _dat_vao_hang_doi(
         db,
