@@ -17,8 +17,20 @@ type Props = {
   enabled: boolean;
   onMeetingEnded?: () => void;
   onPeerLeft?: (userId: string, fullName?: string) => void;
+  /** Ai đó vào phòng / vào lại — clear left_at trên UI ngay */
+  onPeerJoined?: (userId: string, fullName?: string) => void;
   onPeerMedia?: (userId: string, state: { isMuted: boolean; isCameraOff: boolean }) => void;
 };
+
+function isDeadPc(pc: RTCPeerConnection) {
+  return (
+    pc.signalingState === "closed"
+    || pc.connectionState === "closed"
+    || pc.connectionState === "failed"
+    || pc.iceConnectionState === "closed"
+    || pc.iceConnectionState === "failed"
+  );
+}
 
 /**
  * WebRTC mesh: mỗi user kết nối peer-to-peer với mọi người còn lại trong phòng.
@@ -31,6 +43,7 @@ export function useMeetingRtc({
   enabled,
   onMeetingEnded,
   onPeerLeft,
+  onPeerJoined,
   onPeerMedia,
 }: Props) {
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
@@ -39,7 +52,10 @@ export function useMeetingRtc({
   const localStreamRef = useRef<MediaStream | null>(localStream);
   const endedRef = useRef(onMeetingEnded);
   const peerLeftRef = useRef(onPeerLeft);
+  const peerJoinedRef = useRef(onPeerJoined);
   const peerMediaRef = useRef(onPeerMedia);
+  /** ICE đến trước remote SDP — xếp hàng rồi add sau. */
+  const pendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
 
   useEffect(() => {
     localStreamRef.current = localStream;
@@ -52,6 +68,10 @@ export function useMeetingRtc({
   useEffect(() => {
     peerLeftRef.current = onPeerLeft;
   }, [onPeerLeft]);
+
+  useEffect(() => {
+    peerJoinedRef.current = onPeerJoined;
+  }, [onPeerJoined]);
 
   useEffect(() => {
     peerMediaRef.current = onPeerMedia;
@@ -88,6 +108,7 @@ export function useMeetingRtc({
 
     let cancelled = false;
     const peers = pcRef.current;
+    const pendingIce = pendingIceRef.current;
     const myId = String(userId);
 
     function setRemote(peerId: string, stream: MediaStream | null) {
@@ -106,15 +127,23 @@ export function useMeetingRtc({
       if (pc) {
         pc.onicecandidate = null;
         pc.ontrack = null;
-        pc.close();
+        pc.onconnectionstatechange = null;
+        try {
+          pc.close();
+        } catch { /* ignore */ }
         peers.delete(key);
       }
+      pendingIce.delete(key);
       setRemote(key, null);
     }
 
     function ensurePeer(peerId: string): RTCPeerConnection {
       const key = String(peerId);
       let pc = peers.get(key);
+      if (pc && isDeadPc(pc)) {
+        closePeer(key);
+        pc = undefined;
+      }
       if (pc) return pc;
 
       pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
@@ -136,47 +165,108 @@ export function useMeetingRtc({
 
       pc.ontrack = (event) => {
         const [inbound] = event.streams;
-        if (inbound) setRemote(key, inbound);
-        else if (event.track) {
-          const ms = new MediaStream([event.track]);
-          setRemote(key, ms);
+        if (inbound) {
+          setRemote(key, inbound);
+          return;
+        }
+        if (event.track) {
+          // Gộp track vào stream hiện có (audio/video đến tách lượt)
+          setRemoteStreams((prev) => {
+            const existing = prev[key];
+            if (existing) {
+              const has = existing.getTracks().some((t) => t.id === event.track.id);
+              if (!has) existing.addTrack(event.track);
+              return { ...prev, [key]: existing };
+            }
+            return { ...prev, [key]: new MediaStream([event.track]) };
+          });
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc!.connectionState === "failed" || pc!.connectionState === "closed") {
+          // PC chết — gỡ để lần peer-joined / callPeer sau tạo mới
+          if (peers.get(key) === pc) closePeer(key);
         }
       };
 
       return pc;
     }
 
-    async function callPeer(peerId: string) {
+    /** Chỉ phía userId nhỏ hơn tạo offer (tránh glare). force=true khi ai đó vào lại. */
+    async function callPeer(peerId: string, force = false) {
       const key = String(peerId);
       if (key === myId) return;
-      // Tránh glare: chỉ 1 phía tạo offer (userId nhỏ hơn)
       if (myId > key) return;
-      const pc = ensurePeer(key);
-      if (pc.signalingState !== "stable") return;
+
+      if (force) closePeer(key);
+
+      let pc = ensurePeer(key);
+      if (pc.signalingState !== "stable") {
+        closePeer(key);
+        pc = ensurePeer(key);
+      }
+
       try {
         const offer = await pc.createOffer({ offerToReceiveAudio: true, offerToReceiveVideo: true });
+        if (cancelled || peers.get(key) !== pc) return;
         await pc.setLocalDescription(offer);
-        wsRef.current?.send(
-          JSON.stringify({
-            type: "signal",
-            to: key,
-            data: { sdp: pc.localDescription },
-          }),
-        );
+        if (wsRef.current?.readyState === WebSocket.OPEN) {
+          wsRef.current.send(
+            JSON.stringify({
+              type: "signal",
+              to: key,
+              data: { sdp: pc.localDescription },
+            }),
+          );
+        }
       } catch {
         /* ignore renegotiation races */
       }
     }
 
+    async function flushIce(peerId: string, pc: RTCPeerConnection) {
+      const key = String(peerId);
+      const queued = pendingIce.get(key);
+      if (!queued?.length) return;
+      pendingIce.set(key, []);
+      for (const candidate of queued) {
+        try {
+          await pc.addIceCandidate(candidate);
+        } catch { /* ignore */ }
+      }
+    }
+
     async function handleSignal(from: string, data: SignalData) {
       const key = String(from);
-      const pc = ensurePeer(key);
-      try {
-        if ("sdp" in data && data.sdp) {
-          const desc = data.sdp;
+
+      if ("sdp" in data && data.sdp) {
+        const desc = data.sdp;
+
+        if (desc.type === "offer") {
+          const existing = peers.get(key);
+          // Glare: cả hai cùng offer — phía userId lớn hơn (polite) rollback / nhận offer mới
+          if (existing && existing.signalingState === "have-local-offer") {
+            if (myId < key) {
+              // Impolite: giữ offer của mình, bỏ offer đối phương
+              return;
+            }
+            closePeer(key);
+          } else if (existing && isDeadPc(existing)) {
+            closePeer(key);
+          } else if (existing && existing.signalingState !== "stable" && existing.signalingState !== "have-remote-offer") {
+            // PC kẹt sau leave/rejoin → tạo mới
+            closePeer(key);
+          }
+        }
+
+        const pc = ensurePeer(key);
+        try {
           await pc.setRemoteDescription(desc);
+          await flushIce(key, pc);
           if (desc.type === "offer") {
             const answer = await pc.createAnswer();
+            if (cancelled || peers.get(key) !== pc) return;
             await pc.setLocalDescription(answer);
             wsRef.current?.send(
               JSON.stringify({
@@ -186,15 +276,26 @@ export function useMeetingRtc({
               }),
             );
           }
-        } else if ("candidate" in data && data.candidate) {
-          try {
-            await pc.addIceCandidate(data.candidate);
-          } catch {
-            /* ignore late candidates */
-          }
+        } catch {
+          // SDP lỗi (thường do PC cũ) → đóng, lần signal/peer sau sẽ tạo lại
+          closePeer(key);
         }
-      } catch {
-        /* ignore SDP races */
+        return;
+      }
+
+      if ("candidate" in data && data.candidate) {
+        const pc = peers.get(key);
+        if (!pc || !pc.remoteDescription) {
+          const list = pendingIce.get(key) ?? [];
+          list.push(data.candidate);
+          pendingIce.set(key, list);
+          return;
+        }
+        try {
+          await pc.addIceCandidate(data.candidate);
+        } catch {
+          /* ignore late candidates */
+        }
       }
     }
 
@@ -224,11 +325,16 @@ export function useMeetingRtc({
       }
 
       if (message.type === "peers" && Array.isArray(message.peers)) {
+        // Người mới vào: nối sạch tới mọi peer đang có
         message.peers.forEach((peerId) => {
-          void callPeer(peerId);
+          void callPeer(peerId, true);
         });
       } else if (message.type === "peer-joined" && message.userId) {
-        void callPeer(message.userId);
+        // Ai đó vào lại / vào mới: đóng PC cũ (nếu còn) rồi offer lại
+        const peerId = String(message.userId);
+        closePeer(peerId);
+        peerJoinedRef.current?.(peerId, message.fullName);
+        void callPeer(peerId, true);
       } else if (message.type === "peer-left" && message.userId) {
         closePeer(message.userId);
         peerLeftRef.current?.(String(message.userId), message.fullName);
@@ -253,6 +359,7 @@ export function useMeetingRtc({
       } catch { /* ignore */ }
       if (wsRef.current === ws) wsRef.current = null;
       [...peers.keys()].forEach(closePeer);
+      pendingIce.clear();
       setRemoteStreams({});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

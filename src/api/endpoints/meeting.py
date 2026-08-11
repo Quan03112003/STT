@@ -11,18 +11,23 @@ from fastapi.responses import FileResponse
 
 from src.api.deps import CurrentUser, DbSession
 from src.core.security import decode_access_token
+from src.db.enums import MeetingStatus
 from src.db.session import SessionLocal
 from src.models.common import ErrorResponse
 from src.models.meeting import (
     CreateMeetingRequest,
+    IngestMeetingTranscriptRequest,
     JoinMeetingRequest,
+    LiveKitTokenResponse,
     MeetingMessageResponse,
     MeetingResponse,
+    MeetingSpeakerRecordingItem,
     MeetingSummaryResponse,
+    MeetingTranscriptResponse,
     SendMeetingMessageRequest,
     UpdateMeetingMediaRequest,
 )
-from src.services import meeting_service
+from src.services import livekit_service, meeting_service, meeting_speaker_service, meeting_transcript_service
 
 router = APIRouter(prefix="/meetings", tags=["Meetings"])
 
@@ -200,6 +205,109 @@ async def end_meeting(
 
 
 @router.get(
+    "/{meeting_id}/livekit-token",
+    response_model=LiveKitTokenResponse,
+    summary="Cấp LiveKit AccessToken để join phòng SFU",
+    responses={400: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
+)
+def get_livekit_token(meeting_id: uuid.UUID, db: DbSession, user: CurrentUser) -> LiveKitTokenResponse:
+    return livekit_service.create_meeting_token(db, user, meeting_id)
+
+
+@router.get(
+    "/{meeting_id}/transcript",
+    response_model=MeetingTranscriptResponse,
+    summary="Lấy transcript JSON (blocks → segments) từ DB",
+)
+def get_transcript(meeting_id: uuid.UUID, db: DbSession, user: CurrentUser) -> MeetingTranscriptResponse:
+    return meeting_transcript_service.get_meeting_transcript(db, user, meeting_id)
+
+
+@router.put(
+    "/{meeting_id}/transcript",
+    response_model=MeetingTranscriptResponse,
+    summary="Ghi đè transcript segments (STT worker / demo ingest)",
+)
+def put_transcript(
+    meeting_id: uuid.UUID,
+    payload: IngestMeetingTranscriptRequest,
+    db: DbSession,
+    user: CurrentUser,
+) -> MeetingTranscriptResponse:
+    return meeting_transcript_service.replace_meeting_transcript(db, user, meeting_id, payload)
+
+
+@router.post(
+    "/{meeting_id}/transcript/audio",
+    response_model=MeetingTranscriptResponse,
+    summary="Upload audio mic 1 người → STT → transcript_segments (speaker = user hiện tại)",
+)
+async def upload_speaker_transcript_audio(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    audio: UploadFile = File(..., description="Audio mic riêng (webm/mp3/wav)"),
+    offset_ms: int = Query(default=0, ge=0, description="Offset so với started_at cuộc họp (ms)"),
+) -> MeetingTranscriptResponse:
+    raw = await audio.read()
+    return meeting_transcript_service.ingest_speaker_audio(
+        db,
+        user,
+        meeting_id,
+        raw,
+        filename=audio.filename,
+        offset_ms=offset_ms,
+    )
+
+
+@router.post(
+    "/{meeting_id}/speakers/audio",
+    response_model=MeetingSpeakerRecordingItem,
+    summary="Upload mic của mình → lưu 1 file MP3 theo user",
+)
+async def upload_speaker_audio(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    audio: UploadFile = File(..., description="Audio mic riêng (webm/mp3)"),
+) -> MeetingSpeakerRecordingItem:
+    raw = await audio.read()
+    return meeting_speaker_service.save_speaker_mp3(
+        db, user, meeting_id, raw, filename=audio.filename
+    )
+
+
+@router.get(
+    "/{meeting_id}/speakers",
+    response_model=list[MeetingSpeakerRecordingItem],
+    summary="Danh sách file MP3 từng người trong cuộc họp",
+)
+def list_speaker_recordings(
+    meeting_id: uuid.UUID, db: DbSession, user: CurrentUser
+) -> list[MeetingSpeakerRecordingItem]:
+    return meeting_speaker_service.list_speaker_recordings(db, user, meeting_id)
+
+
+@router.get(
+    "/{meeting_id}/speakers/{speaker_user_id}/audio",
+    summary="Tải MP3 mic của một người",
+    responses={404: {"model": ErrorResponse}},
+)
+def download_speaker_audio(
+    meeting_id: uuid.UUID,
+    speaker_user_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+) -> FileResponse:
+    path = meeting_speaker_service.get_speaker_recording_path(db, user, meeting_id, speaker_user_id)
+    return FileResponse(
+        path,
+        media_type=meeting_service.recording_media_type(path),
+        filename=path.name,
+    )
+
+
+@router.get(
     "/{meeting_id}/recording",
     summary="Tải file ghi âm cuộc họp (MP3)",
     responses={404: {"model": ErrorResponse}},
@@ -292,19 +400,35 @@ async def meeting_ws(websocket: WebSocket, meeting_id: uuid.UUID) -> None:
     except WebSocketDisconnect:
         pass
     finally:
-        # Mất mạng / đóng tab / thoát WS thật (không còn socket khác) → leave DB
-        # Reconnect: socket mới gắn trước khi đóng cũ → has_user vẫn true → không leave
+        # Mất mạng / đóng tab / thoát WS thật (không còn socket khác)
+        # Reconnect: socket mới gắn trước khi đóng cũ → has_user vẫn true → bỏ qua
         signal_manager.disconnect(room_key, user_id, websocket)
-        if not signal_manager.has_user(room_key, user_id):
-            with SessionLocal() as db:
-                from src.db.models import User
+        if signal_manager.has_user(room_key, user_id):
+            return
 
-                user = db.get(User, uuid.UUID(user_id))
-                if user is not None:
+        ended_for_all = False
+        with SessionLocal() as db:
+            from src.db.models import User
+
+            user = db.get(User, uuid.UUID(user_id))
+            if user is not None:
+                try:
+                    meeting = meeting_service._load_meeting(db, meeting_id)
+                    # Host mất kết nối → kết thúc cả phòng (tránh member kẹt phòng trống)
+                    if meeting.host_id == user.id and meeting.status == MeetingStatus.LIVE:
+                        meeting_service.end_meeting(db, user, meeting_id, None)
+                        ended_for_all = True
+                    else:
+                        meeting_service.leave_meeting(db, user, meeting_id)
+                except Exception:
                     try:
                         meeting_service.leave_meeting(db, user, meeting_id)
                     except Exception:
                         pass
+
+        if ended_for_all:
+            await signal_manager.broadcast(room_key, {"type": "meeting-ended"})
+        else:
             await signal_manager.broadcast(
                 room_key,
                 {"type": "peer-left", "userId": user_id, "fullName": full_name},
