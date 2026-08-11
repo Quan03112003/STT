@@ -35,7 +35,7 @@ __all__ = [
     "Plan",
     "PlanItem",
     "PlanSource",
-    # Meeting (làm sau cùng)
+    # Meeting
     "Meeting",
     "MeetingParticipant",
     "MeetingNote",

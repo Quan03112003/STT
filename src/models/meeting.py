@@ -1,0 +1,73 @@
+"""Schema (DTO) của domain "meeting" — phòng họp trực tuyến."""
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, Field
+
+
+class CreateMeetingRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=255, description="Tiêu đề cuộc họp")
+    password: str | None = Field(default=None, max_length=64, description="Mật khẩu phòng (tuỳ chọn)")
+
+
+class JoinMeetingRequest(BaseModel):
+    room_name: str = Field(..., min_length=3, max_length=255, description="Mã phòng (VD: PHONG-AB12-CD34)")
+    password: str | None = Field(default=None, max_length=64, description="Mật khẩu nếu phòng có bảo vệ")
+
+
+class SendMeetingMessageRequest(BaseModel):
+    content: str = Field(..., min_length=1, max_length=5000, description="Nội dung tin nhắn trong phòng")
+
+
+class UpdateMeetingMediaRequest(BaseModel):
+    is_muted: bool | None = Field(default=None, description="Trạng thái tắt mic")
+    is_camera_off: bool | None = Field(default=None, description="Trạng thái tắt camera")
+
+
+class MeetingParticipantResponse(BaseModel):
+    user_id: uuid.UUID = Field(..., description="ID tài khoản người tham gia")
+    email: str = Field(..., description="Email")
+    full_name: str = Field(..., description="Tên hiển thị")
+    avatar_url: str | None = Field(default=None, description="Ảnh đại diện")
+    is_host: bool = Field(..., description="Có phải chủ phòng không")
+    is_muted: bool = Field(..., description="Đang tắt mic")
+    is_camera_off: bool = Field(..., description="Đang tắt camera")
+    joined_at: datetime = Field(..., description="Thời điểm vào phòng")
+    left_at: datetime | None = Field(default=None, description="Thời điểm rời phòng (null = đang trong phòng)")
+
+
+class MeetingMessageResponse(BaseModel):
+    id: uuid.UUID = Field(..., description="ID tin nhắn")
+    meeting_id: uuid.UUID = Field(..., description="ID cuộc họp")
+    sender_id: uuid.UUID = Field(..., description="ID người gửi")
+    sender_name: str = Field(..., description="Tên người gửi")
+    content: str = Field(..., description="Nội dung")
+    created_at: datetime = Field(..., description="Thời điểm gửi")
+
+
+class MeetingResponse(BaseModel):
+    id: uuid.UUID = Field(..., description="ID cuộc họp")
+    title: str = Field(..., description="Tiêu đề")
+    room_name: str = Field(..., description="Mã phòng công khai")
+    status: str = Field(..., description="scheduled | live | ended")
+    host_id: uuid.UUID = Field(..., description="ID chủ phòng")
+    has_password: bool = Field(..., description="Phòng có mật khẩu không")
+    started_at: datetime | None = Field(default=None, description="Bắt đầu")
+    ended_at: datetime | None = Field(default=None, description="Kết thúc")
+    duration_sec: int = Field(default=0, description="Thời lượng (giây)")
+    recording_url: str | None = Field(default=None, description="URL tải ghi âm nếu có")
+    participants: list[MeetingParticipantResponse] = Field(default_factory=list, description="Thành viên thật (user)")
+    messages: list[MeetingMessageResponse] = Field(default_factory=list, description="Lịch sử chat trong phòng")
+
+
+class MeetingSummaryResponse(BaseModel):
+    id: uuid.UUID = Field(..., description="ID cuộc họp")
+    title: str = Field(..., description="Tiêu đề")
+    room_name: str = Field(..., description="Mã phòng")
+    status: str = Field(..., description="Trạng thái")
+    started_at: datetime | None = Field(default=None, description="Bắt đầu")
+    ended_at: datetime | None = Field(default=None, description="Kết thúc")
+    duration_sec: int = Field(default=0, description="Thời lượng (giây)")
+    recording_url: str | None = Field(default=None, description="URL tải ghi âm nếu có")
+    participant_count: int = Field(default=0, description="Số người đã tham gia")

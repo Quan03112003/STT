@@ -304,7 +304,7 @@ sendVoiceMessage: async (
   getJobs: async () => USE_MOCK ? (await wait(250), structuredClone(mockJobs)) : apiFetch<ProcessingJob[]>("/api/v1/admin/jobs"),
   retryJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/retry`, { method: "POST" }),
   cancelJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/cancel`, { method: "POST" }),
-    listMeetings: async (params?: { q?: string; recordings_only?: boolean }) => {
+  listMeetings: async (params?: { q?: string; recordings_only?: boolean }) => {
     const query = new URLSearchParams();
     if (params?.q?.trim()) query.set("q", params.q.trim());
     if (params?.recordings_only) query.set("recordings_only", "true");
