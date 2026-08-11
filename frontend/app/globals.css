@@ -2126,3 +2126,386 @@
   .zoom-controls{overflow-x:auto;justify-content:flex-start}
   .zoom-sep{display:none}
 }
+
+/* Voice library — nút xóa file */
+.voice-file-row{
+  position:relative;
+  list-style:none;
+}
+.voice-file-row .voice-file-card{
+  width:100%;
+  padding-right:62px;
+}
+.voice-file-delete{
+  position:absolute;
+  right:12px;
+  top:50%;
+  transform:translateY(-50%);
+  width:34px;
+  height:34px;
+  display:grid;
+  place-items:center;
+  border:1px solid #f0d4d9;
+  border-radius:10px;
+  background:#fff7f8;
+  color:var(--danger,#dc2626);
+  cursor:pointer;
+  transition:.18s ease;
+  z-index:2;
+}
+.voice-file-delete:hover:not(:disabled){
+  background:#ffecef;
+  border-color:#efb9c2;
+}
+.voice-file-delete:disabled{
+  opacity:.38;
+  cursor:not-allowed;
+}
+/* =========================================================
+   VOICE AI - EXPANDED WORKSPACE
+   ========================================================= */
+
+
+/* ---------------------------------------------------------
+   Header chứa trạng thái + nút phóng to
+--------------------------------------------------------- */
+
+.voice-processing-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+
+/* ---------------------------------------------------------
+   Nút phóng to / thu gọn
+--------------------------------------------------------- */
+
+.voice-ai-expand-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+
+  min-height: 34px;
+
+  padding: 0 12px;
+
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 9px;
+
+  background: #fff;
+
+  color: var(--text, #111827);
+
+  font-size: 13px;
+  font-weight: 600;
+
+  cursor: pointer;
+
+  transition:
+    background 0.18s ease,
+    border-color 0.18s ease,
+    transform 0.18s ease;
+}
+
+
+.voice-ai-expand-button:hover {
+  background: var(--surface-soft, #f7f7fb);
+  border-color: var(--primary, #6d5efc);
+}
+
+
+.voice-ai-expand-button:active {
+  transform: scale(0.97);
+}
+
+
+.voice-ai-expand-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  font-size: 17px;
+  line-height: 1;
+}
+
+
+/* =========================================================
+   RESULT LAYOUT
+   ========================================================= */
+
+
+/*
+ * Trạng thái bình thường:
+ *
+ * Transcript
+ * Summary
+ *
+ * giữ nguyên layout cũ.
+ */
+
+.voice-ai-content-layout {
+  display: block;
+
+  width: 100%;
+
+  min-width: 0;
+}
+
+
+/*
+ * Khi bấm PHÓNG TO:
+ *
+ * Transcript | Summary
+ */
+
+.voice-ai-content-layout-expanded {
+  display: grid;
+
+  grid-template-columns:
+    minmax(0, 1fr)
+    minmax(0, 1fr);
+
+  align-items: start;
+
+  gap: 16px;
+
+  width: 100%;
+}
+
+
+/* ---------------------------------------------------------
+   Hai cột
+--------------------------------------------------------- */
+
+.voice-ai-content-column {
+  min-width: 0;
+}
+
+
+/* ---------------------------------------------------------
+   Khi ở chế độ 2 cột
+   bỏ margin thừa giữa các block
+--------------------------------------------------------- */
+
+.voice-ai-content-layout-expanded
+.voice-ai-content-column
+.voice-ai-block {
+  margin-top: 16px;
+}
+
+
+/* =========================================================
+   EXPANDED ROOT
+   ========================================================= */
+
+
+/*
+ * VoiceAiPanel bình thường đang có:
+ *
+ * [FILE LIST] [RESULT]
+ *
+ * Khi expanded chỉ còn RESULT.
+ */
+
+.voice-ai-workspace-expanded {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+
+/*
+ * Panel kết quả phải chiếm toàn bộ chiều ngang.
+ */
+
+.voice-ai-workspace-expanded
+.voice-ai-result {
+  width: 100%;
+
+  min-width: 0;
+}
+
+
+/* =========================================================
+   TRANSCRIPT COLUMN
+   ========================================================= */
+
+.voice-ai-transcript-block {
+  min-width: 0;
+}
+
+
+/*
+ * Khi chia 2 cột transcript dài
+ * sẽ cuộn trong vùng của nó thay vì kéo vỡ layout.
+ */
+
+.voice-ai-content-layout-expanded
+.voice-ai-transcript {
+  max-height: 650px;
+
+  overflow-y: auto;
+
+  overflow-x: hidden;
+
+  padding-right: 8px;
+}
+
+
+/*
+ * Scrollbar transcript.
+ */
+
+.voice-ai-content-layout-expanded
+.voice-ai-transcript::-webkit-scrollbar {
+  width: 6px;
+}
+
+
+.voice-ai-content-layout-expanded
+.voice-ai-transcript::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+
+.voice-ai-content-layout-expanded
+.voice-ai-transcript::-webkit-scrollbar-thumb {
+  background: #d7d9e2;
+
+  border-radius: 999px;
+}
+
+
+.voice-ai-content-layout-expanded
+.voice-ai-transcript::-webkit-scrollbar-thumb:hover {
+  background: #bfc3cf;
+}
+
+
+/* =========================================================
+   TRANSCRIPT EDITOR
+   ========================================================= */
+
+
+/*
+ * Khi đang sửa transcript trong layout 2 cột
+ * cho editor có vùng cuộn riêng.
+ */
+
+.voice-ai-content-layout-expanded
+.voice-ai-transcript-editor {
+  max-height: 650px;
+
+  overflow-y: auto;
+
+  overflow-x: hidden;
+
+  padding-right: 8px;
+}
+
+
+/* =========================================================
+   SUMMARY COLUMN
+   ========================================================= */
+
+.voice-ai-summary-block {
+  min-width: 0;
+}
+
+
+/*
+ * Tóm tắt dài cũng cuộn riêng.
+ */
+
+.voice-ai-content-layout-expanded
+.voice-ai-summary-block {
+  max-height: 720px;
+
+  overflow-y: auto;
+
+  overflow-x: hidden;
+
+  padding-right: 8px;
+}
+
+
+.voice-ai-content-layout-expanded
+.voice-ai-summary-block::-webkit-scrollbar {
+  width: 6px;
+}
+
+
+.voice-ai-content-layout-expanded
+.voice-ai-summary-block::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+
+.voice-ai-content-layout-expanded
+.voice-ai-summary-block::-webkit-scrollbar-thumb {
+  background: #d7d9e2;
+
+  border-radius: 999px;
+}
+
+
+/* =========================================================
+   RESPONSIVE
+   ========================================================= */
+
+
+/*
+ * Màn hình không đủ rộng thì tự quay về 1 cột.
+ */
+
+@media (max-width: 1100px) {
+
+  .voice-ai-content-layout-expanded {
+    grid-template-columns: 1fr;
+  }
+
+
+  .voice-ai-content-layout-expanded
+  .voice-ai-transcript {
+    max-height: 520px;
+  }
+
+
+  .voice-ai-content-layout-expanded
+  .voice-ai-transcript-editor {
+    max-height: none;
+  }
+
+
+  .voice-ai-content-layout-expanded
+  .voice-ai-summary-block {
+    max-height: none;
+  }
+
+}
+
+
+/*
+ * Mobile
+ */
+
+@media (max-width: 720px) {
+
+  .voice-processing-header-actions {
+    align-items: flex-end;
+    flex-direction: column;
+  }
+
+
+  .voice-ai-expand-button span:last-child {
+    display: none;
+  }
+
+
+  .voice-ai-expand-button {
+    width: 36px;
+
+    padding: 0;
+  }
+
+}

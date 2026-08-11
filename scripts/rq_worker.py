@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import os
 import threading
 from pathlib import Path
 
@@ -119,7 +120,10 @@ def main() -> int:
     )
 
     worker = WorkerCoNhipTim([get_queue()], connection=get_redis())
-    worker.work(burst=args.burst, with_scheduler=True)
+    worker.work(
+    burst=args.burst,
+    with_scheduler=os.name != "nt",
+    )
     return 0
 
 

@@ -15,19 +15,10 @@ import { useVoiceJob } from "@/hooks/useVoiceJob";
 import type { AudioJob } from "@/types/voice";
 
 
-/**
- * Một thanh tiến độ cho một bước.
- *
- * `phanTram = null` nghĩa là bước này KHÔNG chạy (vd máy thiếu model tách người nói)
- * — khác hẳn với 0 là "đã bắt đầu, chưa xong đoạn nào". Trường hợp null thì ẩn hẳn
- * thanh đi, hiện thanh 0% đứng yên sẽ khiến người dùng tưởng nó bị kẹt.
- *
- * `phanTram === 0` kéo dài THẬT trên file dài — đo được: tách người nói mất ~20s
- * chỉ để phân đoạn xong mới có mốc % đầu tiên, và bên chuyển văn bản (Modal GPU) chỉ
- * báo mốc đầu ở khoảng 87%. Số 0% đứng yên nhiều phút liền nhìn giống hệt bị treo,
- * nên giai đoạn này đổi nhãn thành "đang phân tích..." kèm chấm nhấp nháy thay vì
- * "0%" đứng im — người dùng thấy có hoạt động thật dù chưa có số để hiện.
- */
+/* =========================================================
+   PROGRESS BAR
+========================================================= */
+
 function ThanhTienDo({
   nhan,
   phanTram,
@@ -35,7 +26,10 @@ function ThanhTienDo({
   nhan: string;
   phanTram: number | null;
 }) {
-  if (phanTram === null || phanTram === undefined) {
+  if (
+    phanTram === null
+    || phanTram === undefined
+  ) {
     return null;
   }
 
@@ -55,8 +49,12 @@ function ThanhTienDo({
       >
         <span>
           {nhan}
+
           {chuaCoSo && (
-            <span className="voice-ai-progress-dots" aria-hidden="true">
+            <span
+              className="voice-ai-progress-dots"
+              aria-hidden="true"
+            >
               <span />
               <span />
               <span />
@@ -76,30 +74,55 @@ function ThanhTienDo({
       <div
         role="progressbar"
         aria-label={nhan}
-        aria-valuenow={chuaCoSo ? undefined : phanTram}
+        aria-valuenow={
+          chuaCoSo
+            ? undefined
+            : phanTram
+        }
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuetext={chuaCoSo ? "Đang phân tích, chưa có số cụ thể" : undefined}
+        aria-valuetext={
+          chuaCoSo
+            ? "Đang phân tích, chưa có số cụ thể"
+            : undefined
+        }
         style={{
           height: 6,
           borderRadius: 999,
-          background: "var(--border, #e5e7eb)",
+          background:
+            "var(--border, #e5e7eb)",
           overflow: "hidden",
         }}
       >
         <span
-          className={chuaCoSo ? "voice-ai-progress-indeterminate" : undefined}
+          className={
+            chuaCoSo
+              ? "voice-ai-progress-indeterminate"
+              : undefined
+          }
           style={{
             display: "block",
             height: "100%",
-            // Chưa có số thật thì không vẽ theo % (0% = vệt không nhìn thấy, trông
-            // như đứng im) — thay bằng vệt ngắn chạy qua lại cho thấy có hoạt động.
-            width: chuaCoSo ? "30%" : `${Math.min(100, Math.max(0, phanTram))}%`,
+
+            width: chuaCoSo
+              ? "30%"
+              : `${Math.min(
+                100,
+                Math.max(
+                  0,
+                  phanTram,
+                ),
+              )}%`,
+
             borderRadius: 999,
+
             background: xong
               ? "var(--success, #16a34a)"
               : "var(--primary, #6d5efc)",
-            transition: chuaCoSo ? undefined : "width .4s ease",
+
+            transition: chuaCoSo
+              ? undefined
+              : "width .4s ease",
           }}
         />
       </div>
@@ -107,6 +130,10 @@ function ThanhTienDo({
   );
 }
 
+
+/* =========================================================
+   TIME FORMAT
+========================================================= */
 
 function mmss(ms: number) {
   const total =
@@ -141,6 +168,10 @@ function mmss(ms: number) {
 }
 
 
+/* =========================================================
+   STATUS LABEL
+========================================================= */
+
 const NHAN_TRANG_THAI:
 Record<AudioJob["status"], string> = {
   pending: "Chờ xử lý",
@@ -149,6 +180,10 @@ Record<AudioJob["status"], string> = {
   error: "Lỗi",
 };
 
+
+/* =========================================================
+   PROPS
+========================================================= */
 
 type Props = {
   reloadKey?: number;
@@ -169,11 +204,19 @@ type Props = {
 };
 
 
+/* =========================================================
+   COMPONENT
+========================================================= */
+
 export function VoiceAiPanel({
   reloadKey = 0,
   initialJobId,
   onJobChange,
 }: Props) {
+
+  /* =======================================================
+     FILE LIST
+  ======================================================= */
 
   const [
     jobs,
@@ -193,6 +236,10 @@ export function VoiceAiPanel({
   );
 
 
+  /* =======================================================
+     CURRENT JOB
+  ======================================================= */
+
   const {
     job,
     transcript,
@@ -202,10 +249,114 @@ export function VoiceAiPanel({
     select,
     runTranscribe,
     runSummarize,
+    reset,
   } = useVoiceJob();
 
-  const [dangSuaTranscript, setDangSuaTranscript] = useState(false);
 
+  /* =======================================================
+     UI STATE
+  ======================================================= */
+
+  const [
+    dangSuaTranscript,
+    setDangSuaTranscript,
+  ] = useState(false);
+
+  const [
+    deletingId,
+    setDeletingId,
+  ] = useState<string | null>(
+    null,
+  );
+
+
+  /*
+   * false:
+   * File list bên trái + kết quả dạng cũ.
+   *
+   * true:
+   * Ẩn file list
+   * Transcript | Summary chia 2 cột.
+   */
+  const [
+    moRongKetQua,
+    setMoRongKetQua,
+  ] = useState(false);
+
+
+  /* =======================================================
+     DELETE FILE
+  ======================================================= */
+
+  const xoaFile = useCallback(
+    async (item: AudioJob) => {
+      if (deletingId) return;
+
+      const dongY =
+        window.confirm(
+          `Xóa file “${item.title}”?\n\n${
+            item.status === "processing"
+              ? "Tiến trình đang chạy sẽ bị dừng.\n"
+              : ""
+          }Transcript và bản tóm tắt liên quan cũng sẽ bị xóa.`,
+        );
+
+      if (!dongY) return;
+
+      setDeletingId(
+        item.id,
+      );
+
+      setListError(
+        null,
+      );
+
+      try {
+        await api.deleteVoiceJob(
+          item.id,
+        );
+
+        if (
+          job?.id
+          === item.id
+        ) {
+          reset();
+
+          setDangSuaTranscript(
+            false,
+          );
+        }
+
+        setJobs(
+          (current) =>
+            current.filter(
+              (x) =>
+                x.id !== item.id,
+            ),
+        );
+      } catch (err) {
+        setListError(
+          err instanceof Error
+            ? err.message
+            : "Không xóa được file",
+        );
+      } finally {
+        setDeletingId(
+          null,
+        );
+      }
+    },
+    [
+      deletingId,
+      job?.id,
+      reset,
+    ],
+  );
+
+
+  /* =======================================================
+     LOAD FILE LIST
+  ======================================================= */
 
   const napDanhSach =
     useCallback(
@@ -217,24 +368,27 @@ export function VoiceAiPanel({
             await api.listVoiceJobs();
 
           setJobs(result);
-          setListError(null);
+
+          setListError(
+            null,
+          );
 
           /*
-           * Nếu vừa upload file mới,
-           * tự chọn file đó.
+           * Nếu vừa upload file mới
+           * thì tự chọn file đó.
            */
           if (initialJobId) {
             const newJob =
               result.find(
                 (item) =>
-                  item.id ===
-                  initialJobId,
+                  item.id
+                  === initialJobId,
               );
 
             if (
               newJob
               && newJob.id
-                !== job?.id
+              !== job?.id
             ) {
               await select(
                 newJob,
@@ -247,7 +401,9 @@ export function VoiceAiPanel({
             "Không tải được danh sách file",
           );
         } finally {
-          setLoading(false);
+          setLoading(
+            false,
+          );
         }
       },
       [
@@ -257,6 +413,10 @@ export function VoiceAiPanel({
       ],
     );
 
+
+  /* =======================================================
+     EFFECTS
+  ======================================================= */
 
   useEffect(() => {
     void napDanhSach();
@@ -270,7 +430,7 @@ export function VoiceAiPanel({
     if (
       job
       && job.status
-        !== "processing"
+      !== "processing"
     ) {
       void napDanhSach();
     }
@@ -292,6 +452,10 @@ export function VoiceAiPanel({
   ]);
 
 
+  /* =======================================================
+     STEP STATUS
+  ======================================================= */
+
   const step1Done =
     Boolean(job);
 
@@ -306,219 +470,292 @@ export function VoiceAiPanel({
     );
 
 
+  /* =======================================================
+     RENDER
+  ======================================================= */
+
   return (
-    <section className="voice-ai voice-ai-v2">
+    <section
+      className={
+        `voice-ai voice-ai-v2 ${
+          moRongKetQua
+            ? "voice-ai-workspace-expanded"
+            : ""
+        }`
+      }
+    >
 
-      {/* =========================
+      {/* ===================================================
           FILE LIST
-      ========================== */}
+      =================================================== */}
 
-      <aside className="panel voice-ai-list voice-library">
+      {!moRongKetQua && (
+        <aside
+          className="
+            panel
+            voice-ai-list
+            voice-library
+          "
+        >
 
-        <div className="voice-library-header">
+          <div className="voice-library-header">
 
-          <div>
-            <span className="eyebrow">
-              FILE ĐÃ TẢI LÊN
-            </span>
-
-            <h3>
-              Chọn file để xử lý
-            </h3>
-
-            <p>
-              Chọn một file trong danh sách
-              để chuyển thành văn bản
-              và tóm tắt.
-            </p>
-          </div>
-
-
-          <button
-            type="button"
-            className="voice-ai-refresh"
-            onClick={() =>
-              void napDanhSach()
-            }
-            title="Tải lại danh sách"
-          >
-            <Icon
-              name="retry"
-              size={15}
-            />
-          </button>
-
-        </div>
-
-
-        {loading && (
-          <div className="voice-library-loading">
-            <span className="voice-ai-spinner" />
-
-            <small>
-              Đang tải danh sách...
-            </small>
-          </div>
-        )}
-
-
-        {listError && (
-          <p className="voice-ai-error">
-            {listError}
-          </p>
-        )}
-
-
-        {!loading
-          && !jobs.length
-          && (
-            <div className="voice-library-empty">
-
-              <span>
-                <Icon
-                  name="audio"
-                  size={22}
-                />
+            <div>
+              <span className="eyebrow">
+                FILE ĐÃ TẢI LÊN
               </span>
 
-              <b>
-                Chưa có file
-              </b>
+              <h3>
+                Chọn file để xử lý
+              </h3>
+
+              <p>
+                Chọn một file trong
+                danh sách để chuyển
+                thành văn bản và tóm tắt.
+              </p>
+            </div>
+
+
+            <button
+              type="button"
+              className="voice-ai-refresh"
+              onClick={() =>
+                void napDanhSach()
+              }
+              title="Tải lại danh sách"
+            >
+              <Icon
+                name="retry"
+                size={15}
+              />
+            </button>
+
+          </div>
+
+
+          {loading && (
+            <div className="voice-library-loading">
+
+              <span className="voice-ai-spinner" />
 
               <small>
-                Hãy tải một file
-                ở phần phía trên.
+                Đang tải danh sách...
               </small>
 
             </div>
           )}
 
 
-        <ul className="voice-ai-items">
-
-          {jobs.map((item) => {
-
-            const active =
-              item.id === job?.id;
-
-            return (
-              <li key={item.id}>
-
-                <button
-                  type="button"
-                  className={
-                    `voice-ai-item voice-file-card ${
-                      active
-                        ? "active"
-                        : ""
-                    }`
-                  }
-                  onClick={() =>
-                    void select(item)
-                  }
-                >
-
-                  <span className="voice-ai-item-icon">
-                    <Icon
-                      name="audio"
-                      size={17}
-                    />
-                  </span>
+          {listError && (
+            <p className="voice-ai-error">
+              {listError}
+            </p>
+          )}
 
 
-                  <span className="voice-ai-item-body">
+          {!loading
+            && !jobs.length
+            && (
+              <div className="voice-library-empty">
 
-                    <b>
-                      {item.title}
-                    </b>
+                <span>
+                  <Icon
+                    name="audio"
+                    size={22}
+                  />
+                </span>
 
-                    <small>
-                      {
-                        NHAN_TRANG_THAI[
-                          item.status
-                        ]
-                      }
+                <b>
+                  Chưa có file
+                </b>
 
-                      {item.duration_sec
-                        ? ` · ${
-                          mmss(
-                            item.duration_sec
-                            * 1000,
-                          )
+                <small>
+                  Hãy tải một file
+                  ở phần phía trên.
+                </small>
+
+              </div>
+            )}
+
+
+          <ul className="voice-ai-items">
+
+            {jobs.map(
+              (item) => {
+
+                const active =
+                  item.id === job?.id;
+
+                return (
+                  <li
+                    key={item.id}
+                    className="voice-file-row"
+                  >
+
+                    <button
+                      type="button"
+                      className={
+                        `voice-ai-item voice-file-card ${
+                          active
+                            ? "active"
+                            : ""
                         }`
-                        : ""}
-                    </small>
-
-                  </span>
-
-
-                  <span className="voice-file-progress-icons">
-
-                    <span
-                      className={
-                        item.has_transcript
-                          ? "done"
-                          : ""
                       }
-                      title={
-                        item.has_transcript
-                          ? "Đã có transcript"
-                          : "Chưa chuyển thành văn bản"
+                      onClick={() =>
+                        void select(item)
                       }
                     >
-                      {item.has_transcript ? (
-                        <Icon
-                          name="check"
-                          size={12}
-                        />
-                      ) : (
-                        "T"
-                      )}
-                    </span>
 
-                    <span
-                      className={
-                        item.has_summary
-                          ? "done"
-                          : ""
+                      <span className="voice-ai-item-icon">
+                        <Icon
+                          name="audio"
+                          size={17}
+                        />
+                      </span>
+
+
+                      <span className="voice-ai-item-body">
+
+                        <b>
+                          {item.title}
+                        </b>
+
+                        <small>
+                          {
+                            NHAN_TRANG_THAI[
+                              item.status
+                            ]
+                          }
+
+                          {item.duration_sec
+                            ? ` · ${
+                              mmss(
+                                item.duration_sec
+                                * 1000,
+                              )
+                            }`
+                            : ""}
+                        </small>
+
+                      </span>
+
+
+                      <span className="voice-file-progress-icons">
+
+                        <span
+                          className={
+                            item.has_transcript
+                              ? "done"
+                              : ""
+                          }
+                          title={
+                            item.has_transcript
+                              ? "Đã có transcript"
+                              : "Chưa chuyển thành văn bản"
+                          }
+                        >
+                          {item.has_transcript ? (
+                            <Icon
+                              name="check"
+                              size={12}
+                            />
+                          ) : (
+                            "T"
+                          )}
+                        </span>
+
+
+                        <span
+                          className={
+                            item.has_summary
+                              ? "done"
+                              : ""
+                          }
+                          title={
+                            item.has_summary
+                              ? "Đã tóm tắt"
+                              : "Chưa tóm tắt AI"
+                          }
+                        >
+                          {item.has_summary ? (
+                            <Icon
+                              name="check"
+                              size={12}
+                            />
+                          ) : (
+                            "AI"
+                          )}
+                        </span>
+
+                      </span>
+
+                    </button>
+
+
+                    <button
+                      type="button"
+                      className="voice-file-delete"
+                      onClick={() =>
+                        void xoaFile(item)
+                      }
+                      disabled={
+                        deletingId
+                        === item.id
                       }
                       title={
-                        item.has_summary
-                          ? "Đã tóm tắt"
-                          : "Chưa tóm tắt AI"
+                        item.status
+                        === "processing"
+                          ? "Dừng xử lý và xóa file"
+                          : "Xóa file"
+                      }
+                      aria-label={
+                        `Xóa ${item.title}`
                       }
                     >
-                      {item.has_summary ? (
-                        <Icon
-                          name="check"
-                          size={12}
-                        />
-                      ) : (
-                        "AI"
-                      )}
-                    </span>
+                      {deletingId
+                        === item.id
+                        ? (
+                          <span className="voice-ai-spinner" />
+                        )
+                        : (
+                          <Icon
+                            name="trash"
+                            size={14}
+                          />
+                        )}
+                    </button>
 
-                  </span>
+                  </li>
+                );
+              },
+            )}
 
-                </button>
+          </ul>
 
-              </li>
-            );
-          })}
-
-        </ul>
-
-      </aside>
+        </aside>
+      )}
 
 
-      {/* =========================
-          PROCESSING
-      ========================== */}
+      {/* ===================================================
+          MAIN RESULT PANEL
+      =================================================== */}
 
-      <div className="panel voice-ai-result voice-processing-panel">
+      <div
+        className="
+          panel
+          voice-ai-result
+          voice-processing-panel
+        "
+      >
 
         {!job && (
-          <div className="voice-ai-empty voice-ai-empty-v2">
+          <div
+            className="
+              voice-ai-empty
+              voice-ai-empty-v2
+            "
+          >
 
             <span>
               <Icon
@@ -532,9 +769,10 @@ export function VoiceAiPanel({
             </h3>
 
             <p>
-              Chọn file ở danh sách bên trái.
-              Sau đó hệ thống sẽ hướng dẫn
-              bạn qua từng bước xử lý.
+              Chọn file ở danh sách
+              bên trái. Sau đó hệ thống
+              sẽ hướng dẫn bạn qua
+              từng bước xử lý.
             </p>
 
           </div>
@@ -543,6 +781,10 @@ export function VoiceAiPanel({
 
         {job && (
           <>
+
+            {/* =============================================
+                FILE HEADER
+            ============================================= */}
 
             <div className="voice-processing-header">
 
@@ -568,28 +810,70 @@ export function VoiceAiPanel({
               </div>
 
 
-              <span
-                className={
-                  `voice-ai-badge ${
-                    job.status
-                  }`
-                }
-              >
-                {
-                  NHAN_TRANG_THAI[
-                    job.status
-                  ]
-                }
-              </span>
+              <div className="voice-processing-header-actions">
+
+                <span
+                  className={
+                    `voice-ai-badge ${
+                      job.status
+                    }`
+                  }
+                >
+                  {
+                    NHAN_TRANG_THAI[
+                      job.status
+                    ]
+                  }
+                </span>
+
+
+                {/* =======================================
+                    EXPAND / COLLAPSE BUTTON
+                ======================================= */}
+
+                <button
+                  type="button"
+                  className="voice-ai-expand-button"
+                  onClick={() =>
+                    setMoRongKetQua(
+                      (current) =>
+                        !current,
+                    )
+                  }
+                  title={
+                    moRongKetQua
+                      ? "Hiện lại danh sách file"
+                      : "Ẩn danh sách file và mở rộng kết quả"
+                  }
+                >
+                  <span
+                    className="voice-ai-expand-icon"
+                    aria-hidden="true"
+                  >
+                    {moRongKetQua
+                      ? "⊟"
+                      : "⛶"}
+                  </span>
+
+                  <span>
+                    {moRongKetQua
+                      ? "Thu gọn"
+                      : "Phóng to"}
+                  </span>
+                </button>
+
+              </div>
 
             </div>
 
 
-            {/* =====================
+            {/* =============================================
                 3 STEPS
-            ====================== */}
+            ============================================= */}
 
             <div className="voice-job-flow">
+
+              {/* STEP 1 */}
 
               <div
                 className={
@@ -640,6 +924,8 @@ export function VoiceAiPanel({
                 }
               />
 
+
+              {/* STEP 2 */}
 
               <div
                 className={
@@ -694,6 +980,8 @@ export function VoiceAiPanel({
               />
 
 
+              {/* STEP 3 */}
+
               <div
                 className={
                   `voice-job-step ${
@@ -738,11 +1026,16 @@ export function VoiceAiPanel({
             </div>
 
 
-            {/* =====================
+            {/* =============================================
                 ACTIONS
-            ====================== */}
+            ============================================= */}
 
-            <div className="voice-ai-actions voice-ai-actions-v2">
+            <div
+              className="
+                voice-ai-actions
+                voice-ai-actions-v2
+              "
+            >
 
               <Button
                 onClick={() =>
@@ -792,6 +1085,10 @@ export function VoiceAiPanel({
             </div>
 
 
+            {/* =============================================
+                PROCESSING
+            ============================================= */}
+
             {job.status
               === "processing"
               && (
@@ -803,6 +1100,7 @@ export function VoiceAiPanel({
                   />
 
                   <div style={{ flex: 1 }}>
+
                     <b>
                       {job.progress_stage
                         ?? "Đang xử lý..."}
@@ -813,18 +1111,22 @@ export function VoiceAiPanel({
                       vui lòng chờ hoàn tất.
                     </small>
 
-                    {/* Hai thanh riêng: chuyển văn bản chạy trên GPU nhanh hơn tách
-                        người nói (CPU) nhiều lần. Gộp một thanh thì nó vọt lên gần
-                        đầy rồi đứng im rất lâu — người dùng tưởng treo. */}
+
                     <ThanhTienDo
                       nhan="Chuyển thành văn bản"
-                      phanTram={job.progress_stt}
+                      phanTram={
+                        job.progress_stt
+                      }
                     />
+
 
                     <ThanhTienDo
                       nhan="Tách người nói"
-                      phanTram={job.progress_diarize}
+                      phanTram={
+                        job.progress_diarize
+                      }
                     />
+
                   </div>
 
                 </div>
@@ -838,273 +1140,400 @@ export function VoiceAiPanel({
             )}
 
 
-            {/* =====================
-                TRANSCRIPT
-            ====================== */}
+            {/* =================================================
+                RESULT CONTENT
 
-            {transcript
-              && transcript.segments.length
-              > 0
-              && (
-                <div className="voice-ai-block">
+                NORMAL:
+                Transcript
+                Summary
 
-                  <div className="voice-ai-block-head">
+                EXPANDED:
+                Transcript | Summary
+            ================================================= */}
 
-                    <h4>
-                      Văn bản nhận dạng
+            <div
+              className={
+                `voice-ai-content-layout ${
+                  moRongKetQua
+                    ? "voice-ai-content-layout-expanded"
+                    : ""
+                }`
+              }
+            >
 
-                      <small>
-                        {
-                          transcript
-                            .segments
-                            .length
-                        }{" "}
-                        đoạn
-                      </small>
-                    </h4>
+              {/* =============================================
+                  LEFT - TRANSCRIPT
+              ============================================= */}
 
+              <div className="voice-ai-content-column">
 
-                    {dangSuaTranscript ? (
-                      <small style={{ color: "var(--text-muted, #6b7280)" }}>
-                        Đang chỉnh sửa
-                      </small>
-                    ) : (
-                      <div style={{ display: "flex", gap: 8 }}>
-                        <button
-                          type="button"
-                          onClick={() => setDangSuaTranscript(true)}
-                        >
-                          <Icon
-                            name="edit"
-                            size={14}
-                          />
+                {transcript
+                  && transcript.segments.length
+                  > 0
+                  && (
+                    <div
+                      className="
+                        voice-ai-block
+                        voice-ai-transcript-block
+                      "
+                    >
 
-                          Chỉnh sửa
-                        </button>
+                      <div className="voice-ai-block-head">
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void navigator
-                              .clipboard
-                              .writeText(
-                                transcript
-                                  .full_text,
-                              );
-                          }}
-                        >
-                          <Icon
-                            name="copy"
-                            size={14}
-                          />
+                        <h4>
+                          Văn bản nhận dạng
 
-                          Sao chép
-                        </button>
-                      </div>
-                    )}
-
-                  </div>
+                          <small>
+                            {
+                              transcript
+                                .segments
+                                .length
+                            }{" "}
+                            đoạn
+                          </small>
+                        </h4>
 
 
-                  {dangSuaTranscript && job ? (
-                    <TranscriptEditor
-                      jobId={job.id}
-                      segments={transcript.segments}
-                      onCancel={() => setDangSuaTranscript(false)}
-                      onSaved={async () => {
-                        await select(job);
-                        setDangSuaTranscript(false);
-                      }}
-                    />
-                  ) : (
-                    <div className="voice-ai-transcript">
+                        {dangSuaTranscript ? (
 
-                      {transcript
-                        .segments
-                        .map((segment) => (
-                          <p
-                            key={
-                              segment.id
-                            }
+                          <small
+                            style={{
+                              color:
+                                "var(--text-muted, #6b7280)",
+                            }}
                           >
-                            <span className="voice-ai-time">
-                              {mmss(
-                                segment
-                                  .start_ms,
-                              )}
-                            </span>
+                            Đang chỉnh sửa
+                          </small>
 
-                            {segment
-                              .speaker_label
-                              && (
-                                <b>
-                                  {
-                                    segment
-                                      .speaker_label
-                                  }
-                                  :{" "}
-                                </b>
-                              )}
+                        ) : (
 
-                            {segment.text}
-                          </p>
-                        ))}
+                          <div
+                            style={{
+                              display: "flex",
+                              gap: 8,
+                            }}
+                          >
 
-                    </div>
-                  )}
+                            {/* =================================
+                                EDIT TRANSCRIPT
+                            ================================= */}
 
-                </div>
-              )}
-
-
-            {/* =====================
-                SUMMARY
-            ====================== */}
-
-            {summary && (
-              <div className="voice-ai-block">
-
-                <div className="voice-ai-block-head">
-                  <h4>
-                    Tóm tắt của AI
-                  </h4>
-                </div>
-
-
-                {summary.summary_text && (
-                  <p className="voice-ai-overview">
-                    {
-                      summary
-                        .summary_text
-                    }
-                  </p>
-                )}
-
-
-                <ol className="voice-ai-points">
-
-                  {summary.items.map(
-                    (item) => (
-                      <li
-                        key={
-                          item
-                            .order_index
-                        }
-                      >
-
-                        <div className="voice-ai-point-head">
-
-                          {item.topic && (
-                            <span>
-                              {item.topic}
-                            </span>
-                          )}
-
-                          {item.confidence
-                            < 1
-                            && (
-                              <em
-                                title={
-                                  `Độ tin cậy ${
-                                    Math.round(
-                                      item
-                                        .confidence
-                                      * 100,
-                                    )
-                                  }%`
-                                }
-                              >
-                                AI suy luận
-                              </em>
-                            )}
-
-                        </div>
-
-
-                        <p>
-                          {item.content}
-                        </p>
-
-
-                        {item.citations.map(
-                          (
-                            citation,
-                            index,
-                          ) => (
-                            <blockquote
-                              key={index}
-                            >
-                              <span className="voice-ai-time">
-                                {mmss(
-                                  citation
-                                    .start_ms,
-                                )}
-                              </span>
-
-                              {
-                                citation
-                                  .quote
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDangSuaTranscript(
+                                  true,
+                                )
                               }
-                            </blockquote>
-                          ),
+                            >
+                              <Icon
+                                name="edit"
+                                size={14}
+                              />
+
+                              Chỉnh sửa
+                            </button>
+
+
+                            {/* =================================
+                                COPY TRANSCRIPT
+                            ================================= */}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator
+                                  .clipboard
+                                  .writeText(
+                                    transcript
+                                      .full_text,
+                                  );
+                              }}
+                            >
+                              <Icon
+                                name="copy"
+                                size={14}
+                              />
+
+                              Sao chép
+                            </button>
+
+                          </div>
                         )}
 
-                      </li>
-                    ),
-                  )}
-
-                </ol>
+                      </div>
 
 
-                {summary
-                  .highlights
-                  .length > 0
-                  && (
-                    <div className="voice-ai-highlights">
+                      {/* =======================================
+                          EDIT MODE
+                      ======================================= */}
 
-                      <h4>
-                        Đoạn audio nổi bật
-                      </h4>
+                      {dangSuaTranscript
+                        && job
+                        ? (
+                          <TranscriptEditor
+                            jobId={
+                              job.id
+                            }
+                            segments={
+                              transcript
+                                .segments
+                            }
+                            onCancel={() =>
+                              setDangSuaTranscript(
+                                false,
+                              )
+                            }
+                            onSaved={
+                              async () => {
+                                await select(
+                                  job,
+                                );
 
-                      <ul>
+                                setDangSuaTranscript(
+                                  false,
+                                );
+                              }
+                            }
+                          />
+                        )
 
-                        {summary
-                          .highlights
-                          .map(
-                            (highlight) => (
-                              <li
-                                key={
-                                  highlight
-                                    .order_index
-                                }
-                              >
-                                <span className="voice-ai-time">
-                                  {mmss(
-                                    highlight
-                                      .start_ms,
-                                  )}
-                                  {" – "}
-                                  {mmss(
-                                    highlight
-                                      .end_ms,
-                                  )}
-                                </span>
+                        /* =====================================
+                           READ MODE
+                        ===================================== */
 
-                                {
-                                  highlight
-                                    .label
-                                }
-                              </li>
-                            ),
-                          )}
+                        : (
+                          <div className="voice-ai-transcript">
 
-                      </ul>
+                            {transcript
+                              .segments
+                              .map(
+                                (
+                                  segment,
+                                ) => (
+                                  <p
+                                    key={
+                                      segment.id
+                                    }
+                                  >
+
+                                    <span className="voice-ai-time">
+                                      {mmss(
+                                        segment
+                                          .start_ms,
+                                      )}
+                                    </span>
+
+
+                                    {segment
+                                      .speaker_label
+                                      && (
+                                        <b>
+                                          {
+                                            segment
+                                              .speaker_label
+                                          }
+                                          :{" "}
+                                        </b>
+                                      )}
+
+
+                                    {
+                                      segment.text
+                                    }
+
+                                  </p>
+                                ),
+                              )}
+
+                          </div>
+                        )}
 
                     </div>
                   )}
 
               </div>
-            )}
+
+
+              {/* =============================================
+                  RIGHT - AI SUMMARY
+              ============================================= */}
+
+              <div className="voice-ai-content-column">
+
+                {summary && (
+
+                  <div
+                    className="
+                      voice-ai-block
+                      voice-ai-summary-block
+                    "
+                  >
+
+                    <div className="voice-ai-block-head">
+
+                      <h4>
+                        Tóm tắt của AI
+                      </h4>
+
+                    </div>
+
+
+                    {summary.summary_text
+                      && (
+                        <p className="voice-ai-overview">
+                          {
+                            summary
+                              .summary_text
+                          }
+                        </p>
+                      )}
+
+
+                    <ol className="voice-ai-points">
+
+                      {summary.items.map(
+                        (item) => (
+                          <li
+                            key={
+                              item
+                                .order_index
+                            }
+                          >
+
+                            <div className="voice-ai-point-head">
+
+                              {item.topic
+                                && (
+                                  <span>
+                                    {
+                                      item.topic
+                                    }
+                                  </span>
+                                )}
+
+
+                              {item.confidence
+                                < 1
+                                && (
+                                  <em
+                                    title={
+                                      `Độ tin cậy ${
+                                        Math.round(
+                                          item
+                                            .confidence
+                                          * 100,
+                                        )
+                                      }%`
+                                    }
+                                  >
+                                    AI suy luận
+                                  </em>
+                                )}
+
+                            </div>
+
+
+                            <p>
+                              {item.content}
+                            </p>
+
+
+                            {item.citations.map(
+                              (
+                                citation,
+                                index,
+                              ) => (
+                                <blockquote
+                                  key={
+                                    index
+                                  }
+                                >
+
+                                  <span className="voice-ai-time">
+                                    {mmss(
+                                      citation
+                                        .start_ms,
+                                    )}
+                                  </span>
+
+                                  {
+                                    citation
+                                      .quote
+                                  }
+
+                                </blockquote>
+                              ),
+                            )}
+
+                          </li>
+                        ),
+                      )}
+
+                    </ol>
+
+
+                    {summary
+                      .highlights
+                      .length > 0
+                      && (
+                        <div className="voice-ai-highlights">
+
+                          <h4>
+                            Đoạn audio nổi bật
+                          </h4>
+
+                          <ul>
+
+                            {summary
+                              .highlights
+                              .map(
+                                (
+                                  highlight,
+                                ) => (
+                                  <li
+                                    key={
+                                      highlight
+                                        .order_index
+                                    }
+                                  >
+
+                                    <span className="voice-ai-time">
+
+                                      {mmss(
+                                        highlight
+                                          .start_ms,
+                                      )}
+
+                                      {" – "}
+
+                                      {mmss(
+                                        highlight
+                                          .end_ms,
+                                      )}
+
+                                    </span>
+
+                                    {
+                                      highlight
+                                        .label
+                                    }
+
+                                  </li>
+                                ),
+                              )}
+
+                          </ul>
+
+                        </div>
+                      )}
+
+                  </div>
+                )}
+
+              </div>
+
+            </div>
 
           </>
         )}

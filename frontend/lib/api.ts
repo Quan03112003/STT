@@ -211,6 +211,9 @@ export const api = {
   listVoiceJobs: async () =>
     apiFetch<AudioJob[]>("/api/v1/voice/jobs"),
 
+  deleteVoiceJob: async (jobId: string) =>
+    apiFetch<void>(`/api/v1/voice/jobs/${jobId}`, { method: "DELETE" }),
+
   /** Poll khi status = "processing" để lấy `progress_stage` mới nhất. */
   getVoiceJob: async (jobId: string) =>
     apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}`),

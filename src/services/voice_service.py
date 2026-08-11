@@ -5,7 +5,11 @@ import uuid
 from io import BytesIO
 from pathlib import Path
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
+from rq.command import send_stop_job_command
+from rq.exceptions import NoSuchJobError
+from rq.job import Job, JobStatus
+
 from sqlalchemy.orm import Session
 
 from src.config import get_settings
@@ -15,11 +19,12 @@ from src.core.exceptions import (
     NotFoundError,
 )
 from src.core.logging import get_logger
-from src.db.enums import AudioJobStatus, ClaimType
+from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType
 from src.db.models import (
     AudioHighlight,
     AudioJob,
     Citation,
+    Fact,
     SummaryItem,
     TranscriptSegment,
 )
@@ -34,6 +39,7 @@ from src.models.voice import (
     TranscriptResponse,
     TranscriptSegmentItem,
 )
+from src.queue import get_redis
 from src.services.job_status_service import doi_chieu_voi_rq
 from src.services.storage_service import (
     StorageError,
@@ -537,6 +543,122 @@ def get_summary(
         ],
     )
 
+
+
+def _dung_rq_job_neu_dang_chay(job: AudioJob) -> None:
+    """Dừng/cancel RQ job trước khi xóa audio_job.
+
+    - started: gửi lệnh stop cho worker đang thực thi.
+    - queued/deferred/scheduled/created: cancel để worker không chạy nữa.
+    - finished/failed/stopped/canceled hoặc job đã mất khỏi Redis: không cần làm gì.
+    """
+    if not job.rq_job_id:
+        return
+
+    redis_conn = get_redis()
+
+    try:
+        rq_job = Job.fetch(
+            job.rq_job_id,
+            connection=redis_conn,
+        )
+    except NoSuchJobError:
+        return
+
+    status_rq = rq_job.get_status(refresh=True)
+
+    if status_rq == JobStatus.STARTED:
+        # RQ sẽ dừng work-horse đang chạy và chuyển job sang stopped/failed registry.
+        send_stop_job_command(
+            redis_conn,
+            job.rq_job_id,
+        )
+        return
+
+    if status_rq in {
+        JobStatus.QUEUED,
+        JobStatus.DEFERRED,
+        JobStatus.SCHEDULED,
+        JobStatus.CREATED,
+    }:
+        rq_job.cancel()
+        return
+
+
+def delete_audio_job(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> None:
+    """Xóa file Voice kể cả khi đang processing.
+
+    Nếu job đang nằm trong RQ hoặc đang được worker thực thi, backend dừng/cancel job
+    trước rồi mới xóa file R2 và dữ liệu DB. Nhờ đó user có thể dọn các job bị kẹt
+    ``processing`` mà không phải chờ pipeline hoàn tất.
+    """
+    job = _lay_job_cua_toi(
+        db,
+        user_id,
+        job_id,
+    )
+
+    try:
+        _dung_rq_job_neu_dang_chay(job)
+    except Exception as exc:
+        # Không xóa DB/R2 nếu không chắc đã dừng được worker: nếu worker vẫn chạy,
+        # nó có thể ghi transcript lại sau khi record đã bị xóa.
+        raise ExternalServiceError(
+            "Không thể dừng tiến trình xử lý nền. Hãy thử lại sau vài giây."
+        ) from exc
+
+    # citations dùng quan hệ đa hình nên không có FK cascade; phải xóa thủ công.
+    ma_y = select(SummaryItem.id).where(
+        SummaryItem.job_id == job.id
+    )
+    ma_doan = select(TranscriptSegment.id).where(
+        TranscriptSegment.job_id == job.id
+    )
+
+    db.execute(
+        delete(Citation).where(
+            Citation.claim_type == ClaimType.SUMMARY_ITEM,
+            Citation.claim_id.in_(ma_y),
+        )
+    )
+    db.execute(
+        delete(Citation).where(
+            Citation.source_type == CitationSourceType.TRANSCRIPT_SEGMENT,
+            Citation.source_id.in_(ma_doan),
+        )
+    )
+
+    db.execute(
+        delete(Fact).where(
+            Fact.source_type == "audio_job",
+            Fact.source_id == job.id,
+        )
+    )
+
+    storage = get_storage_service()
+
+    try:
+        storage.delete_file(
+            job.source_object_key
+        )
+
+        if job.highlight_object_key:
+            storage.delete_file(
+                job.highlight_object_key
+            )
+    except StorageError as exc:
+        db.rollback()
+
+        raise ExternalServiceError(
+            "Không thể xóa file khỏi Cloudflare R2"
+        ) from exc
+
+    db.delete(job)
+    db.commit()
 
 def _lay_job_cua_toi(
     db: Session,

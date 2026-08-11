@@ -168,6 +168,24 @@ def list_voice_jobs(
     )
 
 
+
+@router.delete(
+    "/jobs/{job_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Xóa file đã tải lên và toàn bộ dữ liệu Voice liên quan",
+)
+def delete_voice_job(
+    db: DbSession,
+    user: CurrentUser,
+    job_id: uuid.UUID,
+) -> None:
+    voice_service.delete_audio_job(
+        db,
+        user.id,
+        job_id,
+    )
+
+
 @router.get(
     "/jobs/{job_id}",
     response_model=AudioJobResponse,
