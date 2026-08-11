@@ -1256,6 +1256,16 @@
 .voice-ai-progress small{font-size:.74rem}
 .voice-ai-spinner{width:18px;height:18px;border-radius:50%;border:2px solid rgba(103,87,232,.25);border-top-color:var(--primary);animation:voice-ai-spin .8s linear infinite;flex:none}
 @keyframes voice-ai-spin{to{transform:rotate(360deg)}}
+
+/* Giai đoạn chưa có % thật (đo được: diarize ~20s mới có mốc đầu, STT trên Modal chỉ
+   báo mốc đầu ở ~87%) — vệt chạy qua lại thay cho 0% đứng im, để không giống bị treo. */
+.voice-ai-progress-indeterminate{animation:voice-ai-indeterminate 1.4s ease-in-out infinite}
+@keyframes voice-ai-indeterminate{0%{transform:translateX(-100%)}100%{transform:translateX(333%)}}
+.voice-ai-progress-dots{display:inline-flex;gap:2px;margin-left:4px;vertical-align:middle}
+.voice-ai-progress-dots span{width:3px;height:3px;border-radius:50%;background:currentColor;opacity:.35;animation:voice-ai-dot 1.2s ease-in-out infinite}
+.voice-ai-progress-dots span:nth-child(2){animation-delay:.2s}
+.voice-ai-progress-dots span:nth-child(3){animation-delay:.4s}
+@keyframes voice-ai-dot{0%,80%,100%{opacity:.35}40%{opacity:1}}
 .voice-ai-error{color:var(--danger);font-size:.84rem;margin:0 0 1rem}
 .voice-ai-empty{text-align:center;padding:3rem 1rem;color:var(--muted)}
 .voice-ai-empty span{display:inline-grid;place-items:center;width:60px;height:60px;border-radius:18px;background:var(--primary-soft);color:var(--primary);margin-bottom:1rem}

@@ -27,6 +27,15 @@ export interface AudioJob {
    */
   has_transcript: boolean;
   has_summary: boolean;
+
+  /**
+   * Tiến độ 0-100 của hai việc chạy SONG SONG. Hai thanh riêng chứ không gộp:
+   * STT chạy trên GPU nhanh hơn tách người nói (CPU) nhiều lần, gộp lại thì thanh
+   * vọt lên gần đầy rồi đứng im rất lâu — người dùng tưởng treo.
+   * null = bước đó chưa chạy, hoặc đã xong.
+   */
+  progress_stt: number | null;
+  progress_diarize: number | null;
 }
 
 
@@ -45,6 +54,26 @@ export interface JobTranscript {
   duration_sec: number | null;
   segments: TranscriptSegmentItem[];
   full_text: string;
+}
+
+
+export interface SegmentTextEdit {
+  id: string;
+  text: string;
+}
+
+
+/** Body của PUT .../transcript — chỉ gửi phần thực sự đổi. */
+export interface TranscriptEditRequest {
+  segments: SegmentTextEdit[];
+  /** Nhãn thô ("SPEAKER_01") -> tên thật người dùng gán. */
+  speaker_names: Record<string, string>;
+}
+
+
+export interface AudioPlaybackUrl {
+  url: string;
+  expires_in: number;
 }
 
 

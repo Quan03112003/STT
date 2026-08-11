@@ -122,7 +122,7 @@ class StorageService:
             )
         except (BotoCoreError, ClientError) as exc:
             raise StorageError("Xóa file trên R2 thất bại") from exc
-    
+
 
 @lru_cache
 def get_storage_service() -> StorageService:

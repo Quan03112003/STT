@@ -52,16 +52,46 @@ class Settings(BaseSettings):
     llm_temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     ollama_base_url: str = "http://127.0.0.1:11434"
 
-    # Whisper (speech-to-text, chạy local qua faster-whisper)
-    # Chính xác: diepho/PhoWhisper-medium-ct2 | Nhanh: diepho/PhoWhisper-small-ct2
+    # Whisper — mặc định PhoWhisper-medium GPU (họp VN)
     whisper_model_size: str = "diepho/PhoWhisper-medium-ct2"
-    whisper_device: str = "cpu"  # cpu | cuda
-    whisper_compute_type: str = "int8"  # int8 cho CPU, int8_float16/float16 cho GPU
-    whisper_language: str = "vi"  # để trống "" nếu muốn tự detect ngôn ngữ
-    # beam 1 = nhanh nhất; 2 = cân bằng; 5 = chậm, chính xác hơn chút
+    whisper_device: str = "cuda"  # cuda | cpu
+    whisper_compute_type: str = "int8_float16"  # GPU: int8_float16 | CPU: int8
+    whisper_language: str = "vi"
     whisper_beam_size: int = Field(default=5, ge=1, le=10)
-    # Khử nhạc nền + tiếng ồn: "auto" | "on" | "off"
     whisper_denoise: Literal["auto", "on", "off"] = "off"
+    # Preprocess threads (STT decode vẫn CUDA). Parallel với Sherpa: để 4
+    whisper_cpu_threads: int = Field(default=4, ge=1, le=32)
+
+    # Chạy STT ở đâu:
+    #   local — nạp PhoWhisper ngay trong worker (theo whisper_device: cuda | cpu)
+    #   modal — gửi file sang GPU thuê của Modal (xem modal_app.py)
+    # TÁCH RIÊNG khỏi `whisper_device` chứ không thêm giá trị "modal" vào đó: GPU nằm ở
+    # phía Modal, nên whisper_compute_type/whisper_cpu_threads vô nghĩa với máy local, và
+    # nhất là để không phá logic fallback _whisper_force_cpu của luồng CUDA.
+    # Máy Mac hưởng lợi kép khi dùng modal: CTranslate2 không chạy được GPU của Apple, mà
+    # STT đi xa còn giải phóng toàn bộ CPU local cho sherpa chạy song song.
+    stt_backend: Literal["local", "modal"] = "local"
+    modal_app_name: str = "p034-stt-gpu"
+    modal_class_name: str = "PhoWhisperGPU"
+
+    # Diarization (sherpa-onnx) — tải bằng scripts/download_diarization_models.ps1
+    diarization_segmentation_model: str = (
+        "models/diarization/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"
+    )
+    diarization_embedding_model: str = (
+        "models/diarization/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+    )
+    # -1 = tự ước lượng số speaker qua threshold
+    diarization_num_speakers: int = Field(default=-1, ge=-1, le=20)
+    diarization_cluster_threshold: float = Field(default=0.5, ge=0.1, le=2.0)
+    # Gộp đoạn cùng speaker nếu cách nhau dưới ngưỡng (giây)
+    diarization_merge_gap_s: float = Field(default=0.8, ge=0.0, le=5.0)
+    # VAD khi STT cả file. Nhạc/hát: false
+    diarization_stt_vad: bool = True
+    # Diarize (CPU) + STT (GPU) song song → wall ≈ max(hai bên)
+    diarization_parallel: bool = True
+    # Sherpa ONNX threads (máy 8c/12t → 8 khi song song với Whisper)
+    diarization_num_threads: int = Field(default=8, ge=1, le=32)
 
     # Database
     database_url: str = "sqlite:///./data/app.db"

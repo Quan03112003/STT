@@ -6,6 +6,9 @@ imageio-ffmpeg>=0.5.0
 pydantic>=2.10.0
 pydantic-settings>=2.7.0
 python-dotenv>=1.0.0
+# BẮT BUỘC cho UploadFile/Form (upload mp3, voice message). Thiếu nó FastAPI ném
+# RuntimeError ngay lúc import router — server không khởi động nổi, không phải lỗi runtime.
+python-multipart>=0.0.9
 
 # AI / LangChain
 langchain>=0.3.0
@@ -27,6 +30,8 @@ faster-whisper>=1.0.0
 noisereduce>=3.0.0
 scipy>=1.11.0
 sounddevice>=0.5.0  # realtime mic STT
+soundfile>=0.12.0
+sherpa-onnx>=1.10.0  # speaker diarization (ONNX, nhẹ)
 
 # Dev: tạo audio test tiếng Việt (giọng vi-VN của Microsoft Edge)
 edge-tts>=6.1.0
@@ -54,8 +59,13 @@ redis>=5.2.0
 # Vector Store (uncomment as needed)
 # chromadb>=0.5.0
 
+# Thuê GPU đo PhoWhisper (chỉ dùng cho modal_app.py, không cần khi chạy production)
+modal>=0.64.0
+
 # Dev tools
 ruff>=0.8.0
 pytest>=8.0.0
+# Đo WER của STT trên ViMD — scripts/eval_wer.py
+jiwer>=3.0.0
 pytest-asyncio>=0.24.0
 httpx>=0.28.0

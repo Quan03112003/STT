@@ -1,8 +1,12 @@
 """LLM factory: gemini | openai."""
 
+import asyncio
+import logging
 from typing import Any
 
 from src.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 
 def get_llm(temperature: float | None = None) -> Any:
@@ -82,3 +86,41 @@ def has_llm_key() -> bool:
     key = settings.openai_api_key.strip()
     # bắt cả placeholder của DeepSeek trong .env.example (sk-your-deepseek-key)
     return bool(key) and not key.startswith("sk-your")
+
+
+async def ainvoke_ket_qua(llm: Any, prompt: str, *, ten: str, so_lan_thu: int = 2) -> Any:
+    """`llm.ainvoke(prompt)` kèm thử lại — gom một chỗ cho MỌI agent, đừng tự viết lại.
+
+    LÝ DO CÓ HÀM NÀY — lỗi thật đã xảy ra ở Curator: `with_structured_output(method=
+    "function_calling")` không phải lúc nào cũng raise khi LLM không gọi đúng function —
+    có lúc trả về `None` thẳng (model trả lời bằng text thường thay vì tool call). Nếu code
+    gọi chỉ bọc `try/except` quanh `ainvoke()` rồi đọc thuộc tính ở dòng SAU (`result.segments`,
+    `summary.items`...), None lọt qua try/except (vì không raise) rồi vỡ ở dòng đọc thuộc
+    tính — ra `AttributeError: 'NoneType' object has no attribute ...` khó hiểu, sập cả
+    pipeline dù cơ chế retry đã có sẵn.
+
+    Hàm này bắt CẢ HAI trường hợp (raise và trả None) trong cùng một vòng thử lại, và nếu
+    vẫn hỏng sau `so_lan_thu` lần thì raise một `RuntimeError` có nói rõ node nào, thay vì
+    để lộ ra ngoài dạng lỗi kỹ thuật khó đọc.
+
+    KHÔNG PHẢI CHỖ ĐỂ XỬ LÝ "làm gì khi vẫn hỏng" — đó là quyết định riêng của từng node
+    (Curator giữ lại `text_raw` làm phần chưa làm sạch, Critic trả `verdict="partial"`,
+    Analyst thì hợp lý là dừng hẳn vì không có "tóm tắt một nửa"). Hàm này chỉ lo phần
+    RETRY + PHÁT HIỆN LỖI dùng chung, phần fallback vẫn ở lại từng node.
+    """
+    loi_cuoi: Exception | None = None
+    for lan in range(1, so_lan_thu + 1):
+        try:
+            ket_qua = await llm.ainvoke(prompt)
+        except Exception as exc:  # lỗi mạng / rate limit / parse
+            loi_cuoi = exc
+        else:
+            if ket_qua is not None:
+                return ket_qua
+            loi_cuoi = RuntimeError("LLM không gọi đúng function (trả về None)")
+
+        if lan < so_lan_thu:
+            logger.warning("%s: lần %d lỗi (%s), thử lại...", ten, lan, loi_cuoi)
+            await asyncio.sleep(1.0)
+
+    raise RuntimeError(f"{ten}: LLM thất bại sau {so_lan_thu} lần thử — {loi_cuoi}") from loi_cuoi

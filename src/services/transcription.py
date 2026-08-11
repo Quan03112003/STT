@@ -3,6 +3,7 @@
 Pipeline: decode -> bandpass giọng nói -> khử nhạc nền/ồn -> VAD -> transcribe.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -41,6 +42,19 @@ class TranscriptSegment:
 
 
 @dataclass
+class TimedWord:
+    """Một từ kèm timestamp (dùng gán speaker sau diarize)."""
+
+    text: str
+    start: float
+    end: float
+
+    @property
+    def mid(self) -> float:
+        return (self.start + self.end) / 2.0
+
+
+@dataclass
 class TranscriptionResult:
     text: str
     language: str
@@ -67,8 +81,12 @@ def _ensure_cuda_dlls() -> None:
         pass
 
 
+# True khi CUDA load/runtime lỗi → mọi lần sau dùng CPU
+_whisper_force_cpu = False
+
+
 def release_whisper_model() -> None:
-    """Giải phóng VRAM của Whisper (nhường chỗ cho LLM local trên GPU 4GB)."""
+    """Giải phóng model Whisper đã cache."""
     import gc
 
     get_whisper_model.cache_clear()
@@ -84,24 +102,56 @@ def release_whisper_model() -> None:
 
 @lru_cache
 def get_whisper_model() -> WhisperModel:
-    """Load Whisper model một lần duy nhất; GPU lỗi thì tự rơi về CPU."""
+    """Load Whisper model một lần; GPU lỗi (thiếu cuBLAS/torch) → CPU."""
+    global _whisper_force_cpu
     settings = get_settings()
-    if settings.whisper_device == "cuda":
+    want_cuda = settings.whisper_device == "cuda" and not _whisper_force_cpu
+    cpu_threads = int(settings.whisper_cpu_threads)
+    if want_cuda:
         _ensure_cuda_dlls()
         try:
             return WhisperModel(
                 settings.whisper_model_size,
                 device="cuda",
                 compute_type=settings.whisper_compute_type,
+                cpu_threads=cpu_threads,
             )
         except Exception as e:
             print(f"GPU không dùng được ({e}); chuyển sang CPU int8...")
-            return WhisperModel(settings.whisper_model_size, device="cpu", compute_type="int8")
+            _whisper_force_cpu = True
+            return WhisperModel(
+                settings.whisper_model_size,
+                device="cpu",
+                compute_type="int8",
+                cpu_threads=cpu_threads,
+            )
     return WhisperModel(
         settings.whisper_model_size,
-        device=settings.whisper_device,
-        compute_type=settings.whisper_compute_type,
+        device="cpu" if _whisper_force_cpu else settings.whisper_device,
+        compute_type="int8" if _whisper_force_cpu else settings.whisper_compute_type,
+        cpu_threads=cpu_threads,
     )
+
+
+def _transcribe_or_cpu_fallback(model: WhisperModel, audio, **kwargs):
+    """transcribe() và materialize segments; CUDA runtime lỗi → reload CPU."""
+    global _whisper_force_cpu
+
+    def _run(m: WhisperModel):
+        segments, info = m.transcribe(audio, **kwargs)
+        # Lỗi cuBLAS xảy ra khi iterate generator, không phải lúc gọi transcribe()
+        return list(segments), info
+
+    try:
+        return _run(model)
+    except RuntimeError as e:
+        msg = str(e).lower()
+        if _whisper_force_cpu or not any(x in msg for x in ("cublas", "cudnn", "cuda")):
+            raise
+        print(f"Whisper CUDA runtime lỗi ({e}); chuyển sang CPU int8...")
+        _whisper_force_cpu = True
+        get_whisper_model.cache_clear()
+        return _run(get_whisper_model())
 
 
 def estimate_noise_floor_db(audio: np.ndarray) -> float:
@@ -241,7 +291,8 @@ def transcribe_audio(
         audio, apply_denoise = clean_audio(audio, force=(denoise == "on"))
 
     model = get_whisper_model()
-    segments, info = model.transcribe(
+    segments, info = _transcribe_or_cpu_fallback(
+        model,
         audio,
         language=language,
         vad_filter=True,
@@ -262,6 +313,99 @@ def transcribe_audio(
         denoised=apply_denoise,
         segments=seg_list,
     )
+
+
+def collect_timed_words(segments) -> list[TimedWord]:
+    """Lấy word-level timestamps từ output faster-whisper."""
+    out: list[TimedWord] = []
+    for segment in segments:
+        words = getattr(segment, "words", None) or []
+        if words:
+            for w in words:
+                text = (getattr(w, "word", None) or "").strip()
+                if not text:
+                    continue
+                start = getattr(w, "start", None)
+                end = getattr(w, "end", None)
+                if start is None or end is None:
+                    continue
+                out.append(TimedWord(text=text, start=float(start), end=float(end)))
+            continue
+        # fallback: cả segment coi như 1 khối
+        text = (segment.text or "").strip()
+        if text:
+            out.append(
+                TimedWord(
+                    text=text,
+                    start=float(segment.start),
+                    end=float(segment.end),
+                )
+            )
+    return out
+
+
+def transcribe_pcm_words(
+    audio: np.ndarray,
+    language: str | None = None,
+    *,
+    vad_filter: bool = True,
+    use_glossary_prompt: bool = False,
+    beam_size: int | None = None,
+    on_progress: Callable[[int], None] | None = None,
+) -> tuple[list[TimedWord], str, float]:
+    """STT buffer 16k mono → (words, full_text, duration_s).
+
+    `on_progress(phan_tram)` được gọi trong lúc duyệt kết quả, 0-99. Gọi từ chính luồng
+    đang chạy STT nên tuyệt đối không đụng SQLAlchemy Session ở trong đó.
+    """
+    settings = get_settings()
+    if language is None:
+        language = settings.whisper_language or None
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1)
+    duration = len(pcm) / SAMPLE_RATE
+    if pcm.size == 0:
+        return [], "", 0.0
+
+    prompt = (
+        _build_initial_prompt()
+        if use_glossary_prompt
+        else "Cuộc nói chuyện / bài hát tiếng Việt."
+    )
+    model = get_whisper_model()
+    segments, _info = _transcribe_or_cpu_fallback(
+        model,
+        pcm,
+        language=language,
+        vad_filter=vad_filter,
+        vad_parameters={"min_silence_duration_ms": 400},
+        beam_size=beam_size if beam_size is not None else settings.whisper_beam_size,
+        temperature=0.0,
+        condition_on_previous_text=False,
+        no_speech_threshold=0.5,
+        compression_ratio_threshold=2.4,
+        word_timestamps=True,
+        initial_prompt=prompt,
+    )
+    # exhaust generator once — đoạn chỉ thực sự được giải mã khi duyệt tới, nên vòng lặp
+    # này cũng là chỗ duy nhất biết được đã xử lý tới đâu. `segment.end` là vị trí trên
+    # trục thời gian -> tiến độ THẬT, không phải đoán theo thời gian trôi.
+    raw = []
+    moc_cuoi = -1
+    for segment in segments:
+        raw.append(segment)
+        if on_progress and duration > 0:
+            pt = min(99, int(float(segment.end) * 100 / duration))
+            if pt > moc_cuoi:
+                moc_cuoi = pt
+                on_progress(pt)
+
+    words = collect_timed_words(raw)
+    text = " ".join(w.text for w in words).strip()
+    if not text:
+        text = " ".join(
+            (s.text or "").strip() for s in raw if (s.text or "").strip()
+        ).strip()
+    return words, text, duration
 
 
 def _collect_segments(segments, audio_duration: float | None = None) -> list[TranscriptSegment]:
@@ -325,10 +469,12 @@ def transcribe_array(
     *,
     beam_size: int | None = None,
     time_offset: float = 0.0,
+    use_glossary_prompt: bool = True,
 ) -> TranscriptionResult:
     """Transcribe buffer float32 mono 16kHz (dùng cho live mic / chunk).
 
     time_offset: cộng vào start của mỗi segment (live: vị trí trong buổi ghi).
+    use_glossary_prompt: False = không mồi thuật ngữ Anh (giảm hallucination EN trên tin tức).
     """
     settings = get_settings()
     if language is None:
@@ -340,18 +486,25 @@ def transcribe_array(
             text="", language=language or "", duration=0.0, denoised=False, segments=[]
         )
 
+    prompt = (
+        _build_initial_prompt()
+        if use_glossary_prompt
+        else "Bản tin thời sự tiếng Việt."
+    )
     model = get_whisper_model()
-    segments, info = model.transcribe(
+    segments, info = _transcribe_or_cpu_fallback(
+        model,
         pcm,
         language=language,
         vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 300},
+        vad_parameters={"min_silence_duration_ms": 400},
         beam_size=beam_size if beam_size is not None else settings.whisper_beam_size,
         temperature=0.0,
         condition_on_previous_text=False,
-        no_speech_threshold=0.6,
+        no_speech_threshold=0.65,
+        compression_ratio_threshold=2.2,
         word_timestamps=True,
-        initial_prompt=_build_initial_prompt(),
+        initial_prompt=prompt,
     )
     seg_list = _collect_segments(segments, audio_duration=duration)
     if time_offset:

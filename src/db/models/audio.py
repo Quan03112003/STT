@@ -99,6 +99,14 @@ class AudioJob(CreatedAtMixin, Base):
     # NULL khi: job vừa upload chưa chạy lần nào, hoặc chạy bằng scripts/process_audio_jobs.py.
     rq_job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
+    # Tiến độ 0-100 của HAI việc chạy SONG SONG, nên phải tách hai cột chứ không gộp
+    # một thanh: STT chạy trên GPU Modal (~0.05x thời gian thật) còn diarization chạy
+    # CPU máy local (chậm hơn nhiều lần). Gộp lại thành một số thì thanh sẽ nhảy vọt
+    # lên gần đầy rồi đứng im rất lâu — nhìn y như bị treo.
+    # NULL = bước đó chưa bắt đầu hoặc không chạy (vd thiếu model diarization).
+    progress_stt: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    progress_diarize: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     segments: Mapped[list["TranscriptSegment"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",
