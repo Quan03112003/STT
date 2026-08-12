@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 
 
 class CreateMeetingRequest(BaseModel):
@@ -18,6 +18,19 @@ class JoinMeetingRequest(BaseModel):
 
 class SendMeetingMessageRequest(BaseModel):
     content: str = Field(..., min_length=1, max_length=5000, description="Nội dung tin nhắn trong phòng")
+
+
+class SendMeetingInviteRequest(BaseModel):
+    email: EmailStr = Field(..., description="Email người nhận thư mời")
+
+
+class MeetingInviteResponse(BaseModel):
+    id: uuid.UUID
+    meeting_id: uuid.UUID
+    meeting_title: str
+    room_name: str
+    invited_by_name: str
+    created_at: datetime
 
 
 class UpdateMeetingMediaRequest(BaseModel):

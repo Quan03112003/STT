@@ -15,6 +15,7 @@ import type {
   LiveKitToken,
   MeetingDetail,
   MeetingMessage,
+  MeetingInvite,
   MeetingSpeakerRecording,
   MeetingSummary,
   MeetingTranscript,
@@ -366,6 +367,11 @@ sendVoiceMessage: async (
     apiFetch<MeetingDetail>("/api/v1/meetings", { method: "POST", body: JSON.stringify(payload) }),
   joinMeeting: async (payload: { room_name: string; password?: string }) =>
     apiFetch<MeetingDetail>("/api/v1/meetings/join", { method: "POST", body: JSON.stringify(payload) }),
+  sendMeetingInvite: async (id: string, email: string) =>
+    apiFetch<void>(`/api/v1/meetings/${id}/invite`, { method: "POST", body: JSON.stringify({ email }) }),
+  getMeetingInvites: async () => apiFetch<MeetingInvite[]>("/api/v1/meetings/invites"),
+  acceptMeetingInvite: async (inviteId: string) =>
+    apiFetch<MeetingDetail>(`/api/v1/meetings/invites/${inviteId}/accept`, { method: "POST" }),
   getMeeting: async (id: string) => apiFetch<MeetingDetail>(`/api/v1/meetings/${id}`),
   sendMeetingMessage: async (id: string, content: string) =>
     apiFetch<MeetingMessage>(`/api/v1/meetings/${id}/messages`, { method: "POST", body: JSON.stringify({ content }) }),

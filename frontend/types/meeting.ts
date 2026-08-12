@@ -96,3 +96,12 @@ export type MeetingTranscript = {
   speakers: MeetingTranscriptSpeaker[];
   blocks: MeetingTranscriptBlock[];
 };
+
+export type MeetingInvite = {
+  id: string;
+  meeting_id: string;
+  meeting_title: string;
+  room_name: string;
+  invited_by_name: string;
+  created_at: string;
+};

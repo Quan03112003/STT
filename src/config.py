@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     cors_origins: str = "http://localhost:3000"
+    frontend_url: str = "http://localhost:3000"
+
+    # SMTP — dùng để gửi thư mời họp.
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_sender_name: str = "VinaVoice"
+    meeting_invite_expire_minutes: int = Field(default=1440, ge=1, le=10080)
 
     # Redis — broker cho hàng đợi RQ (xem `src/queue.py`). Mặc định trỏ vào service
     # `redis` trong docker-compose.yml đã publish ra cổng 6379 của máy host.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { useCurrentUser } from "@/hooks/useAuth";
@@ -95,6 +95,7 @@ export function MeetingWorkspace() {
   const [isSharing, setIsSharing] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [copied, setCopied] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
   const [mediaError, setMediaError] = useState<string | null>(null);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [historyQuery, setHistoryQuery] = useState("");
@@ -288,10 +289,33 @@ export function MeetingWorkspace() {
     });
   }, [remoteStreams]);
 
-  const inviteLink = useMemo(() => {
-    if (!meeting || typeof window === "undefined") return "";
-    return `${window.location.origin}/dashboard/zoom?join=${encodeURIComponent(meeting.room_name)}`;
-  }, [meeting]);
+  async function copyRoomCode() {
+    try {
+      await navigator.clipboard.writeText(meeting?.room_name ?? "");
+      setCopied(true);
+      setToast("Đã sao chép mã phòng");
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setToast("Không thể sao chép mã phòng");
+    }
+  }
+
+  async function inviteByEmail() {
+    const recipient = inviteEmail.trim();
+    if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      setToast("Vui lòng nhập địa chỉ email hợp lệ");
+      return;
+    }
+    if (!meeting) return;
+
+    try {
+      await api.sendMeetingInvite(meeting.id, recipient);
+      setInviteEmail("");
+      setToast(`Đã gửi email mời tới ${recipient}`);
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không thể gửi email mời");
+    }
+  }
 
   function teardownMix() {
     try {
@@ -635,6 +659,13 @@ export function MeetingWorkspace() {
     }
   }
 
+  useEffect(() => {
+    if (searchParams.get("invite") !== "1" || !joinCode.trim()) return;
+    void handleJoin();
+    // Chỉ auto-join sau khi người dùng chủ động chấp nhận lời mời từ chuông thông báo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   async function toggleMute() {
     const next = !isMuted;
     setIsMuted(next);
@@ -955,8 +986,13 @@ export function MeetingWorkspace() {
         <div className="zoom-header-left">
           <span className="zoom-brand">🎙️ VinaVoice</span>
           <span className="zoom-code-pill">{meeting.room_name}</span>
-          <button type="button" className="zoom-ghost-btn" onClick={() => setShowInvite((v) => !v)}>
-            <Icon name="link" size={12}/> Mời
+          <button
+            type="button"
+            className="zoom-ghost-btn"
+            aria-expanded={showInvite}
+            onClick={() => setShowInvite((visible) => !visible)}
+          >
+            <Icon name="user-plus" size={14}/> Mời
           </button>
         </div>
         <div className="zoom-header-center">
@@ -978,32 +1014,43 @@ export function MeetingWorkspace() {
 
       {showInvite && (
         <div className="zoom-invite-anchor">
-          <div className="zoom-popup zoom-popup-wide" style={{ position: "relative", bottom: "auto", left: "auto", transform: "none" }}>
+          <section className="zoom-popup zoom-popup-wide zoom-invite-popup" aria-label="Mời tham gia cuộc họp">
             <div className="zoom-popup-head">
               <span>Mời tham gia</span>
               <button type="button" className="zoom-icon-btn" onClick={() => setShowInvite(false)}><Icon name="close" size={16}/></button>
             </div>
-            <div className="zoom-popup-body" style={{ display: "grid", gap: 12 }}>
-              <div className="zoom-hint-row" style={{ margin: 0 }}><span>Mã phòng</span><code>{meeting.room_name}</code></div>
-              <div className="zoom-field" style={{ margin: 0 }}>
-                <Icon name="link" size={12}/>
-                <span style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{inviteLink}</span>
+            <div className="zoom-popup-body zoom-invite-body">
+              <p className="zoom-invite-help">Gửi mã phòng để người nhận đăng nhập VinaVoice và tham gia cuộc họp.</p>
+              <div className="zoom-invite-code">
+                <span>Mã phòng</span>
+                <code>{meeting.room_name}</code>
               </div>
-              <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>Người kia đăng nhập tài khoản rồi dán mã phòng để vào. Ra/vào tự do; chỉ bạn (host) mới Kết thúc + lưu MP3.</p>
               <button
                 type="button"
-                className="zoom-primary"
-                style={{ background: copied ? "var(--success)" : undefined, boxShadow: "none" }}
-                onClick={() => {
-                  navigator.clipboard.writeText(inviteLink).catch(() => undefined);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                }}
+                className="zoom-invite-copy"
+                onClick={() => void copyRoomCode()}
               >
-                <Icon name={copied ? "check" : "copy"} size={15}/> {copied ? "Đã sao chép" : "Sao chép link"}
+                <Icon name={copied ? "check" : "copy"} size={15}/> {copied ? "Đã sao chép mã" : "Sao chép mã phòng"}
+              </button>
+              <div className="zoom-invite-divider"><span>hoặc mời qua email</span></div>
+              <label className="zoom-invite-email">
+                <span>Email người nhận</span>
+                <div className="zoom-field">
+                  <Icon name="mail" size={15}/>
+                  <input
+                    type="email"
+                    value={inviteEmail}
+                    onChange={(event) => setInviteEmail(event.target.value)}
+                    onKeyDown={(event) => event.key === "Enter" && void inviteByEmail()}
+                    placeholder="name@example.com"
+                  />
+                </div>
+              </label>
+              <button type="button" className="zoom-primary zoom-invite-email-button" onClick={() => void inviteByEmail()}>
+                <Icon name="mail" size={15}/> Gửi email mời
               </button>
             </div>
-          </div>
+          </section>
         </div>
       )}
 
