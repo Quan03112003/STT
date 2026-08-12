@@ -7,7 +7,7 @@ import { useCurrentUser } from "@/hooks/useAuth";
 import { api, ApiError, API_BASE_URL } from "@/lib/api";
 import { authStore } from "@/lib/authStore";
 import type { MeetingDetail, MeetingSummary } from "@/types/meeting";
-import { useMeetingRtc } from "./useMeetingRtc";
+import { useLiveKitRoom } from "./useLiveKitRoom";
 
 function initials(name: string) {
   return name.split(" ").map((w) => w[0]).slice(-2).join("").toUpperCase();
@@ -100,7 +100,8 @@ export function MeetingWorkspace() {
   const [historyQuery, setHistoryQuery] = useState("");
   const [historyLoading, setHistoryLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-
+  /** User đã mở WS / vào phòng thật (không tính đang prejoin) */
+  const [inCallIds, setInCallIds] = useState<Set<string>>(() => new Set());
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const prejoinVideoRef = useRef<HTMLVideoElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
@@ -109,10 +110,41 @@ export function MeetingWorkspace() {
   const mixConnectedRef = useRef<Set<string>>(new Set());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  /** Ghi riêng mic local → 1 file MP3 / người khi leave/end */
+  const speakerRecorderRef = useRef<MediaRecorder | null>(null);
+  const speakerChunksRef = useRef<Blob[]>([]);
+  /** Luôn trỏ stream hiện tại — tránh exitToLobby stale không stop được cam */
+  const localStreamRef = useRef<MediaStream | null>(null);
   /** true sau khi user chủ động rời/kết thúc — chặn poll kéo lại vào phòng */
   const leftSessionRef = useRef(false);
 
   const isHost = Boolean(user && meeting && meeting.host_id === user.id);
+
+  useEffect(() => {
+    localStreamRef.current = localStream;
+  }, [localStream]);
+
+  /** Tắt hẳn mic/cam (track.stop) — enabled=false vẫn để đèn webcam sáng. */
+  function stopLocalMediaHard() {
+    const stream = localStreamRef.current;
+    if (stream) {
+      stream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch { /* ignore */ }
+      });
+    }
+    localStreamRef.current = null;
+    setLocalStream(null);
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = null;
+      try { localVideoRef.current.load(); } catch { /* ignore */ }
+    }
+    if (prejoinVideoRef.current) {
+      prejoinVideoRef.current.srcObject = null;
+      try { prejoinVideoRef.current.load(); } catch { /* ignore */ }
+    }
+  }
 
   const reloadHistory = useCallback(async (q?: string) => {
     setHistoryLoading(true);
@@ -136,30 +168,43 @@ export function MeetingWorkspace() {
     return () => clearTimeout(t);
   }, [historyQuery, reloadHistory]);
 
+  /** Gọi disconnect LiveKit khi về lobby (hook khai báo sau). */
+  const disconnectLiveKitRef = useRef<() => Promise<void>>(async () => undefined);
+
   const exitToLobby = useCallback(() => {
     leftSessionRef.current = true;
     stopRecorderOnly();
-    localStream?.getTracks().forEach((t) => t.stop());
-    setLocalStream(null);
-    if (localVideoRef.current) localVideoRef.current.srcObject = null;
-    if (prejoinVideoRef.current) prejoinVideoRef.current.srcObject = null;
+    void disconnectLiveKitRef.current();
+    stopLocalMediaHard();
     teardownMix();
     setMeeting(null);
     setPendingMeeting(null);
     setPhase("lobby");
     setElapsed(0);
-  }, [localStream]);
+    setIsMuted(false);
+    setIsCamOff(false);
+    setInCallIds(new Set());
+  }, []);
 
   const onMeetingEnded = useCallback(() => {
+    const meetingId = meeting?.id;
     setToast("Chủ phòng đã kết thúc cuộc họp");
-    exitToLobby();
-    void reloadHistory();
-  }, [exitToLobby, reloadHistory]);
+    void (async () => {
+      if (meetingId) await uploadMySpeakerMp3(meetingId);
+      exitToLobby();
+      void reloadHistory();
+    })();
+  }, [exitToLobby, meeting?.id, reloadHistory]);
 
   const onPeerLeft = useCallback((peerId: string, fullName?: string) => {
     // Mất mạng / rời phòng → gỡ khỏi danh sách ngay (không treo "Đang kết nối...")
     const id = String(peerId);
     const leftAt = new Date().toISOString();
+    setInCallIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
     setMeeting((prev) => {
       if (!prev) return prev;
       return {
@@ -170,6 +215,24 @@ export function MeetingWorkspace() {
       };
     });
     setToast(`${fullName?.trim() || "Một thành viên"} đã thoát phòng`);
+  }, []);
+
+  const onPeerJoined = useCallback((peerId: string, fullName?: string) => {
+    // Vào phòng thật (WS) — hiện tile cam; clear left_at nếu vào lại
+    const id = String(peerId);
+    setInCallIds((prev) => new Set(prev).add(id));
+    setMeeting((prev) => {
+      if (!prev) return prev;
+      const exists = prev.participants.some((p) => String(p.user_id) === id);
+      if (!exists) return prev;
+      return {
+        ...prev,
+        participants: prev.participants.map((p) =>
+          String(p.user_id) === id ? { ...p, left_at: null } : p,
+        ),
+      };
+    });
+    if (fullName?.trim()) setToast(`${fullName.trim()} đã vào phòng`);
   }, []);
 
   const onPeerMedia = useCallback((peerId: string, state: { isMuted: boolean; isCameraOff: boolean }) => {
@@ -187,16 +250,43 @@ export function MeetingWorkspace() {
     });
   }, []);
 
-  const { remoteStreams, applyLocalMedia } = useMeetingRtc({
+  const onLiveKitError = useCallback((message: string) => {
+    setToast(message);
+    setMediaError(message);
+  }, []);
+
+  const { remoteStreams, applyLocalMedia, disconnect: disconnectLiveKit } = useLiveKitRoom({
     meetingId: meeting?.id ?? null,
     userId: user?.id ?? null,
     localStream,
-    // Chỉ nối WebRTC sau khi bấm "Vào phòng" từ hàng chờ
+    // Chỉ nối LiveKit sau khi bấm "Vào phòng" từ hàng chờ
     enabled: Boolean(phase === "meeting" && meeting && meeting.status === "live" && localStream && user?.id),
-    onMeetingEnded,
     onPeerLeft,
+    onPeerJoined,
     onPeerMedia,
+    onError: onLiveKitError,
   });
+
+  useEffect(() => {
+    disconnectLiveKitRef.current = disconnectLiveKit;
+  }, [disconnectLiveKit]);
+
+  // Có remote stream → chắc chắn đang in-call (phòng trường hợp miss peer-joined)
+  useEffect(() => {
+    const ids = Object.keys(remoteStreams);
+    if (!ids.length) return;
+    setInCallIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [remoteStreams]);
 
   const inviteLink = useMemo(() => {
     if (!meeting || typeof window === "undefined") return "";
@@ -286,6 +376,75 @@ export function MeetingWorkspace() {
     });
   }
 
+  function startSpeakerMicRecorder(stream: MediaStream | null) {
+    if (!stream?.getAudioTracks().length) return;
+    const existing = speakerRecorderRef.current;
+    if (existing && existing.state === "recording") return;
+    try {
+      if (existing && existing.state !== "inactive") existing.stop();
+    } catch { /* ignore */ }
+    speakerChunksRef.current = [];
+    const audioOnly = new MediaStream(stream.getAudioTracks());
+    const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus"
+      : MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "";
+    const recorder = mime
+      ? new MediaRecorder(audioOnly, { mimeType: mime })
+      : new MediaRecorder(audioOnly);
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) speakerChunksRef.current.push(event.data);
+    };
+    speakerRecorderRef.current = recorder;
+    try {
+      recorder.start(1000);
+    } catch {
+      speakerRecorderRef.current = null;
+    }
+  }
+
+  async function stopSpeakerMicBlob(): Promise<Blob | null> {
+    const recorder = speakerRecorderRef.current;
+    speakerRecorderRef.current = null;
+    if (!recorder) {
+      const chunks = speakerChunksRef.current;
+      speakerChunksRef.current = [];
+      return chunks.length ? new Blob(chunks, { type: "audio/webm" }) : null;
+    }
+    if (recorder.state === "inactive") {
+      const chunks = speakerChunksRef.current;
+      speakerChunksRef.current = [];
+      return chunks.length ? new Blob(chunks, { type: recorder.mimeType || "audio/webm" }) : null;
+    }
+    return new Promise((resolve) => {
+      recorder.onstop = () => {
+        const chunks = speakerChunksRef.current;
+        speakerChunksRef.current = [];
+        resolve(chunks.length ? new Blob(chunks, { type: recorder.mimeType || "audio/webm" }) : null);
+      };
+      try {
+        if (recorder.state === "recording") recorder.requestData();
+        recorder.stop();
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  /** Upload mic → server lưu `.../{meeting_id}/speakers/{user_id}.mp3` */
+  async function uploadMySpeakerMp3(meetingId: string) {
+    const blob = await stopSpeakerMicBlob();
+    if (!blob || blob.size < 100) return false;
+    try {
+      await api.uploadSpeakerMp3(meetingId, blob);
+      return true;
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không lưu được MP3 mic của bạn");
+      return false;
+    }
+  }
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 3200);
@@ -302,14 +461,25 @@ export function MeetingWorkspace() {
         const latest = await api.getMeeting(meetingId);
         if (leftSessionRef.current) return;
         if (latest.status === "ended") {
+          leftSessionRef.current = true;
+          setToast("Cuộc họp đã kết thúc");
+          await uploadMySpeakerMp3(meetingId);
           exitToLobby();
           void reloadHistory();
           return;
         }
         setMeeting(latest);
-      } catch {
-        // 403 sau khi leave → coi như đã thoát, về lobby
-        if (leftSessionRef.current) exitToLobby();
+      } catch (error) {
+        // 403/404: đã bị đá / không còn quyền → về lobby (không kẹt phòng chết)
+        if (leftSessionRef.current) {
+          exitToLobby();
+          return;
+        }
+        if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+          setToast("Bạn không còn trong phòng họp");
+          exitToLobby();
+          void reloadHistory();
+        }
       }
     }, 2500);
     return () => clearInterval(t);
@@ -344,6 +514,8 @@ export function MeetingWorkspace() {
       connectStreamToMix("local", localStream);
       if (!recorderRef.current) startHostAudioRecorder();
     }
+    // Mỗi người ghi mic riêng → 1 MP3 / user khi leave/end
+    if (localStream) startSpeakerMicRecorder(localStream);
   }, [phase, localStream, isHost, meeting?.id]);
 
   // Remote audio vào mix khi có peer mới (chỉ host ghi)
@@ -355,15 +527,17 @@ export function MeetingWorkspace() {
   }, [remoteStreams, isHost]);
 
   useEffect(() => () => {
-    localStream?.getTracks().forEach((t) => t.stop());
+    // Unmount trang — tắt cam/mic thật
+    stopLocalMediaHard();
     teardownMix();
   }, []);
 
   async function startLocalMedia() {
-    localStream?.getTracks().forEach((t) => t.stop());
+    stopLocalMediaHard();
     teardownMix();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      localStreamRef.current = stream;
       setLocalStream(stream);
       setMediaError(null);
       setIsMuted(false);
@@ -387,13 +561,14 @@ export function MeetingWorkspace() {
     void startLocalMedia();
   }
 
-  /** Từ hàng chờ bấm OK → vào phòng + bật WebRTC. */
+  /** Từ hàng chờ bấm OK → vào phòng + bật LiveKit. */
   async function confirmEnterMeeting() {
-    if (!pendingMeeting) return;
+    if (!pendingMeeting || !user?.id) return;
     const detail = pendingMeeting;
-    // Áp mic/cam prejoin lên track trước khi RTC addTrack
+    // Áp mic/cam prejoin lên track trước khi publish LiveKit
     localStream?.getAudioTracks().forEach((track) => { track.enabled = !isMuted; });
     localStream?.getVideoTracks().forEach((track) => { track.enabled = !isCamOff; });
+    setInCallIds(new Set([String(user.id)]));
     setMeeting(detail);
     setPendingMeeting(null);
     setPhase("meeting");
@@ -415,9 +590,7 @@ export function MeetingWorkspace() {
       else await api.leaveMeeting(detail.id);
     } catch { /* vẫn về lobby */ }
     finally {
-      localStream?.getTracks().forEach((t) => t.stop());
-      setLocalStream(null);
-      if (prejoinVideoRef.current) prejoinVideoRef.current.srcObject = null;
+      stopLocalMediaHard();
       setPendingMeeting(null);
       setMeeting(null);
       setPhase("lobby");
@@ -480,11 +653,19 @@ export function MeetingWorkspace() {
       };
     });
     try {
-      const latest = await api.updateMeetingMedia(meeting.id, { is_muted: next });
-      setMeeting(latest);
+      await api.updateMeetingMedia(meeting.id, { is_muted: next });
     } catch (error) {
       setIsMuted(!next);
       applyLocalMedia({ muted: !next });
+      setMeeting((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          participants: prev.participants.map((p) =>
+            String(p.user_id) === String(user.id) ? { ...p, is_muted: !next } : p,
+          ),
+        };
+      });
       setToast(error instanceof ApiError ? error.message : "Không cập nhật được mic");
     }
   }
@@ -506,11 +687,19 @@ export function MeetingWorkspace() {
       };
     });
     try {
-      const latest = await api.updateMeetingMedia(meeting.id, { is_camera_off: next });
-      setMeeting(latest);
+      await api.updateMeetingMedia(meeting.id, { is_camera_off: next });
     } catch (error) {
       setIsCamOff(!next);
       applyLocalMedia({ camOff: !next });
+      setMeeting((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          participants: prev.participants.map((p) =>
+            String(p.user_id) === String(user.id) ? { ...p, is_camera_off: !next } : p,
+          ),
+        };
+      });
       setToast(error instanceof ApiError ? error.message : "Không cập nhật được camera");
     }
   }
@@ -527,35 +716,34 @@ export function MeetingWorkspace() {
     }
   }
 
-  /** Thành viên rời phòng — báo server trước (WS + DB), rồi mới thoát UI. */
+  /** Thành viên rời phòng — lưu MP3 mic của mình, rồi leave. */
   async function handleLeave() {
     if (!meeting || leaving || ending) return;
     const meetingId = meeting.id;
     setLeaving(true);
     leftSessionRef.current = true;
     try {
-      // 1) Ghi left_at trên DB để host poll cũng thấy
+      await uploadMySpeakerMp3(meetingId);
       await api.leaveMeeting(meetingId);
     } catch (error) {
       setToast(error instanceof ApiError ? error.message : "Không rời được phòng");
     } finally {
-      // 2) Đóng WS/media → server broadcast peer-left (host nhận toast + gỡ tile)
       exitToLobby();
       setLeaving(false);
       void reloadHistory();
     }
   }
 
-  /** Chỉ chủ phòng: kết thúc cả phòng + lưu ghi âm MP3 — member nhận WS rồi auto out. */
+  /** Host kết thúc: lưu MP3 mic host + mix phòng; member cũng tự upload MP3 của họ. */
   async function handleEndMeeting() {
     if (!meeting || !isHost || ending || leaving) return;
     const meetingId = meeting.id;
     setEnding(true);
-    const blob = await stopHostAudioBlob();
     leftSessionRef.current = true;
+    const mixBlob = await stopHostAudioBlob();
     try {
-      // Gọi end TRƯỚC khi đóng WS host → broadcast meeting-ended tới mọi người còn trong phòng
-      await api.endMeeting(meetingId, blob);
+      await uploadMySpeakerMp3(meetingId);
+      await api.endMeeting(meetingId, mixBlob);
     } catch (error) {
       setToast(error instanceof ApiError ? error.message : "Không kết thúc được cuộc họp");
     } finally {
@@ -673,7 +861,7 @@ export function MeetingWorkspace() {
 
             <section className="zoom-history">
               <h2>Lịch sử ghi âm</h2>
-              <p>Chỉ hiện cuộc họp có file ghi âm MP3 (khi chủ phòng bấm Kết thúc).</p>
+              <p>File tổng (mix) khi chủ phòng Kết thúc. Hệ thống vẫn lưu ngầm MP3 từng người để xử lý sau.</p>
 
               <div className="zoom-history-toolbar">
                 <div className="zoom-field zoom-history-search">
@@ -744,7 +932,14 @@ export function MeetingWorkspace() {
 
   const activeParticipants = meeting.participants.filter((p) => !p.left_at);
   const me = activeParticipants.find((p) => p.user_id === user?.id);
-  const others = activeParticipants.filter((p) => p.user_id !== user?.id);
+  // Chỉ hiện tile cam người đã vào phòng thật (WS) — prejoin không còn "Đang kết nối..."
+  const othersInCall = activeParticipants.filter(
+    (p) => p.user_id !== user?.id && inCallIds.has(String(p.user_id)),
+  );
+  const waitingParticipants = activeParticipants.filter(
+    (p) => p.user_id !== user?.id && !inCallIds.has(String(p.user_id)),
+  );
+  const gridCount = 1 + othersInCall.length;
 
   return (
     <div className="zoom-root">
@@ -752,7 +947,7 @@ export function MeetingWorkspace() {
       {(ending || leaving) && (
         <div className="zoom-ending-overlay">
           <Icon name="loader" size={28} className="zoom-spin"/>
-          {ending ? "Đang lưu ghi âm MP3 & kết thúc họp..." : "Đang rời phòng..."}
+          {ending ? "Đang kết thúc & lưu ghi âm..." : "Đang rời phòng..."}
         </div>
       )}
 
@@ -765,7 +960,7 @@ export function MeetingWorkspace() {
           </button>
         </div>
         <div className="zoom-header-center">
-          <span>👥 <b style={{ color: "#fff" }}>{activeParticipants.length}</b> người</span>
+          <span>👥 <b style={{ color: "#fff" }}>{1 + othersInCall.length}</b> trong phòng{waitingParticipants.length > 0 ? ` · ${waitingParticipants.length} chờ vào` : ""}</span>
           <span className="zoom-sep-inline"/>
           <span style={{ fontFamily: "ui-monospace, monospace", color: "var(--text)" }}>⏱️ {formatClock(elapsed)}</span>
           {isHost && <span style={{ color: "var(--primary)", fontSize: 12 }}>● Đang ghi âm</span>}
@@ -818,7 +1013,7 @@ export function MeetingWorkspace() {
           <div
             className="zoom-grid"
             style={{
-              gridTemplateColumns: `repeat(${Math.min(activeParticipants.length || 1, 3)}, 1fr)`,
+              gridTemplateColumns: `repeat(${Math.min(gridCount || 1, 3)}, 1fr)`,
               gridTemplateRows: "1fr",
             }}
           >
@@ -838,26 +1033,28 @@ export function MeetingWorkspace() {
                   <div className="zoom-avatar" style={{ width: 80, height: 80, fontSize: 28, background: "linear-gradient(145deg, var(--primary), var(--primary-2))" }}>
                     {initials(me?.full_name || user?.full_name || "Bạn")}
                   </div>
-                  {isCamOff && <small style={{ position: "absolute", bottom: 36, color: "var(--muted)" }}>Camera tắt</small>}
+                  <small style={{ color: "#6b7385" }}>{isCamOff ? "Camera tắt" : "Đang mở camera..."}</small>
                 </div>
               )}
               <div className="zoom-name-tag">{me?.full_name || user?.full_name || "Bạn"} (Bạn){isHost ? " · Host" : ""}</div>
               {isMuted && <div className="zoom-mute-badge"><Icon name="mic-off" size={14}/></div>}
             </div>
 
-            {others.map((p) => {
+            {othersInCall.map((p) => {
               const stream = remoteStreams[String(p.user_id)];
-              const connecting = !stream && !p.is_camera_off;
+              const camOff = Boolean(p.is_camera_off);
+              const connecting = !stream && !camOff;
               return (
                 <div key={p.user_id} className="zoom-tile">
-                  <RemoteMedia stream={stream} camOff={p.is_camera_off} />
-                  {(p.is_camera_off || !stream) && (
-                    <div className="zoom-tile-inner" style={{ background: "linear-gradient(145deg, #f1eff8, #e8e6f0)" }}>
-                      <div className="zoom-avatar" style={{ width: 72, height: 72, fontSize: 24, background: p.is_host ? "var(--success)" : "linear-gradient(145deg, var(--primary), var(--primary-2))" }}>
+                  <RemoteMedia stream={stream} camOff={camOff} />
+                  {(camOff || !stream) && (
+                    <div className="zoom-tile-inner">
+                      <div className="zoom-avatar" style={{ width: 72, height: 72, fontSize: 24, background: p.is_host ? "#059669" : "#7C3AED" }}>
                         {initials(p.full_name)}
                       </div>
-                      {connecting && <small style={{ position: "absolute", bottom: 36, color: "var(--muted)" }}>Đang kết nối...</small>}
-                      {p.is_camera_off && <small style={{ position: "absolute", bottom: 36, color: "var(--muted)" }}>Camera tắt</small>}
+                      <small style={{ color: "#6b7385" }}>
+                        {camOff ? "Camera tắt" : connecting ? "Đang kết nối..." : ""}
+                      </small>
                     </div>
                   )}
                   <div className="zoom-name-tag">{p.full_name}{p.is_host ? " · Host" : ""}</div>
@@ -907,19 +1104,24 @@ export function MeetingWorkspace() {
               <button type="button" className="zoom-icon-btn" onClick={() => setShowMembers(false)}><Icon name="close" size={16}/></button>
             </div>
             <div style={{ maxHeight: 260, overflow: "auto", padding: "8px 0" }}>
-              {activeParticipants.map((p) => (
-                <div key={p.user_id} className="zoom-member-row">
-                  <div className="zoom-avatar" style={{ width: 32, height: 32, fontSize: 12, background: p.is_host ? "var(--success)" : "var(--primary)", flexShrink: 0 }}>{initials(p.full_name)}</div>
-                  <span style={{ flex: 1, minWidth: 0 }}>
-                    <b style={{ display: "block", fontSize: 13, color: "var(--text)" }}>{p.full_name}{p.user_id === user?.id ? " (Bạn)" : ""}</b>
-                    <small style={{ color: "var(--muted)" }}>{p.email}</small>
-                  </span>
-                  <span style={{ display: "flex", gap: 6, color: "#F23D4C" }}>
-                    {p.is_muted && <Icon name="mic-off" size={13}/>}
-                    {p.is_camera_off && <Icon name="video-off" size={13}/>}
-                  </span>
-                </div>
-              ))}
+              {activeParticipants.map((p) => {
+                const inCall = p.user_id === user?.id || inCallIds.has(String(p.user_id));
+                return (
+                  <div key={p.user_id} className="zoom-member-row">
+                    <div className="zoom-avatar" style={{ width: 32, height: 32, fontSize: 12, background: p.is_host ? "#059669" : "#2D7AFF", flexShrink: 0 }}>{initials(p.full_name)}</div>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <b style={{ display: "block", fontSize: 13, color: "#e5e7eb" }}>{p.full_name}{p.user_id === user?.id ? " (Bạn)" : ""}</b>
+                      <small style={{ color: inCall ? "#6b7385" : "#d97706" }}>
+                        {inCall ? p.email : "Đang chờ vào phòng…"}
+                      </small>
+                    </span>
+                    <span style={{ display: "flex", gap: 6, color: "#F23D4C" }}>
+                      {inCall && p.is_muted && <Icon name="mic-off" size={13}/>}
+                      {inCall && p.is_camera_off && <Icon name="video-off" size={13}/>}
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}

@@ -17,10 +17,12 @@ class Meeting(CreatedAtMixin, Base):
     host_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     room_name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+
     status: Mapped[MeetingStatus] = mapped_column(
         pg_enum(MeetingStatus, "meeting_status"), nullable=False, default=MeetingStatus.SCHEDULED
     )
     password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     recording_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -32,8 +34,6 @@ class Meeting(CreatedAtMixin, Base):
     messages: Mapped[list["MeetingMessage"]] = relationship(
         back_populates="meeting", cascade="all, delete-orphan", order_by="MeetingMessage.created_at"
     )
-
-
 class MeetingParticipant(Base):
     __tablename__ = "meeting_participants"
 

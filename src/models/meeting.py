@@ -71,3 +71,79 @@ class MeetingSummaryResponse(BaseModel):
     duration_sec: int = Field(default=0, description="Thời lượng (giây)")
     recording_url: str | None = Field(default=None, description="URL tải ghi âm nếu có")
     participant_count: int = Field(default=0, description="Số người đã tham gia")
+
+
+class LiveKitTokenResponse(BaseModel):
+    """Token để FE kết nối LiveKit Cloud (SFU)."""
+
+    token: str = Field(..., description="JWT AccessToken LiveKit")
+    url: str = Field(..., description="wss://… LiveKit server URL")
+    room_name: str = Field(..., description="Tên phòng LiveKit (= meetings.room_name)")
+    identity: str = Field(..., description="Participant identity (= user_id)")
+
+
+class MeetingSpeakerRecordingItem(BaseModel):
+    """1 file MP3 mic của đúng 1 người trong cuộc họp."""
+
+    user_id: uuid.UUID
+    full_name: str
+    is_host: bool
+    download_url: str
+    file_size_bytes: int | None = None
+    filename: str
+
+
+# ---- Transcript JSON (blocks → segments) — nguồn sự thật là `transcript_segments` ----
+
+
+class MeetingTranscriptSegmentIn(BaseModel):
+    """Một câu STT đưa vào DB (worker / demo ingest)."""
+
+    start_ms: int = Field(..., ge=0, description="Mốc bắt đầu (ms)")
+    end_ms: int = Field(..., ge=0, description="Mốc kết thúc (ms)")
+    text_raw: str = Field(..., min_length=1, description="Bản thô từ STT")
+    text_cleaned: str | None = Field(default=None, description="Bản sạch LLM; trống = chưa Curator")
+    speaker_label: str | None = Field(default=None, max_length=255, description="Nhãn hiển thị")
+    speaker_user_id: uuid.UUID | None = Field(default=None, description="User trong phòng (nếu map được)")
+    chunk_index: int | None = Field(default=None, ge=0, description="Index chunk STT (tuỳ chọn)")
+
+
+class IngestMeetingTranscriptRequest(BaseModel):
+    """Ghi đè toàn bộ transcript của cuộc họp bằng danh sách segment phẳng."""
+
+    segments: list[MeetingTranscriptSegmentIn] = Field(default_factory=list)
+
+
+class MeetingTranscriptSpeaker(BaseModel):
+    speaker_user_id: uuid.UUID
+    speaker_label: str
+    is_host: bool
+
+
+class MeetingTranscriptSegmentOut(BaseModel):
+    id: str = Field(..., description="Mã hiển thị theo thứ tự thời gian, vd S1")
+    start_ms: int
+    end_ms: int
+    text_raw: str
+    text_cleaned: str = ""
+    speaker_label: str | None = None
+    speaker_user_id: uuid.UUID | None = None
+
+
+class MeetingTranscriptBlock(BaseModel):
+    block_id: str
+    header: str
+    start_ms: int
+    end_ms: int
+    segments: list[MeetingTranscriptSegmentOut]
+
+
+class MeetingTranscriptResponse(BaseModel):
+    """JSON export: metadata + speakers + blocks (gom từ DB, không lưu bảng blocks)."""
+
+    meeting_id: uuid.UUID
+    title: str
+    total_duration_sec: int
+    status: str = Field(..., description="empty | processing | done")
+    speakers: list[MeetingTranscriptSpeaker] = Field(default_factory=list)
+    blocks: list[MeetingTranscriptBlock] = Field(default_factory=list)

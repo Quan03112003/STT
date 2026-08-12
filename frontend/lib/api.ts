@@ -2,7 +2,6 @@ import { authStore } from "@/lib/authStore";
 import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/types/auth";
 import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
 import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
-import type { MeetingDetail, MeetingMessage, MeetingSummary } from "@/types/meeting";
 import type {
   AudioJob,
   AudioPlaybackUrl,
@@ -11,9 +10,16 @@ import type {
   TranscriptEditRequest,
   TranscriptionResult,
 } from "@/types/voice";
+import type { DashboardOverview } from "@/types/dashboard";
 import type {
-  DashboardOverview,
-} from "@/types/dashboard";
+  LiveKitToken,
+  MeetingDetail,
+  MeetingMessage,
+  MeetingSpeakerRecording,
+  MeetingSummary,
+  MeetingTranscript,
+} from "@/types/meeting";
+
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 /**
@@ -374,4 +380,28 @@ sendVoiceMessage: async (
   deleteMeetingRecording: async (id: string) =>
     apiFetch<MeetingSummary>(`/api/v1/meetings/${id}/recording`, { method: "DELETE" }),
   meetingRecordingUrl: (id: string) => `${API_BASE_URL}/api/v1/meetings/${id}/recording`,
+  getLiveKitToken: async (id: string) =>
+    apiFetch<LiveKitToken>(`/api/v1/meetings/${id}/livekit-token`),
+  getMeetingTranscript: async (id: string) =>
+    apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript`),
+  uploadMeetingSpeakerAudio: async (id: string, audio: Blob, offsetMs = 0) => {
+    const form = new FormData();
+    form.append("audio", audio, `speaker-${id}.webm`);
+    const qs = offsetMs > 0 ? `?offset_ms=${offsetMs}` : "";
+    return apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript/audio${qs}`, {
+      method: "POST",
+      body: form,
+    });
+  },
+  /** Lưu MP3 mic riêng (1 người = 1 file), không STT. */
+  uploadSpeakerMp3: async (id: string, audio: Blob) => {
+    const form = new FormData();
+    form.append("audio", audio, `speaker-${id}.webm`);
+    return apiFetch<MeetingSpeakerRecording>(`/api/v1/meetings/${id}/speakers/audio`, {
+      method: "POST",
+      body: form,
+    });
+  },
+  listSpeakerRecordings: async (id: string) =>
+    apiFetch<MeetingSpeakerRecording[]>(`/api/v1/meetings/${id}/speakers`),
 };

@@ -123,6 +123,11 @@ class Settings(BaseSettings):
     # Nơi backend redirect người dùng về sau khi Google xác thực xong
     frontend_url: str = "http://localhost:3000"
 
+    # LiveKit Cloud (meeting SFU) — để trống thì app vẫn boot; endpoint token báo lỗi rõ
+    livekit_url: str = ""  # wss://xxxx.livekit.cloud
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
+
     @property
     def cookie_secure(self) -> bool:
         """Cookie chỉ gửi qua HTTPS khi chạy production."""
