@@ -2,7 +2,6 @@ import { authStore } from "@/lib/authStore";
 import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/types/auth";
 import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
 import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
-import type { TranscriptionResult } from "@/types/voice";
 import type {
   LiveKitToken,
   MeetingDetail,
@@ -11,7 +10,17 @@ import type {
   MeetingSummary,
   MeetingTranscript,
 } from "@/types/meeting";
-
+import type {
+  AudioJob,
+  AudioPlaybackUrl,
+  JobSummary,
+  JobTranscript,
+  TranscriptEditRequest,
+  TranscriptionResult,
+} from "@/types/voice";
+import type {
+  DashboardOverview,
+} from "@/types/dashboard";
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 /**
@@ -58,7 +67,11 @@ async function toError(response: Response): Promise<ApiError> {
 async function apiFetch<T>(path: string, init?: RequestInit, allowRetry = true): Promise<T> {
   let response = await rawFetch(path, init);
 
-  if (response.status === 401 && allowRetry && authStore.getToken()) {
+  // KHÔNG kiểm tra `authStore.getToken()` ở đây nữa. Trước kia có, và hậu quả là: chỉ cần
+  // một lần `authStore.clear()` chạy (do refresh hỏng tạm thời) là token trong memory mất,
+  // rồi MỌI 401 sau đó không thèm thử refresh nữa — phiên chết hẳn dù cookie vẫn còn hạn.
+  // Gọi refresh khi không có cookie cũng vô hại: server trả 401 và ta xử lý y như cũ.
+  if (response.status === 401 && allowRetry) {
     const renewed = await refreshSession();
     if (!renewed) throw await toError(response);
     response = await rawFetch(path, init);
@@ -70,23 +83,49 @@ async function apiFetch<T>(path: string, init?: RequestInit, allowRetry = true):
 }
 
 /**
+ * Lần refresh đang chạy dở, để mọi request cùng chờ chung một kết quả.
+ *
+ * BẮT BUỘC PHẢI GỘP, vì backend xoay vòng refresh token: mỗi lần đổi là thu hồi token cũ
+ * (`rotate_refresh_token`). Giao diện lại poll trạng thái job mỗi 2 giây, nên lúc access
+ * token hết hạn sẽ có nhiều request cùng nhận 401 một lúc. Nếu ai cũng tự gọi refresh:
+ *
+ *     A: refresh (cookie C0) -> server thu hồi C0, cấp C1
+ *     B: refresh (vẫn cầm C0, gửi trước khi C1 kịp về) -> "C0 đã thu hồi" -> 401
+ *        -> authStore.clear() -> AppShell thấy user=null -> đá về /login
+ *
+ * Tức là người dùng bị bắt đăng nhập lại dù refresh token còn hạn — đúng lỗi đang gặp.
+ */
+let dangLamMoiPhien: Promise<boolean> | null = null;
+
+/**
  * Đổi refresh cookie lấy access token mới và nạp vào `authStore`.
  * Trả `false` khi chưa đăng nhập / phiên đã hết — người gọi tự quyết định đá về `/login`.
  */
 export async function refreshSession(): Promise<boolean> {
   if (USE_MOCK_AUTH) return false;
-  try {
-    const response = await rawFetch("/api/v1/auth/refresh", { method: "POST" });
-    if (!response.ok) {
+  // Đã có người đang làm mới thì chờ ké, không gửi thêm request nào nữa.
+  if (dangLamMoiPhien) return dangLamMoiPhien;
+
+  dangLamMoiPhien = (async () => {
+    try {
+      const response = await rawFetch("/api/v1/auth/refresh", { method: "POST" });
+      if (!response.ok) {
+        authStore.clear();
+        return false;
+      }
+      const data = (await response.json()) as AuthResponse;
+      authStore.set(data.access_token, data.user);
+      return true;
+    } catch {
       authStore.clear();
       return false;
     }
-    const data = (await response.json()) as AuthResponse;
-    authStore.set(data.access_token, data.user);
-    return true;
-  } catch {
-    authStore.clear();
-    return false;
+  })();
+
+  try {
+    return await dangLamMoiPhien;
+  } finally {
+    dangLamMoiPhien = null;
   }
 }
 
@@ -143,8 +182,137 @@ export const api = {
   getConversationMembers: async (conversationId: string) => apiFetch<ConversationMembers>(`/api/v1/chat/conversations/${conversationId}/members`),
   addConversationMember: async (conversationId: string, userId: string) => apiFetch<ConversationMembers>(`/api/v1/chat/conversations/${conversationId}/members`, { method: "POST", body: JSON.stringify({ user_id: userId }) }),
   removeConversationMember: async (conversationId: string, userId: string) => apiFetch<void>(`/api/v1/chat/conversations/${conversationId}/members/${userId}`, { method: "DELETE" }),
-  getConversationMessages: async (conversationId: string) => apiFetch<ChatMessage[]>(`/api/v1/chat/conversations/${conversationId}/messages`),
-  sendConversationMessage: async (conversationId: string, content: string) => apiFetch<ChatMessage>(`/api/v1/chat/conversations/${conversationId}/messages`, { method: "POST", body: JSON.stringify({ content, type: "text" }) }),
+  getDashboardOverview:
+  async (): Promise<DashboardOverview> => {
+    return apiFetch<DashboardOverview>(
+      "/api/v1/dashboard/overview",
+    );
+  },
+  uploadVoiceJob: async (
+  file: File,
+  title?: string,
+): Promise<AudioJob> => {
+  const formData = new FormData();
+
+  formData.append(
+    "file",
+    file,
+  );
+
+  if (title?.trim()) {
+    formData.append(
+      "title",
+      title.trim(),
+    );
+  }
+
+  return apiFetch<AudioJob>(
+    "/api/v1/voice/jobs",
+    {
+      method: "POST",
+      body: formData,
+    },
+  );
+},
+
+  listVoiceJobs: async () =>
+    apiFetch<AudioJob[]>("/api/v1/voice/jobs"),
+
+  deleteVoiceJob: async (jobId: string) =>
+    apiFetch<void>(`/api/v1/voice/jobs/${jobId}`, { method: "DELETE" }),
+
+  /** Poll khi status = "processing" để lấy `progress_stage` mới nhất. */
+  getVoiceJob: async (jobId: string) =>
+    apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}`),
+
+  /**
+   * Hai hàm `start*` chỉ ĐẶT LỆNH — backend trả 202 ngay rồi chạy nền,
+   * không chờ STT/LLM xong. Phải poll `getVoiceJob` để biết lúc nào xong.
+   */
+  startTranscribe: async (jobId: string) =>
+    apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}/transcribe`, { method: "POST" }),
+
+  getVoiceTranscript: async (jobId: string) =>
+    apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/transcript`),
+
+  updateVoiceTranscript: async (jobId: string, payload: TranscriptEditRequest) =>
+    apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/transcript`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+
+  /** URL tạm để nghe file gốc — dùng khi cần xác định SPEAKER_0x là ai. */
+  getVoiceAudioUrl: async (jobId: string) =>
+    apiFetch<AudioPlaybackUrl>(`/api/v1/voice/jobs/${jobId}/audio-url`),
+
+  startSummarize: async (jobId: string) =>
+    apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}/summarize`, { method: "POST" }),
+
+  getVoiceSummary: async (jobId: string) =>
+    apiFetch<JobSummary>(`/api/v1/voice/jobs/${jobId}/summary`),
+ getConversationMessages: async (
+  conversationId: string,
+) =>
+  apiFetch<ChatMessage[]>(
+    `/api/v1/chat/conversations/${conversationId}/messages`,
+  ),
+
+sendConversationMessage: async (
+  conversationId: string,
+  content: string,
+) =>
+  apiFetch<ChatMessage>(
+    `/api/v1/chat/conversations/${conversationId}/messages`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        content,
+        type: "text",
+      }),
+    },
+  ),
+
+sendVoiceMessage: async (
+  conversationId: string,
+  audioBlob: Blob,
+  durationSec: number,
+): Promise<ChatMessage> => {
+  const mimeType = audioBlob.type || "audio/webm";
+
+  let extension = "webm";
+
+  if (mimeType.includes("mp4")) {
+    extension = "m4a";
+  } else if (mimeType.includes("mpeg")) {
+    extension = "mp3";
+  } else if (mimeType.includes("ogg")) {
+    extension = "ogg";
+  }
+
+  const audioFile = new File(
+    [audioBlob],
+    `voice-${Date.now()}.${extension}`,
+    {
+      type: mimeType,
+    },
+  );
+
+  const formData = new FormData();
+
+  formData.append("audio", audioFile);
+  formData.append(
+    "duration_sec",
+    String(Math.max(1, Math.round(durationSec))),
+  );
+
+  return apiFetch<ChatMessage>(
+    `/api/v1/chat/conversations/${conversationId}/voice-messages`,
+    {
+      method: "POST",
+      body: formData,
+    },
+  );
+},
 
   /**
    * Google dùng flow authorization code (claude.md §3) nên KHÔNG gọi bằng fetch:
@@ -188,7 +356,6 @@ export const api = {
   getJobs: async () => USE_MOCK ? (await wait(250), structuredClone(mockJobs)) : apiFetch<ProcessingJob[]>("/api/v1/admin/jobs"),
   retryJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/retry`, { method: "POST" }),
   cancelJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/cancel`, { method: "POST" }),
-
   listMeetings: async (params?: { q?: string; recordings_only?: boolean }) => {
     const query = new URLSearchParams();
     if (params?.q?.trim()) query.set("q", params.q.trim());

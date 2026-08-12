@@ -1,0 +1,151 @@
+{
+  "hop_sprint_mien_bac.json": [
+    {
+      "id": "S0",
+      "start_ms": 0,
+      "end_ms": 5200,
+      "text_raw": "rồi anh em vào họp thôi hôm nay mình rà lại tiến độ sprint ba",
+      "text_cleaned": "Rồi anh em vào họp thôi. Hôm nay mình rà lại tiến độ sprint 3."
+    },
+    {
+      "id": "S1",
+      "start_ms": 5200,
+      "end_ms": 10000,
+      "text_raw": "trước tiên phần bóc băng giọng nói anh tiến báo cáo giúp em",
+      "text_cleaned": "Trước tiên, phần bóc băng giọng nói anh Tiến báo cáo giúp em."
+    },
+    {
+      "id": "S2",
+      "start_ms": 10000,
+      "end_ms": 15500,
+      "text_raw": "dạ em đang phai tiu phô uýt pơ trên tập vi mờ đê rồi ạ",
+      "text_cleaned": "Dạ, em đang fine-tune phô uýt pơ trên tập vi mờ đê rồi ạ."
+    },
+    {
+      "id": "S3",
+      "start_ms": 15500,
+      "end_ms": 20000,
+      "text_raw": "hiện tại chỉ số vơ i a mờ đang khoảng hai mươi ba phần trăm",
+      "text_cleaned": "Hiện tại chỉ số WER đang khoảng 23%."
+    },
+    {
+      "id": "S4",
+      "start_ms": 20000,
+      "end_ms": 25000,
+      "text_raw": "so với bản gốc là ba mươi mốt nên cũng cải thiện được kha khá",
+      "text_cleaned": "So với bản gốc là 31% nên cũng cải thiện được kha khá."
+    },
+    {
+      "id": "S5",
+      "start_ms": 25000,
+      "end_ms": 28800,
+      "text_raw": "ok vậy khi nào thì bàn giao được cho bên tóm tắt",
+      "text_cleaned": "Ok, vậy khi nào thì bàn giao được cho bên tóm tắt?"
+    },
+    {
+      "id": "S6",
+      "start_ms": 28800,
+      "end_ms": 34000,
+      "text_raw": "em nghĩ khoảng cuối tuần sau tức là ngày mười lăm tháng chín ạ",
+      "text_cleaned": "Em nghĩ khoảng cuối tuần sau, tức là ngày 15/9 ạ."
+    },
+    {
+      "id": "S7",
+      "start_ms": 34000,
+      "end_ms": 38400,
+      "text_raw": "được rồi mình chốt hạn chót là mười lăm tháng chín nhé",
+      "text_cleaned": "Được rồi, mình chốt hạn chót là 15/9 nhé."
+    },
+    {
+      "id": "S8",
+      "start_ms": 38400,
+      "end_ms": 42000,
+      "text_raw": "còn phần tóm tắt thì hưng đang làm tới đâu rồi",
+      "text_cleaned": "Còn phần tóm tắt thì Hưng đang làm tới đâu rồi?"
+    },
+    {
+      "id": "S9",
+      "start_ms": 42000,
+      "end_ms": 47800,
+      "text_raw": "dạ em đang dựng con a giần cu rây tơ để làm sạch transcript trước",
+      "text_cleaned": "Dạ, em đang dựng con agent curator để làm sạch transcript trước."
+    },
+    {
+      "id": "S10",
+      "start_ms": 47800,
+      "end_ms": 51000,
+      "text_raw": "sau đó mới tới a na lít với cri tíc",
+      "text_cleaned": "Sau đó mới tới analyze với critique."
+    },
+    {
+      "id": "S11",
+      "start_ms": 51000,
+      "end_ms": 54500,
+      "text_raw": "quan trọng nhất là phải giữ được mốc thời gian",
+      "text_cleaned": "Quan trọng nhất là phải giữ được mốc thời gian."
+    },
+    {
+      "id": "S12",
+      "start_ms": 54500,
+      "end_ms": 58500,
+      "text_raw": "vì mất mốc thời gian thì không trích dẫn được nữa",
+      "text_cleaned": "Vì mất mốc thời gian thì không trích dẫn được nữa."
+    },
+    {
+      "id": "S13",
+      "start_ms": 58500,
+      "end_ms": 62000,
+      "text_raw": "à cái này em đọc trong tài liệu kiến trúc rồi ạ",
+      "text_cleaned": "À, cái này em đọc trong tài liệu kiến trúc rồi ạ."
+    },
+    {
+      "id": "S14",
+      "start_ms": 62000,
+      "end_ms": 67000,
+      "text_raw": "thế còn chi phí thì mình dùng đíp xích hay là âu pừn rao tơ",
+      "text_cleaned": "Thế còn chi phí thì mình dùng DeepSeek hay là OpenAI?"
+    },
+    {
+      "id": "S15",
+      "start_ms": 67000,
+      "end_ms": 72200,
+      "text_raw": "mình dùng đíp xích luôn đi vì đã có khoá rồi mà lại rẻ hơn",
+      "text_cleaned": "Mình dùng DeepSeek luôn đi, vì đã có khoá rồi mà lại rẻ hơn."
+    },
+    {
+      "id": "S16",
+      "start_ms": 72200,
+      "end_ms": 77000,
+      "text_raw": "nhưng mà đíp xích không có ép bét đinh nhé phải tự host",
+      "text_cleaned": "Nhưng mà DeepSeek không có embedding nhé, phải tự host."
+    },
+    {
+      "id": "S17",
+      "start_ms": 77000,
+      "end_ms": 80800,
+      "text_raw": "cái đó tính sau khi nào làm tới rắc thì tính",
+      "text_cleaned": "Cái đó tính sau, khi nào làm tới RAG thì tính."
+    },
+    {
+      "id": "S18",
+      "start_ms": 80800,
+      "end_ms": 86200,
+      "text_raw": "ờ còn ai lo phần triển khai lên rân đơ chưa thấy ai nhận",
+      "text_cleaned": "Ờ, còn ai lo phần triển khai lên Render chưa thấy ai nhận."
+    },
+    {
+      "id": "S19",
+      "start_ms": 86200,
+      "end_ms": 90500,
+      "text_raw": "cái này để tuần sau bàn tiếp nhé giờ hết giờ rồi",
+      "text_cleaned": "Cái này để tuần sau bàn tiếp nhé, giờ hết giờ rồi."
+    },
+    {
+      "id": "S20",
+      "start_ms": 90500,
+      "end_ms": 94000,
+      "text_raw": "ok cảm ơn mọi người mình kết thúc ở đây",
+      "text_cleaned": "Ok, cảm ơn mọi người, mình kết thúc ở đây."
+    }
+  ]
+}

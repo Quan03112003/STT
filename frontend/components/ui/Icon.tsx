@@ -53,6 +53,81 @@ const paths: Record<IconName, React.ReactNode> = {
   plus: <><path d="M12 5v14M5 12h14"/></>,
   mic: <><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5M8 22h8"/></>,
   send: <><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></>,
+  "mic-off": (
+  <>
+    <path d="M2 2l20 20"/>
+    <path d="M9 9v3a3 3 0 0 0 5.1 2.1"/>
+    <path d="M15 5.5V5a3 3 0 0 0-5.2-2"/>
+    <path d="M5 10a7 7 0 0 0 11 5.7M19 10v1M12 17v5M8 22h8"/>
+  </>
+),
+
+"video-off": (
+  <>
+    <path d="M2 2l20 20"/>
+    <path d="M10.5 5H17a2 2 0 0 1 2 2v6.5"/>
+    <path d="M17 17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 .5-1.3"/>
+    <path d="m17 10 4-3v6"/>
+  </>
+),
+
+monitor: (
+  <>
+    <rect x="2" y="3" width="20" height="14" rx="2"/>
+    <path d="M8 21h8M12 17v4"/>
+  </>
+),
+
+"monitor-off": (
+  <>
+    <path d="M2 2l20 20"/>
+    <path d="M6.5 6.5H4a2 2 0 0 0-2 2V15a2 2 0 0 0 2 2h12.5"/>
+    <path d="M22 12V8.5a2 2 0 0 0-2-2h-3"/>
+    <path d="M8 21h8M12 17v4"/>
+  </>
+),
+
+"phone-off": (
+  <>
+    <path d="M10.7 5.1a11 11 0 0 1 8.2 8.2"/>
+    <path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.4 2.6a2 2 0 0 1-.6 1.8l-1.7 1.7a16 16 0 0 0 3.4 4.1"/>
+    <path d="M2 2l20 20"/>
+  </>
+),
+
+user: (
+  <>
+    <circle cx="12" cy="8" r="4"/>
+    <path d="M4 20a8 8 0 0 1 16 0"/>
+  </>
+),
+
+loader: (
+  <>
+    <path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/>
+  </>
+),
+
+volume: (
+  <>
+    <path d="M11 5 6 9H2v6h4l5 4V5Z"/>
+    <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
+  </>
+),
+
+wifi: (
+  <>
+    <path d="M5 12.5a10 10 0 0 1 14 0"/>
+    <path d="M8.5 16a5 5 0 0 1 7 0"/>
+    <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>
+  </>
+),
+
+"chevron-down": (
+  <>
+    <path d="m6 9 6 6 6-6"/>
+  </>
+),
   copy: (
   <>
     <rect x="9" y="9" width="11" height="11" rx="2"/>
@@ -162,81 +237,6 @@ link: (
   </>
 ),
 
-"mic-off": (
-  <>
-    <path d="M2 2l20 20"/>
-    <path d="M9 9v3a3 3 0 0 0 5.1 2.1"/>
-    <path d="M15 5.5V5a3 3 0 0 0-5.2-2"/>
-    <path d="M5 10a7 7 0 0 0 11 5.7M19 10v1M12 17v5M8 22h8"/>
-  </>
-),
-
-"video-off": (
-  <>
-    <path d="M2 2l20 20"/>
-    <path d="M10.5 5H17a2 2 0 0 1 2 2v6.5"/>
-    <path d="M17 17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 .5-1.3"/>
-    <path d="m17 10 4-3v6"/>
-  </>
-),
-
-monitor: (
-  <>
-    <rect x="2" y="3" width="20" height="14" rx="2"/>
-    <path d="M8 21h8M12 17v4"/>
-  </>
-),
-
-"monitor-off": (
-  <>
-    <path d="M2 2l20 20"/>
-    <path d="M6.5 6.5H4a2 2 0 0 0-2 2V15a2 2 0 0 0 2 2h12.5"/>
-    <path d="M22 12V8.5a2 2 0 0 0-2-2h-3"/>
-    <path d="M8 21h8M12 17v4"/>
-  </>
-),
-
-"phone-off": (
-  <>
-    <path d="M10.7 5.1a11 11 0 0 1 8.2 8.2"/>
-    <path d="M22 16.9v3a2 2 0 0 1-2.2 2A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7l.4 2.6a2 2 0 0 1-.6 1.8l-1.7 1.7a16 16 0 0 0 3.4 4.1"/>
-    <path d="M2 2l20 20"/>
-  </>
-),
-
-user: (
-  <>
-    <circle cx="12" cy="8" r="4"/>
-    <path d="M4 20a8 8 0 0 1 16 0"/>
-  </>
-),
-
-loader: (
-  <>
-    <path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/>
-  </>
-),
-
-volume: (
-  <>
-    <path d="M11 5 6 9H2v6h4l5 4V5Z"/>
-    <path d="M15.5 8.5a5 5 0 0 1 0 7"/>
-  </>
-),
-
-wifi: (
-  <>
-    <path d="M5 12.5a10 10 0 0 1 14 0"/>
-    <path d="M8.5 16a5 5 0 0 1 7 0"/>
-    <circle cx="12" cy="20" r="1" fill="currentColor" stroke="none"/>
-  </>
-),
-
-"chevron-down": (
-  <>
-    <path d="m6 9 6 6 6-6"/>
-  </>
-),
 };
 
 export function Icon({ name, size = 20, ...props }: { name: IconName; size?: number } & SVGProps<SVGSVGElement>) {

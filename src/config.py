@@ -1,7 +1,7 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,13 +20,91 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     cors_origins: str = "http://localhost:3000"
 
-    # LLM
+    # Redis — broker cho hàng đợi RQ (xem `src/queue.py`). Mặc định trỏ vào service
+    # `redis` trong docker-compose.yml đã publish ra cổng 6379 của máy host.
+    redis_url: str = "redis://localhost:6379/0"
+    # Trần thời gian một job STT/tóm tắt được phép chạy trước khi RQ coi là chết.
+    # 2 tiếng, KHÔNG phải mặc định 180s của RQ: file 15 phút hiện mất 15-20 phút,
+    # để mặc định thì RQ giết ngang mọi job dài — xem docs/architecture/11 §1b.
+    rq_job_timeout: int = Field(default=7200, ge=60)
+    rq_max_retry: int = Field(default=2, ge=0, le=5)
+
+    mic_device_id: int | None = None
+
+    @field_validator("mic_device_id", mode="before")
+    @classmethod
+    def _empty_mic_to_none(cls, v: Any) -> Any:
+        if v is None or v == "":
+            return None
+        return v
+
+    # LLM: openai (DeepSeek — mặc định) | local (Qwen transformers) | ollama | gemini
+    # MẶC ĐỊNH LÀ DEEPSEEK, không phải Qwen local: các agent (Curator, Analyst, Critic...)
+    # đều cần structured output, mà LocalQwenChat chưa hỗ trợ. Ai muốn chạy Qwen local thì
+    # tự đặt LLM_PROVIDER=local + MODEL_NAME trong .env của mình.
+    llm_provider: Literal["local", "ollama", "gemini", "openai"] = "openai"
+    google_api_key: str = ""
     openai_api_key: str = ""
-    model_name: str = "gpt-4o-mini"
-    llm_temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    # DeepSeek: https://api.deepseek.com | để trống = OpenAI gốc
+    openai_base_url: str = "https://api.deepseek.com"
+    # openai/DeepSeek: deepseek-chat | local: Qwen/Qwen2.5-3B-Instruct | ollama: asr-fixer
+    model_name: str = "deepseek-chat"
+    llm_temperature: float = Field(default=0.2, ge=0.0, le=2.0)
+    ollama_base_url: str = "http://127.0.0.1:11434"
+
+    # Whisper — mặc định PhoWhisper-medium GPU (họp VN)
+    whisper_model_size: str = "diepho/PhoWhisper-medium-ct2"
+    whisper_device: str = "cuda"  # cuda | cpu
+    whisper_compute_type: str = "int8_float16"  # GPU: int8_float16 | CPU: int8
+    whisper_language: str = "vi"
+    whisper_beam_size: int = Field(default=5, ge=1, le=10)
+    whisper_denoise: Literal["auto", "on", "off"] = "off"
+    # Preprocess threads (STT decode vẫn CUDA). Parallel với Sherpa: để 4
+    whisper_cpu_threads: int = Field(default=4, ge=1, le=32)
+
+    # Chạy STT ở đâu:
+    #   local — nạp PhoWhisper ngay trong worker (theo whisper_device: cuda | cpu)
+    #   modal — gửi file sang GPU thuê của Modal (xem modal_app.py)
+    # TÁCH RIÊNG khỏi `whisper_device` chứ không thêm giá trị "modal" vào đó: GPU nằm ở
+    # phía Modal, nên whisper_compute_type/whisper_cpu_threads vô nghĩa với máy local, và
+    # nhất là để không phá logic fallback _whisper_force_cpu của luồng CUDA.
+    # Máy Mac hưởng lợi kép khi dùng modal: CTranslate2 không chạy được GPU của Apple, mà
+    # STT đi xa còn giải phóng toàn bộ CPU local cho sherpa chạy song song.
+    stt_backend: Literal["local", "modal"] = "local"
+    modal_app_name: str = "p034-stt-gpu"
+    modal_class_name: str = "PhoWhisperGPU"
+
+    # Diarization (sherpa-onnx) — tải bằng scripts/download_diarization_models.ps1
+    diarization_segmentation_model: str = (
+        "models/diarization/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"
+    )
+    diarization_embedding_model: str = (
+        "models/diarization/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+    )
+    # -1 = tự ước lượng số speaker qua threshold
+    diarization_num_speakers: int = Field(default=-1, ge=-1, le=20)
+    diarization_cluster_threshold: float = Field(default=0.5, ge=0.1, le=2.0)
+    # Gộp đoạn cùng speaker nếu cách nhau dưới ngưỡng (giây)
+    diarization_merge_gap_s: float = Field(default=0.8, ge=0.0, le=5.0)
+    # VAD khi STT cả file. Nhạc/hát: false
+    diarization_stt_vad: bool = True
+    # Diarize (CPU) + STT (GPU) song song → wall ≈ max(hai bên)
+    diarization_parallel: bool = True
+    # Sherpa ONNX threads (máy 8c/12t → 8 khi song song với Whisper)
+    diarization_num_threads: int = Field(default=8, ge=1, le=32)
 
     # Database
     database_url: str = "sqlite:///./data/app.db"
+    # Cloudflare R2
+    r2_account_id: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_bucket_name: str = ""
+    r2_presigned_url_expire_seconds: int = Field(
+        default=3600,
+        ge=60,
+        le=604800,
+    )
 
     # Vector Store
     chroma_persist_dir: str = "./data/chroma"

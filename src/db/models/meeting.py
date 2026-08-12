@@ -4,7 +4,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, Uuid
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, Uuid, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.enums import MeetingStatus, pg_enum
@@ -45,8 +45,11 @@ class MeetingParticipant(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    is_muted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    is_camera_off: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # server_default phải khớp migration b2c8e4f91a03, nếu không `alembic check` báo lệch mãi
+    is_muted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    is_camera_off: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     meeting: Mapped["Meeting"] = relationship(back_populates="participants")
 

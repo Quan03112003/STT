@@ -885,7 +885,7 @@ export function MeetingWorkspace() {
                 <div className="zoom-history-list">
                   {history.map((item) => (
                     <article key={item.id} className="zoom-history-item">
-                      <Icon name="audio" size={18} style={{ color: "#2D7AFF", flexShrink: 0 }}/>
+                      <Icon name="audio" size={18} style={{ color: "var(--primary)", flexShrink: 0 }}/>
                       <div>
                         <b>{item.title}</b>
                         <small>{item.room_name} · {formatDuration(item.duration_sec)} · {item.participant_count} người</small>
@@ -962,8 +962,8 @@ export function MeetingWorkspace() {
         <div className="zoom-header-center">
           <span>👥 <b style={{ color: "#fff" }}>{1 + othersInCall.length}</b> trong phòng{waitingParticipants.length > 0 ? ` · ${waitingParticipants.length} chờ vào` : ""}</span>
           <span className="zoom-sep-inline"/>
-          <span style={{ fontFamily: "ui-monospace, monospace", color: "#e8eaf0" }}>⏱️ {formatClock(elapsed)}</span>
-          {isHost && <span style={{ color: "#2D7AFF", fontSize: 12 }}>● Đang ghi âm</span>}
+          <span style={{ fontFamily: "ui-monospace, monospace", color: "var(--text)" }}>⏱️ {formatClock(elapsed)}</span>
+          {isHost && <span style={{ color: "var(--primary)", fontSize: 12 }}>● Đang ghi âm</span>}
         </div>
         {isHost ? (
           <button type="button" className="zoom-leave-btn" disabled={ending} onClick={() => void handleEndMeeting()}>
@@ -989,11 +989,11 @@ export function MeetingWorkspace() {
                 <Icon name="link" size={12}/>
                 <span style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{inviteLink}</span>
               </div>
-              <p style={{ margin: 0, fontSize: 12, color: "#6b7385" }}>Người kia đăng nhập tài khoản rồi dán mã phòng để vào. Ra/vào tự do; chỉ bạn (host) mới Kết thúc + lưu MP3.</p>
+              <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>Người kia đăng nhập tài khoản rồi dán mã phòng để vào. Ra/vào tự do; chỉ bạn (host) mới Kết thúc + lưu MP3.</p>
               <button
                 type="button"
                 className="zoom-primary"
-                style={{ background: copied ? "#059669" : undefined, boxShadow: "none" }}
+                style={{ background: copied ? "var(--success)" : undefined, boxShadow: "none" }}
                 onClick={() => {
                   navigator.clipboard.writeText(inviteLink).catch(() => undefined);
                   setCopied(true);
@@ -1030,10 +1030,10 @@ export function MeetingWorkspace() {
               )}
               {(isCamOff || !localStream) && (
                 <div className="zoom-tile-inner">
-                  <div className="zoom-avatar" style={{ width: 80, height: 80, fontSize: 28, background: "#2D7AFF" }}>
+                  <div className="zoom-avatar" style={{ width: 80, height: 80, fontSize: 28, background: "linear-gradient(145deg, var(--primary), var(--primary-2))" }}>
                     {initials(me?.full_name || user?.full_name || "Bạn")}
                   </div>
-                  <small style={{ color: "#6b7385" }}>{isCamOff ? "Camera tắt" : "Đang mở camera..."}</small>
+                  {isCamOff && <small style={{ position: "absolute", bottom: 36, color: "var(--muted)" }}>Camera tắt</small>}
                 </div>
               )}
               <div className="zoom-name-tag">{me?.full_name || user?.full_name || "Bạn"} (Bạn){isHost ? " · Host" : ""}</div>
@@ -1049,12 +1049,11 @@ export function MeetingWorkspace() {
                   <RemoteMedia stream={stream} camOff={camOff} />
                   {(camOff || !stream) && (
                     <div className="zoom-tile-inner">
-                      <div className="zoom-avatar" style={{ width: 72, height: 72, fontSize: 24, background: p.is_host ? "#059669" : "#7C3AED" }}>
+                      <div className="zoom-avatar" style={{ width: 72, height: 72, fontSize: 24, background: p.is_host ? "var(--success)" : "linear-gradient(145deg, var(--primary), var(--primary-2))" }}>
                         {initials(p.full_name)}
                       </div>
-                      <small style={{ color: "#6b7385" }}>
+                      <small style={{ position: "absolute", bottom: 36, color: "var(--muted)" }}>
                         {camOff ? "Camera tắt" : connecting ? "Đang kết nối..." : ""}
-                      </small>
                     </div>
                   )}
                   <div className="zoom-name-tag">{p.full_name}{p.is_host ? " · Host" : ""}</div>
@@ -1108,10 +1107,10 @@ export function MeetingWorkspace() {
                 const inCall = p.user_id === user?.id || inCallIds.has(String(p.user_id));
                 return (
                   <div key={p.user_id} className="zoom-member-row">
-                    <div className="zoom-avatar" style={{ width: 32, height: 32, fontSize: 12, background: p.is_host ? "#059669" : "#2D7AFF", flexShrink: 0 }}>{initials(p.full_name)}</div>
+                    <div className="zoom-avatar" style={{ width: 32, height: 32, fontSize: 12, background: p.is_host ? "var(--success)" : "var(--primary)", flexShrink: 0 }}>{initials(p.full_name)}</div>
                     <span style={{ flex: 1, minWidth: 0 }}>
-                      <b style={{ display: "block", fontSize: 13, color: "#e5e7eb" }}>{p.full_name}{p.user_id === user?.id ? " (Bạn)" : ""}</b>
-                      <small style={{ color: inCall ? "#6b7385" : "#d97706" }}>
+                      <b style={{ display: "block", fontSize: 13, color: "var(--text)" }}>{p.full_name}{p.user_id === user?.id ? " (Bạn)" : ""}</b>
+                      <small style={{ color: inCall ? "var(--muted)" : "#d97706" }}>
                         {inCall ? p.email : "Đang chờ vào phòng…"}
                       </small>
                     </span>

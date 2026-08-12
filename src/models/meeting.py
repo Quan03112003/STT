@@ -147,3 +147,4 @@ class MeetingTranscriptResponse(BaseModel):
     status: str = Field(..., description="empty | processing | done")
     speakers: list[MeetingTranscriptSpeaker] = Field(default_factory=list)
     blocks: list[MeetingTranscriptBlock] = Field(default_factory=list)
+

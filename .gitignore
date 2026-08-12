@@ -34,6 +34,9 @@ data/
 *.db
 *.sqlite3
 
+# Diarization / ONNX models (download via scripts)
+models/
+
 # Logs
 logs/
 *.log
@@ -62,3 +65,8 @@ yarn-error.log*
 # AI logs — tracked structure, ignored content
 .ai-log/*.jsonl
 .ai-log/archive/
+
+# Local only — do not commit
+CURSOR.md
+cursor.md
+.cursor/rules/karpathy-guidelines.mdc

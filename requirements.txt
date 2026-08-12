@@ -6,16 +6,42 @@ imageio-ffmpeg>=0.5.0
 pydantic>=2.10.0
 pydantic-settings>=2.7.0
 python-dotenv>=1.0.0
+# BẮT BUỘC cho UploadFile/Form (upload mp3, voice message). Thiếu nó FastAPI ném
+# RuntimeError ngay lúc import router — server không khởi động nổi, không phải lỗi runtime.
+python-multipart>=0.0.9
 
 # AI / LangChain
 langchain>=0.3.0
 langchain-openai>=0.3.0
+langchain-google-genai>=2.0.0
+langchain-ollama>=0.2.0
 langgraph>=0.2.0
+
+# bitsandbytes (4-bit) chỉ dùng được khi có CUDA — trên máy/worker không GPU thì
+# transformers tự chạy fp32/bf16 trên CPU, cài vẫn được nhưng không quantize.
+torch>=2.2.0
+transformers>=4.45.0
+accelerate>=0.34.0
+bitsandbytes>=0.43.0
+sentencepiece>=0.2.0
+
+# Speech-to-text (PhoWhisper qua faster-whisper) + khử tiếng ồn / nhạc nền
+faster-whisper>=1.0.0
+noisereduce>=3.0.0
+scipy>=1.11.0
+sounddevice>=0.5.0  # realtime mic STT
+soundfile>=0.12.0
+sherpa-onnx>=1.10.0  # speaker diarization (ONNX, nhẹ)
+
+# Dev: tạo audio test tiếng Việt (giọng vi-VN của Microsoft Edge)
+edge-tts>=6.1.0
 
 # Database
 sqlalchemy>=2.0.0
 alembic>=1.14.0
 psycopg2-binary>=2.9.0
+# pgvector: kiểu cột vector(1024) cho bảng `facts` (RAG)
+pgvector>=0.3.0
 
 # Auth (JWT + hash mật khẩu + Google OAuth2)
 pyjwt>=2.10.0
@@ -26,11 +52,23 @@ httpx>=0.28.0
 # LiveKit (mint AccessToken cho phòng họp SFU)
 livekit-api>=0.8.0
 
+# Object storage (Cloudflare R2 — tương thích S3 API)
+boto3>=1.35.0
+
+# Hàng đợi job nền (thay FastAPI BackgroundTasks — xem docs/architecture/11 §5)
+rq>=2.0.0
+redis>=5.2.0
+
 # Vector Store (uncomment as needed)
 # chromadb>=0.5.0
+
+# Thuê GPU đo PhoWhisper (chỉ dùng cho modal_app.py, không cần khi chạy production)
+modal>=0.64.0
 
 # Dev tools
 ruff>=0.8.0
 pytest>=8.0.0
+# Đo WER của STT trên ViMD — scripts/eval_wer.py
+jiwer>=3.0.0
 pytest-asyncio>=0.24.0
 httpx>=0.28.0

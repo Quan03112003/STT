@@ -47,12 +47,29 @@ export interface ChatMessage {
   sender_role: "user" | "group_ai" | "assistant_ai";
   type: "text" | "voice";
   content: string | null;
+
+  /**
+   * URL tạm thời do backend tạo từ Cloudflare R2.
+   * Chỉ có giá trị khi type = "voice".
+   */
+  audio_url: string | null;
+
+  /**
+   * Thời lượng file ghi âm theo giây.
+   */
+  audio_duration_sec: number | null;
+
   created_at: string;
   sender_name: string | null;
 }
 
 export type CreateConversationPayload =
-  | { participant_id: string }
-  | { member_ids: string[]; name?: string };
+  | {
+      participant_id: string;
+    }
+  | {
+      member_ids: string[];
+      name?: string;
+    };
 
 export type Message = ChatMessage;
