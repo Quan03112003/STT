@@ -19,6 +19,15 @@ class Settings(BaseSettings):
     app_host: str = "0.0.0.0"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     cors_origins: str = "http://localhost:3000"
+    frontend_url: str = "http://localhost:3000"
+
+    # SMTP — dùng để gửi thư mời họp.
+    smtp_host: str = ""
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_sender_name: str = "VinaVoice"
+    meeting_invite_expire_minutes: int = Field(default=1440, ge=1, le=10080)
 
     # Redis — broker cho hàng đợi RQ (xem `src/queue.py`). Mặc định trỏ vào service
     # `redis` trong docker-compose.yml đã publish ra cổng 6379 của máy host.
@@ -133,6 +142,11 @@ class Settings(BaseSettings):
     google_redirect_uri: str = "http://localhost:8000/api/v1/auth/google/callback"
     # Nơi backend redirect người dùng về sau khi Google xác thực xong
     frontend_url: str = "http://localhost:3000"
+
+    # LiveKit Cloud (meeting SFU) — để trống thì app vẫn boot; endpoint token báo lỗi rõ
+    livekit_url: str = ""  # wss://xxxx.livekit.cloud
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
 
     @property
     def cookie_secure(self) -> bool:

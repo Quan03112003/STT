@@ -1,0 +1,1212 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Icon } from "@/components/ui/Icon";
+import { useCurrentUser } from "@/hooks/useAuth";
+import { api, ApiError, API_BASE_URL } from "@/lib/api";
+import { authStore } from "@/lib/authStore";
+import type { MeetingDetail, MeetingSummary } from "@/types/meeting";
+import { useLiveKitRoom } from "./useLiveKitRoom";
+
+function initials(name: string) {
+  return name.split(" ").map((w) => w[0]).slice(-2).join("").toUpperCase();
+}
+
+function formatClock(sec: number) {
+  const h = Math.floor(sec / 3600).toString().padStart(2, "0");
+  const m = Math.floor((sec % 3600) / 60).toString().padStart(2, "0");
+  const s = (sec % 60).toString().padStart(2, "0");
+  return `${h}:${m}:${s}`;
+}
+
+function formatDuration(sec: number) {
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h) return `${h}g ${m}p`;
+  if (m) return `${m}p ${s}s`;
+  return `${s}s`;
+}
+
+/** Luôn giữ <video> khi có stream — tắt cam chỉ ẩn hình, KHÔNG unmount (tránh mất mic). */
+function RemoteMedia({ stream, camOff }: { stream?: MediaStream; camOff: boolean }) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (el.srcObject !== stream) {
+      el.srcObject = stream ?? null;
+    }
+    if (stream) void el.play().catch(() => undefined);
+  }, [stream]);
+  if (!stream) return null;
+  return (
+    <video
+      ref={ref}
+      className="zoom-local-video"
+      autoPlay
+      playsInline
+      // camOff: ẩn hình nhưng vẫn phát audio track trong cùng stream
+      style={{ opacity: camOff ? 0 : 1 }}
+    />
+  );
+}
+
+async function downloadRecording(meetingId: string, title: string) {
+  const token = authStore.getToken();
+  const response = await fetch(`${API_BASE_URL}/api/v1/meetings/${meetingId}/recording`, {
+    credentials: "include",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) throw new Error("Không tải được ghi âm");
+  const blob = await response.blob();
+  const ext = (response.headers.get("content-type") || "").includes("mpeg") ? "mp3" : "webm";
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${title || meetingId}.${ext}`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export function MeetingWorkspace() {
+  const user = useCurrentUser();
+  const searchParams = useSearchParams();
+  const [phase, setPhase] = useState<"lobby" | "prejoin" | "meeting">("lobby");
+  const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
+  const [pendingMeeting, setPendingMeeting] = useState<MeetingDetail | null>(null);
+  const [history, setHistory] = useState<MeetingSummary[]>([]);
+  const [tab, setTab] = useState<"create" | "join">(searchParams.get("join") ? "join" : "create");
+  const [title, setTitle] = useState("");
+  const [password, setPassword] = useState("");
+  const [joinCode, setJoinCode] = useState(searchParams.get("join") ?? "");
+  const [joinPass, setJoinPass] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [showMembers, setShowMembers] = useState(false);
+  const [showInvite, setShowInvite] = useState(false);
+  const [chatInput, setChatInput] = useState("");
+  const [leaving, setLeaving] = useState(false);
+  const [ending, setEnding] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isCamOff, setIsCamOff] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
+  const [elapsed, setElapsed] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [historyQuery, setHistoryQuery] = useState("");
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  /** User đã mở WS / vào phòng thật (không tính đang prejoin) */
+  const [inCallIds, setInCallIds] = useState<Set<string>>(() => new Set());
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const prejoinVideoRef = useRef<HTMLVideoElement | null>(null);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const mixDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
+  const mixConnectedRef = useRef<Set<string>>(new Set());
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  /** Ghi riêng mic local → 1 file MP3 / người khi leave/end */
+  const speakerRecorderRef = useRef<MediaRecorder | null>(null);
+  const speakerChunksRef = useRef<Blob[]>([]);
+  /** Luôn trỏ stream hiện tại — tránh exitToLobby stale không stop được cam */
+  const localStreamRef = useRef<MediaStream | null>(null);
+  /** true sau khi user chủ động rời/kết thúc — chặn poll kéo lại vào phòng */
+  const leftSessionRef = useRef(false);
+
+  const isHost = Boolean(user && meeting && meeting.host_id === user.id);
+
+  useEffect(() => {
+    localStreamRef.current = localStream;
+  }, [localStream]);
+
+  /** Tắt hẳn mic/cam (track.stop) — enabled=false vẫn để đèn webcam sáng. */
+  function stopLocalMediaHard() {
+    const stream = localStreamRef.current;
+    if (stream) {
+      stream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch { /* ignore */ }
+      });
+    }
+    localStreamRef.current = null;
+    setLocalStream(null);
+    if (localVideoRef.current) {
+      localVideoRef.current.srcObject = null;
+      try { localVideoRef.current.load(); } catch { /* ignore */ }
+    }
+    if (prejoinVideoRef.current) {
+      prejoinVideoRef.current.srcObject = null;
+      try { prejoinVideoRef.current.load(); } catch { /* ignore */ }
+    }
+  }
+
+  const reloadHistory = useCallback(async (q?: string) => {
+    setHistoryLoading(true);
+    try {
+      // Lịch sử gần đây: chỉ cuộc họp có file ghi âm
+      setHistory(await api.listMeetings({
+        q: q ?? historyQuery,
+        recordings_only: true,
+      }));
+    } catch {
+      setHistory([]);
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [historyQuery]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void reloadHistory(historyQuery);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [historyQuery, reloadHistory]);
+
+  /** Gọi disconnect LiveKit khi về lobby (hook khai báo sau). */
+  const disconnectLiveKitRef = useRef<() => Promise<void>>(async () => undefined);
+
+  const exitToLobby = useCallback(() => {
+    leftSessionRef.current = true;
+    stopRecorderOnly();
+    void disconnectLiveKitRef.current();
+    stopLocalMediaHard();
+    teardownMix();
+    setMeeting(null);
+    setPendingMeeting(null);
+    setPhase("lobby");
+    setElapsed(0);
+    setIsMuted(false);
+    setIsCamOff(false);
+    setInCallIds(new Set());
+  }, []);
+
+  const onMeetingEnded = useCallback(() => {
+    const meetingId = meeting?.id;
+    setToast("Chủ phòng đã kết thúc cuộc họp");
+    void (async () => {
+      if (meetingId) await uploadMySpeakerMp3(meetingId);
+      exitToLobby();
+      void reloadHistory();
+    })();
+  }, [exitToLobby, meeting?.id, reloadHistory]);
+
+  const onPeerLeft = useCallback((peerId: string, fullName?: string) => {
+    // Mất mạng / rời phòng → gỡ khỏi danh sách ngay (không treo "Đang kết nối...")
+    const id = String(peerId);
+    const leftAt = new Date().toISOString();
+    setInCallIds((prev) => {
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+    setMeeting((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        participants: prev.participants.map((p) =>
+          String(p.user_id) === id && !p.left_at ? { ...p, left_at: leftAt } : p,
+        ),
+      };
+    });
+    setToast(`${fullName?.trim() || "Một thành viên"} đã thoát phòng`);
+  }, []);
+
+  const onPeerJoined = useCallback((peerId: string, fullName?: string) => {
+    // Vào phòng thật (WS) — hiện tile cam; clear left_at nếu vào lại
+    const id = String(peerId);
+    setInCallIds((prev) => new Set(prev).add(id));
+    setMeeting((prev) => {
+      if (!prev) return prev;
+      const exists = prev.participants.some((p) => String(p.user_id) === id);
+      if (!exists) return prev;
+      return {
+        ...prev,
+        participants: prev.participants.map((p) =>
+          String(p.user_id) === id ? { ...p, left_at: null } : p,
+        ),
+      };
+    });
+    if (fullName?.trim()) setToast(`${fullName.trim()} đã vào phòng`);
+  }, []);
+
+  const onPeerMedia = useCallback((peerId: string, state: { isMuted: boolean; isCameraOff: boolean }) => {
+    const id = String(peerId);
+    setMeeting((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        participants: prev.participants.map((p) =>
+          String(p.user_id) === id
+            ? { ...p, is_muted: state.isMuted, is_camera_off: state.isCameraOff }
+            : p,
+        ),
+      };
+    });
+  }, []);
+
+  const onLiveKitError = useCallback((message: string) => {
+    setToast(message);
+    setMediaError(message);
+  }, []);
+
+  const { remoteStreams, applyLocalMedia, disconnect: disconnectLiveKit } = useLiveKitRoom({
+    meetingId: meeting?.id ?? null,
+    userId: user?.id ?? null,
+    localStream,
+    // Chỉ nối LiveKit sau khi bấm "Vào phòng" từ hàng chờ
+    enabled: Boolean(phase === "meeting" && meeting && meeting.status === "live" && localStream && user?.id),
+    onPeerLeft,
+    onPeerJoined,
+    onPeerMedia,
+    onError: onLiveKitError,
+  });
+
+  useEffect(() => {
+    disconnectLiveKitRef.current = disconnectLiveKit;
+  }, [disconnectLiveKit]);
+
+  // Có remote stream → chắc chắn đang in-call (phòng trường hợp miss peer-joined)
+  useEffect(() => {
+    const ids = Object.keys(remoteStreams);
+    if (!ids.length) return;
+    setInCallIds((prev) => {
+      let changed = false;
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (!next.has(id)) {
+          next.add(id);
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [remoteStreams]);
+
+  async function copyRoomCode() {
+    try {
+      await navigator.clipboard.writeText(meeting?.room_name ?? "");
+      setCopied(true);
+      setToast("Đã sao chép mã phòng");
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setToast("Không thể sao chép mã phòng");
+    }
+  }
+
+  async function inviteByEmail() {
+    const recipient = inviteEmail.trim();
+    if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
+      setToast("Vui lòng nhập địa chỉ email hợp lệ");
+      return;
+    }
+    if (!meeting) return;
+
+    try {
+      await api.sendMeetingInvite(meeting.id, recipient);
+      setInviteEmail("");
+      setToast(`Đã gửi email mời tới ${recipient}`);
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không thể gửi email mời");
+    }
+  }
+
+  function teardownMix() {
+    try {
+      recorderRef.current?.state !== "inactive" && recorderRef.current?.stop();
+    } catch { /* ignore */ }
+    recorderRef.current = null;
+    mixConnectedRef.current.clear();
+    mixDestRef.current = null;
+    void audioCtxRef.current?.close().catch(() => undefined);
+    audioCtxRef.current = null;
+    chunksRef.current = [];
+  }
+
+  function stopRecorderOnly() {
+    try {
+      if (recorderRef.current && recorderRef.current.state !== "inactive") recorderRef.current.stop();
+    } catch { /* ignore */ }
+  }
+
+  function ensureMixPipeline() {
+    if (!isHost) return null;
+    if (!audioCtxRef.current) {
+      const ctx = new AudioContext();
+      audioCtxRef.current = ctx;
+      mixDestRef.current = ctx.createMediaStreamDestination();
+    }
+    return { ctx: audioCtxRef.current!, dest: mixDestRef.current! };
+  }
+
+  function connectStreamToMix(key: string, stream: MediaStream) {
+    if (!isHost || mixConnectedRef.current.has(key) || !stream.getAudioTracks().length) return;
+    const pipeline = ensureMixPipeline();
+    if (!pipeline) return;
+    try {
+      const source = pipeline.ctx.createMediaStreamSource(stream);
+      source.connect(pipeline.dest);
+      mixConnectedRef.current.add(key);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function startHostAudioRecorder() {
+    if (!isHost) return;
+    const pipeline = ensureMixPipeline();
+    if (!pipeline) return;
+    chunksRef.current = [];
+    const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus"
+      : MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "";
+    const recorder = mime
+      ? new MediaRecorder(pipeline.dest.stream, { mimeType: mime })
+      : new MediaRecorder(pipeline.dest.stream);
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) chunksRef.current.push(event.data);
+    };
+    recorderRef.current = recorder;
+    recorder.start(1000);
+  }
+
+  async function stopHostAudioBlob(): Promise<Blob | null> {
+    const recorder = recorderRef.current;
+    if (!recorder) {
+      const chunks = chunksRef.current;
+      chunksRef.current = [];
+      return chunks.length ? new Blob(chunks, { type: "audio/webm" }) : null;
+    }
+    if (recorder.state === "inactive") {
+      const chunks = chunksRef.current;
+      chunksRef.current = [];
+      return chunks.length ? new Blob(chunks, { type: recorder.mimeType || "audio/webm" }) : null;
+    }
+    return new Promise((resolve) => {
+      recorder.onstop = () => {
+        const chunks = chunksRef.current;
+        chunksRef.current = [];
+        resolve(chunks.length ? new Blob(chunks, { type: recorder.mimeType || "audio/webm" }) : null);
+      };
+      try { recorder.stop(); } catch { resolve(null); }
+    });
+  }
+
+  function startSpeakerMicRecorder(stream: MediaStream | null) {
+    if (!stream?.getAudioTracks().length) return;
+    const existing = speakerRecorderRef.current;
+    if (existing && existing.state === "recording") return;
+    try {
+      if (existing && existing.state !== "inactive") existing.stop();
+    } catch { /* ignore */ }
+    speakerChunksRef.current = [];
+    const audioOnly = new MediaStream(stream.getAudioTracks());
+    const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus"
+      : MediaRecorder.isTypeSupported("audio/webm")
+        ? "audio/webm"
+        : "";
+    const recorder = mime
+      ? new MediaRecorder(audioOnly, { mimeType: mime })
+      : new MediaRecorder(audioOnly);
+    recorder.ondataavailable = (event) => {
+      if (event.data.size > 0) speakerChunksRef.current.push(event.data);
+    };
+    speakerRecorderRef.current = recorder;
+    try {
+      recorder.start(1000);
+    } catch {
+      speakerRecorderRef.current = null;
+    }
+  }
+
+  async function stopSpeakerMicBlob(): Promise<Blob | null> {
+    const recorder = speakerRecorderRef.current;
+    speakerRecorderRef.current = null;
+    if (!recorder) {
+      const chunks = speakerChunksRef.current;
+      speakerChunksRef.current = [];
+      return chunks.length ? new Blob(chunks, { type: "audio/webm" }) : null;
+    }
+    if (recorder.state === "inactive") {
+      const chunks = speakerChunksRef.current;
+      speakerChunksRef.current = [];
+      return chunks.length ? new Blob(chunks, { type: recorder.mimeType || "audio/webm" }) : null;
+    }
+    return new Promise((resolve) => {
+      recorder.onstop = () => {
+        const chunks = speakerChunksRef.current;
+        speakerChunksRef.current = [];
+        resolve(chunks.length ? new Blob(chunks, { type: recorder.mimeType || "audio/webm" }) : null);
+      };
+      try {
+        if (recorder.state === "recording") recorder.requestData();
+        recorder.stop();
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+
+  /** Upload mic → server lưu `.../{meeting_id}/speakers/{user_id}.mp3` */
+  async function uploadMySpeakerMp3(meetingId: string) {
+    const blob = await stopSpeakerMicBlob();
+    if (!blob || blob.size < 100) return false;
+    try {
+      await api.uploadSpeakerMp3(meetingId, blob);
+      return true;
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không lưu được MP3 mic của bạn");
+      return false;
+    }
+  }
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3200);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Poll thành viên / tin nhắn — bỏ qua nếu user đã rời phòng
+  useEffect(() => {
+    if (!meeting || meeting.status !== "live") return;
+    const meetingId = meeting.id;
+    const t = setInterval(async () => {
+      if (leftSessionRef.current) return;
+      try {
+        const latest = await api.getMeeting(meetingId);
+        if (leftSessionRef.current) return;
+        if (latest.status === "ended") {
+          leftSessionRef.current = true;
+          setToast("Cuộc họp đã kết thúc");
+          await uploadMySpeakerMp3(meetingId);
+          exitToLobby();
+          void reloadHistory();
+          return;
+        }
+        setMeeting(latest);
+      } catch (error) {
+        // 403/404: đã bị đá / không còn quyền → về lobby (không kẹt phòng chết)
+        if (leftSessionRef.current) {
+          exitToLobby();
+          return;
+        }
+        if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
+          setToast("Bạn không còn trong phòng họp");
+          exitToLobby();
+          void reloadHistory();
+        }
+      }
+    }, 2500);
+    return () => clearInterval(t);
+  }, [meeting?.id, meeting?.status, reloadHistory, exitToLobby]);
+
+  useEffect(() => {
+    if (!meeting || meeting.status !== "live") return;
+    const t = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [meeting?.id, meeting?.status]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [meeting?.messages, chatOpen]);
+
+  // Preview hàng chờ
+  useEffect(() => {
+    if (phase !== "prejoin" || !prejoinVideoRef.current) return;
+    prejoinVideoRef.current.srcObject = isCamOff ? null : localStream;
+    if (localStream && !isCamOff) void prejoinVideoRef.current.play().catch(() => undefined);
+  }, [phase, localStream, isCamOff]);
+
+  // Gắn local video trong phòng (luôn gắn stream; cam tắt chỉ ẩn bằng CSS) + mix ghi âm host
+  useEffect(() => {
+    if (phase !== "meeting") return;
+    const el = localVideoRef.current;
+    if (el && localStream) {
+      if (el.srcObject !== localStream) el.srcObject = localStream;
+      void el.play().catch(() => undefined);
+    }
+    if (localStream && isHost) {
+      connectStreamToMix("local", localStream);
+      if (!recorderRef.current) startHostAudioRecorder();
+    }
+    // Mỗi người ghi mic riêng → 1 MP3 / user khi leave/end
+    if (localStream) startSpeakerMicRecorder(localStream);
+  }, [phase, localStream, isHost, meeting?.id]);
+
+  // Remote audio vào mix khi có peer mới (chỉ host ghi)
+  useEffect(() => {
+    if (!isHost) return;
+    Object.entries(remoteStreams).forEach(([peerId, stream]) => {
+      connectStreamToMix(`remote:${peerId}`, stream);
+    });
+  }, [remoteStreams, isHost]);
+
+  useEffect(() => () => {
+    // Unmount trang — tắt cam/mic thật
+    stopLocalMediaHard();
+    teardownMix();
+  }, []);
+
+  async function startLocalMedia() {
+    stopLocalMediaHard();
+    teardownMix();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      localStreamRef.current = stream;
+      setLocalStream(stream);
+      setMediaError(null);
+      setIsMuted(false);
+      setIsCamOff(false);
+      return stream;
+    } catch {
+      setMediaError("Không bật được camera/mic — hãy cho phép quyền trình duyệt.");
+      setIsCamOff(true);
+      setIsMuted(true);
+      return null;
+    }
+  }
+
+  /** Sau tạo/join → hàng chờ (preview mic/cam), chưa vào phòng thật. */
+  function goToPrejoin(detail: MeetingDetail) {
+    leftSessionRef.current = false;
+    setPendingMeeting(detail);
+    setPhase("prejoin");
+    setChatOpen(false);
+    setElapsed(0);
+    void startLocalMedia();
+  }
+
+  /** Từ hàng chờ bấm OK → vào phòng + bật LiveKit. */
+  async function confirmEnterMeeting() {
+    if (!pendingMeeting || !user?.id) return;
+    const detail = pendingMeeting;
+    // Áp mic/cam prejoin lên track trước khi publish LiveKit
+    localStream?.getAudioTracks().forEach((track) => { track.enabled = !isMuted; });
+    localStream?.getVideoTracks().forEach((track) => { track.enabled = !isCamOff; });
+    setInCallIds(new Set([String(user.id)]));
+    setMeeting(detail);
+    setPendingMeeting(null);
+    setPhase("meeting");
+    setElapsed(0);
+    try {
+      await api.updateMeetingMedia(detail.id, { is_muted: isMuted, is_camera_off: isCamOff });
+    } catch { /* ignore */ }
+  }
+
+  /** Hủy hàng chờ: rời phòng đã tạo/join, về lobby. */
+  async function cancelPrejoin() {
+    if (!pendingMeeting || leaving) return;
+    const detail = pendingMeeting;
+    const isPendingHost = detail.host_id === user?.id;
+    setLeaving(true);
+    leftSessionRef.current = true;
+    try {
+      if (isPendingHost) await api.endMeeting(detail.id, null);
+      else await api.leaveMeeting(detail.id);
+    } catch { /* vẫn về lobby */ }
+    finally {
+      stopLocalMediaHard();
+      setPendingMeeting(null);
+      setMeeting(null);
+      setPhase("lobby");
+      setLeaving(false);
+      void reloadHistory();
+    }
+  }
+
+  async function handleCreate() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const detail = await api.createMeeting({
+        title: title.trim() || undefined,
+        password: password.trim() || undefined,
+      });
+      setBusy(false);
+      goToPrejoin(detail);
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không tạo được phòng");
+      setBusy(false);
+    }
+  }
+
+  async function handleJoin() {
+    if (busy) return;
+    if (!joinCode.trim()) {
+      setToast("Vui lòng nhập mã phòng");
+      return;
+    }
+    setBusy(true);
+    try {
+      const detail = await api.joinMeeting({
+        room_name: joinCode.trim().toUpperCase(),
+        password: joinPass.trim() || undefined,
+      });
+      setBusy(false);
+      goToPrejoin(detail);
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không tham gia được phòng");
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (searchParams.get("invite") !== "1" || !joinCode.trim()) return;
+    void handleJoin();
+    // Chỉ auto-join sau khi người dùng chủ động chấp nhận lời mời từ chuông thông báo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function toggleMute() {
+    const next = !isMuted;
+    setIsMuted(next);
+    // Prejoin: chỉ local stream. Meeting: stream + RTC senders (bên kia im ngay)
+    if (phase === "meeting") applyLocalMedia({ muted: next });
+    else localStream?.getAudioTracks().forEach((track) => { track.enabled = !next; });
+
+    if (phase !== "meeting" || !meeting || !user?.id) return;
+    setMeeting((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        participants: prev.participants.map((p) =>
+          String(p.user_id) === String(user.id) ? { ...p, is_muted: next } : p,
+        ),
+      };
+    });
+    try {
+      await api.updateMeetingMedia(meeting.id, { is_muted: next });
+    } catch (error) {
+      setIsMuted(!next);
+      applyLocalMedia({ muted: !next });
+      setMeeting((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          participants: prev.participants.map((p) =>
+            String(p.user_id) === String(user.id) ? { ...p, is_muted: !next } : p,
+          ),
+        };
+      });
+      setToast(error instanceof ApiError ? error.message : "Không cập nhật được mic");
+    }
+  }
+
+  async function toggleCam() {
+    const next = !isCamOff;
+    setIsCamOff(next);
+    if (phase === "meeting") applyLocalMedia({ camOff: next });
+    else localStream?.getVideoTracks().forEach((track) => { track.enabled = !next; });
+
+    if (phase !== "meeting" || !meeting || !user?.id) return;
+    setMeeting((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        participants: prev.participants.map((p) =>
+          String(p.user_id) === String(user.id) ? { ...p, is_camera_off: next } : p,
+        ),
+      };
+    });
+    try {
+      await api.updateMeetingMedia(meeting.id, { is_camera_off: next });
+    } catch (error) {
+      setIsCamOff(!next);
+      applyLocalMedia({ camOff: !next });
+      setMeeting((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          participants: prev.participants.map((p) =>
+            String(p.user_id) === String(user.id) ? { ...p, is_camera_off: !next } : p,
+          ),
+        };
+      });
+      setToast(error instanceof ApiError ? error.message : "Không cập nhật được camera");
+    }
+  }
+
+  async function handleSendChat() {
+    if (!meeting || !chatInput.trim()) return;
+    const content = chatInput.trim();
+    setChatInput("");
+    try {
+      const msg = await api.sendMeetingMessage(meeting.id, content);
+      setMeeting((prev) => (prev ? { ...prev, messages: [...prev.messages, msg] } : prev));
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không gửi được tin nhắn");
+    }
+  }
+
+  /** Thành viên rời phòng — lưu MP3 mic của mình, rồi leave. */
+  async function handleLeave() {
+    if (!meeting || leaving || ending) return;
+    const meetingId = meeting.id;
+    setLeaving(true);
+    leftSessionRef.current = true;
+    try {
+      await uploadMySpeakerMp3(meetingId);
+      await api.leaveMeeting(meetingId);
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không rời được phòng");
+    } finally {
+      exitToLobby();
+      setLeaving(false);
+      void reloadHistory();
+    }
+  }
+
+  /** Host kết thúc: lưu MP3 mic host + mix phòng; member cũng tự upload MP3 của họ. */
+  async function handleEndMeeting() {
+    if (!meeting || !isHost || ending || leaving) return;
+    const meetingId = meeting.id;
+    setEnding(true);
+    leftSessionRef.current = true;
+    const mixBlob = await stopHostAudioBlob();
+    try {
+      await uploadMySpeakerMp3(meetingId);
+      await api.endMeeting(meetingId, mixBlob);
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không kết thúc được cuộc họp");
+    } finally {
+      exitToLobby();
+      setEnding(false);
+      void reloadHistory();
+    }
+  }
+
+  // ── Hàng chờ kiểu Zoom: preview cam/mic rồi mới vào phòng ──
+  if (phase === "prejoin" && pendingMeeting) {
+    return (
+      <div className="zoom-root">
+        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        <div className="zoom-prejoin">
+          <div className="zoom-prejoin-card">
+            <div className="zoom-prejoin-head">
+              <h2>Sẵn sàng vào phòng?</h2>
+              <p>
+                <code>{pendingMeeting.room_name}</code>
+                <span> · {pendingMeeting.title}</span>
+              </p>
+            </div>
+
+            <div className="zoom-prejoin-preview">
+              {!isCamOff && localStream ? (
+                <video ref={prejoinVideoRef} className="zoom-prejoin-video" autoPlay muted playsInline />
+              ) : (
+                <div className="zoom-prejoin-avatar">
+                  <span>{initials(user?.full_name || "Bạn")}</span>
+                  <small>{isCamOff ? "Camera đang tắt" : (mediaError || "Đang mở camera...")}</small>
+                </div>
+              )}
+              <div className="zoom-prejoin-name">{user?.full_name || "Bạn"}</div>
+            </div>
+
+            <div className="zoom-prejoin-controls">
+              <button type="button" className={`zoom-ctrl ${isMuted ? "zoom-ctrl-active" : ""}`} onClick={() => void toggleMute()}>
+                <span className="zoom-ctrl-pad">{isMuted ? <Icon name="mic-off" size={18}/> : <Icon name="mic" size={18}/>}</span>
+                <span>{isMuted ? "Mic tắt" : "Mic bật"}</span>
+              </button>
+              <button type="button" className={`zoom-ctrl ${isCamOff ? "zoom-ctrl-active" : ""}`} onClick={() => void toggleCam()}>
+                <span className="zoom-ctrl-pad">{isCamOff ? <Icon name="video-off" size={18}/> : <Icon name="video" size={18}/>}</span>
+                <span>{isCamOff ? "Cam tắt" : "Cam bật"}</span>
+              </button>
+            </div>
+
+            <div className="zoom-prejoin-actions">
+              <button type="button" className="zoom-prejoin-cancel" disabled={leaving} onClick={() => void cancelPrejoin()}>
+                Hủy
+              </button>
+              <button type="button" className="zoom-primary zoom-prejoin-ok" disabled={leaving} onClick={() => void confirmEnterMeeting()}>
+                <Icon name="arrow" size={16}/> Vào phòng
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase !== "meeting" || !meeting) {
+    return (
+      <div className="zoom-root">
+        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        <div className="zoom-lobby">
+          <div className="zoom-lobby-grid">
+            <div className="zoom-card">
+              <div className="zoom-card-head">
+                <div className="emoji">🎙️</div>
+                <h1>VinaVoice</h1>
+                <p>Họp trực tuyến — thành viên là tài khoản đã đăng nhập</p>
+              </div>
+              <div className="zoom-card-body">
+                <div className="zoom-tabs">
+                  <button type="button" className={`zoom-tab ${tab === "create" ? "zoom-tab-active" : ""}`} onClick={() => setTab("create")}>Tạo phòng mới</button>
+                  <button type="button" className={`zoom-tab ${tab === "join" ? "zoom-tab-active" : ""}`} onClick={() => setTab("join")}>Tham gia phòng</button>
+                </div>
+                {tab === "create" ? (
+                  <>
+                    <label className="zoom-label">Tiêu đề cuộc họp</label>
+                    <div className="zoom-field">
+                      <Icon name="video" size={15}/>
+                      <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={`Họp của ${user?.full_name ?? "bạn"}`}/>
+                    </div>
+                    <label className="zoom-label">Mật khẩu phòng (tuỳ chọn)</label>
+                    <div className="zoom-field">
+                      <span aria-hidden>🔒</span>
+                      <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••"/>
+                    </div>
+                    <button type="button" className="zoom-primary" disabled={busy} onClick={() => void handleCreate()}>
+                      {busy ? <><Icon name="loader" size={16} className="zoom-spin"/> Đang tạo...</> : <><Icon name="plus" size={16}/> Tạo phòng họp</>}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <label className="zoom-label">Mã phòng</label>
+                    <div className="zoom-field">
+                      <Icon name="link" size={15}/>
+                      <input value={joinCode} onChange={(e) => setJoinCode(e.target.value)} placeholder="PHONG-AB12-CD34" style={{ fontFamily: "ui-monospace, monospace" }}/>
+                    </div>
+                    <label className="zoom-label">Mật khẩu (nếu có)</label>
+                    <div className="zoom-field">
+                      <span aria-hidden>🔒</span>
+                      <input type="password" value={joinPass} onChange={(e) => setJoinPass(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void handleJoin()} placeholder="••••••"/>
+                    </div>
+                    <button type="button" className="zoom-primary" disabled={busy} onClick={() => void handleJoin()}>
+                      {busy ? <><Icon name="loader" size={16} className="zoom-spin"/> Đang vào...</> : <><Icon name="arrow" size={16}/> Tham gia ngay</>}
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="zoom-card-foot"><span>Đăng nhập: {user?.email ?? "chưa rõ"}</span></div>
+            </div>
+
+            <section className="zoom-history">
+              <h2>Lịch sử ghi âm</h2>
+              <p>File tổng (mix) khi chủ phòng Kết thúc. Hệ thống vẫn lưu ngầm MP3 từng người để xử lý sau.</p>
+
+              <div className="zoom-history-toolbar">
+                <div className="zoom-field zoom-history-search">
+                  <Icon name="search" size={15}/>
+                  <input
+                    value={historyQuery}
+                    onChange={(e) => setHistoryQuery(e.target.value)}
+                    placeholder="Tìm theo tên hoặc mã phòng..."
+                    aria-label="Tìm kiếm ghi âm cuộc họp"
+                  />
+                </div>
+              </div>
+
+              {historyLoading ? (
+                <div className="zoom-history-empty">Đang tải...</div>
+              ) : history.length === 0 ? (
+                <div className="zoom-history-empty">
+                  {historyQuery.trim() ? "Không tìm thấy ghi âm." : "Chưa có bản ghi âm nào."}
+                </div>
+              ) : (
+                <div className="zoom-history-list">
+                  {history.map((item) => (
+                    <article key={item.id} className="zoom-history-item">
+                      <Icon name="audio" size={18} style={{ color: "var(--primary)", flexShrink: 0 }}/>
+                      <div>
+                        <b>{item.title}</b>
+                        <small>{item.room_name} · {formatDuration(item.duration_sec)} · {item.participant_count} người</small>
+                      </div>
+                      <div className="zoom-history-actions">
+                        <button
+                          type="button"
+                          className="zoom-link-btn"
+                          onClick={() => void downloadRecording(item.id, item.title).catch((e) => setToast(String(e.message)))}
+                        >
+                          <Icon name="download" size={14}/> Tải
+                        </button>
+                        <button
+                          type="button"
+                          className="zoom-link-btn zoom-danger-btn"
+                          disabled={deletingId === item.id}
+                          onClick={() => {
+                            if (!window.confirm(`Xóa file ghi âm “${item.title}”?`)) return;
+                            setDeletingId(item.id);
+                            void api.deleteMeetingRecording(item.id)
+                              .then(() => {
+                                setToast("Đã xóa file ghi âm");
+                                void reloadHistory();
+                              })
+                              .catch((error) => {
+                                setToast(error instanceof ApiError ? error.message : "Không xóa được ghi âm");
+                              })
+                              .finally(() => setDeletingId(null));
+                          }}
+                        >
+                          <Icon name="trash" size={14}/> {deletingId === item.id ? "..." : "Xóa"}
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const activeParticipants = meeting.participants.filter((p) => !p.left_at);
+  const me = activeParticipants.find((p) => p.user_id === user?.id);
+  // Chỉ hiện tile cam người đã vào phòng thật (WS) — prejoin không còn "Đang kết nối..."
+  const othersInCall = activeParticipants.filter(
+    (p) => p.user_id !== user?.id && inCallIds.has(String(p.user_id)),
+  );
+  const waitingParticipants = activeParticipants.filter(
+    (p) => p.user_id !== user?.id && !inCallIds.has(String(p.user_id)),
+  );
+  const gridCount = 1 + othersInCall.length;
+
+  return (
+    <div className="zoom-root">
+      {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+      {(ending || leaving) && (
+        <div className="zoom-ending-overlay">
+          <Icon name="loader" size={28} className="zoom-spin"/>
+          {ending ? "Đang kết thúc & lưu ghi âm..." : "Đang rời phòng..."}
+        </div>
+      )}
+
+      <header className="zoom-header">
+        <div className="zoom-header-left">
+          <span className="zoom-brand">🎙️ VinaVoice</span>
+          <span className="zoom-code-pill">{meeting.room_name}</span>
+          <button
+            type="button"
+            className="zoom-ghost-btn"
+            aria-expanded={showInvite}
+            onClick={() => setShowInvite((visible) => !visible)}
+          >
+            <Icon name="user-plus" size={14}/> Mời
+          </button>
+        </div>
+        <div className="zoom-header-center">
+          <span>👥 <b style={{ color: "#fff" }}>{1 + othersInCall.length}</b> trong phòng{waitingParticipants.length > 0 ? ` · ${waitingParticipants.length} chờ vào` : ""}</span>
+          <span className="zoom-sep-inline"/>
+          <span style={{ fontFamily: "ui-monospace, monospace", color: "var(--text)" }}>⏱️ {formatClock(elapsed)}</span>
+          {isHost && <span style={{ color: "var(--primary)", fontSize: 12 }}>● Đang ghi âm</span>}
+        </div>
+        {isHost ? (
+          <button type="button" className="zoom-leave-btn" disabled={ending} onClick={() => void handleEndMeeting()}>
+            Kết thúc
+          </button>
+        ) : (
+          <button type="button" className="zoom-leave-btn" disabled={leaving} onClick={() => void handleLeave()}>
+            Rời phòng
+          </button>
+        )}
+      </header>
+
+      {showInvite && (
+        <div className="zoom-invite-anchor">
+          <section className="zoom-popup zoom-popup-wide zoom-invite-popup" aria-label="Mời tham gia cuộc họp">
+            <div className="zoom-popup-head">
+              <span>Mời tham gia</span>
+              <button type="button" className="zoom-icon-btn" onClick={() => setShowInvite(false)}><Icon name="close" size={16}/></button>
+            </div>
+            <div className="zoom-popup-body zoom-invite-body">
+              <p className="zoom-invite-help">Gửi mã phòng để người nhận đăng nhập VinaVoice và tham gia cuộc họp.</p>
+              <div className="zoom-invite-code">
+                <span>Mã phòng</span>
+                <code>{meeting.room_name}</code>
+              </div>
+              <button
+                type="button"
+                className="zoom-invite-copy"
+                onClick={() => void copyRoomCode()}
+              >
+                <Icon name={copied ? "check" : "copy"} size={15}/> {copied ? "Đã sao chép mã" : "Sao chép mã phòng"}
+              </button>
+              <div className="zoom-invite-divider"><span>hoặc mời qua email</span></div>
+              <label className="zoom-invite-email">
+                <span>Email người nhận</span>
+                <div className="zoom-field">
+                  <Icon name="mail" size={15}/>
+                  <input
+                    type="email"
+                    value={inviteEmail}
+                    onChange={(event) => setInviteEmail(event.target.value)}
+                    onKeyDown={(event) => event.key === "Enter" && void inviteByEmail()}
+                    placeholder="name@example.com"
+                  />
+                </div>
+              </label>
+              <button type="button" className="zoom-primary zoom-invite-email-button" onClick={() => void inviteByEmail()}>
+                <Icon name="mail" size={15}/> Gửi email mời
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      <div className="zoom-body">
+        <div className="zoom-video-area">
+          {mediaError && <div className="zoom-media-banner">{mediaError}</div>}
+          <div
+            className="zoom-grid"
+            style={{
+              gridTemplateColumns: `repeat(${Math.min(gridCount || 1, 3)}, 1fr)`,
+              gridTemplateRows: "1fr",
+            }}
+          >
+            <div className={`zoom-tile ${!isMuted ? "zoom-tile-active" : ""}`}>
+              {localStream && (
+                <video
+                  ref={localVideoRef}
+                  className="zoom-local-video"
+                  autoPlay
+                  muted
+                  playsInline
+                  style={{ opacity: isCamOff ? 0 : 1 }}
+                />
+              )}
+              {(isCamOff || !localStream) && (
+                <div className="zoom-tile-inner">
+                  <div className="zoom-avatar" style={{ width: 80, height: 80, fontSize: 28, background: "linear-gradient(145deg, var(--primary), var(--primary-2))" }}>
+                    {initials(me?.full_name || user?.full_name || "Bạn")}
+                  </div>
+                  <small style={{ color: "#6b7385" }}>{isCamOff ? "Camera tắt" : "Đang mở camera..."}</small>
+                </div>
+              )}
+              <div className="zoom-name-tag">{me?.full_name || user?.full_name || "Bạn"} (Bạn){isHost ? " · Host" : ""}</div>
+              {isMuted && <div className="zoom-mute-badge"><Icon name="mic-off" size={14}/></div>}
+            </div>
+
+            {othersInCall.map((p) => {
+              const stream = remoteStreams[String(p.user_id)];
+              const camOff = Boolean(p.is_camera_off);
+              const connecting = !stream && !camOff;
+              return (
+                <div key={p.user_id} className="zoom-tile">
+                  <RemoteMedia stream={stream} camOff={camOff} />
+                  {(camOff || !stream) && (
+                    <div className="zoom-tile-inner">
+                      <div className="zoom-avatar" style={{ width: 72, height: 72, fontSize: 24, background: p.is_host ? "#059669" : "#7C3AED" }}>
+                        {initials(p.full_name)}
+                      </div>
+                      <small style={{ color: "#6b7385" }}>
+                        {camOff ? "Camera tắt" : connecting ? "Đang kết nối..." : ""}
+                      </small>
+                    </div>
+                  )}
+                  <div className="zoom-name-tag">{p.full_name}{p.is_host ? " · Host" : ""}</div>
+                  {p.is_muted && <div className="zoom-mute-badge"><Icon name="mic-off" size={14}/></div>}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {chatOpen && (
+          <aside className="zoom-chat">
+            <div className="zoom-chat-head">
+              <span>Tin nhắn</span>
+              <button type="button" className="zoom-icon-btn" onClick={() => setChatOpen(false)}><Icon name="close" size={16}/></button>
+            </div>
+            <div className="zoom-chat-body">
+              {meeting.messages.map((msg) => {
+                const mine = msg.sender_id === user?.id;
+                return (
+                  <div key={msg.id} className={`zoom-msg ${mine ? "zoom-msg-me" : "zoom-msg-other"}`}>
+                    {!mine && <span className="zoom-msg-sender">{msg.sender_name}</span>}
+                    <div className="zoom-bubble">{msg.content}</div>
+                    <span className="zoom-msg-time">{new Date(msg.created_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}</span>
+                  </div>
+                );
+              })}
+              <div ref={chatEndRef}/>
+            </div>
+            <div className="zoom-chat-foot">
+              <div className="zoom-chat-input">
+                <input value={chatInput} onChange={(e) => setChatInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void handleSendChat()} placeholder="Nhập tin nhắn..."/>
+                <button type="button" className={`zoom-send ${chatInput.trim() ? "zoom-send-ready" : ""}`} onClick={() => void handleSendChat()}>
+                  <Icon name="send" size={14}/>
+                </button>
+              </div>
+            </div>
+          </aside>
+        )}
+      </div>
+
+      <div className="zoom-controls">
+        {showMembers && (
+          <div className="zoom-popup">
+            <div className="zoom-popup-head">
+              <span>Thành viên ({activeParticipants.length})</span>
+              <button type="button" className="zoom-icon-btn" onClick={() => setShowMembers(false)}><Icon name="close" size={16}/></button>
+            </div>
+            <div style={{ maxHeight: 260, overflow: "auto", padding: "8px 0" }}>
+              {activeParticipants.map((p) => {
+                const inCall = p.user_id === user?.id || inCallIds.has(String(p.user_id));
+                return (
+                  <div key={p.user_id} className="zoom-member-row">
+                    <div className="zoom-avatar" style={{ width: 32, height: 32, fontSize: 12, background: p.is_host ? "#059669" : "#2D7AFF", flexShrink: 0 }}>{initials(p.full_name)}</div>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <b style={{ display: "block", fontSize: 13, color: "#e5e7eb" }}>{p.full_name}{p.user_id === user?.id ? " (Bạn)" : ""}</b>
+                      <small style={{ color: inCall ? "#6b7385" : "#d97706" }}>
+                        {inCall ? p.email : "Đang chờ vào phòng…"}
+                      </small>
+                    </span>
+                    <span style={{ display: "flex", gap: 6, color: "#F23D4C" }}>
+                      {inCall && p.is_muted && <Icon name="mic-off" size={13}/>}
+                      {inCall && p.is_camera_off && <Icon name="video-off" size={13}/>}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        <button type="button" className={`zoom-ctrl ${isMuted ? "zoom-ctrl-active" : ""}`} onClick={() => void toggleMute()}>
+          <span className="zoom-ctrl-pad">{isMuted ? <Icon name="mic-off" size={18}/> : <Icon name="mic" size={18}/>}</span>
+          <span>{isMuted ? "Bật mic" : "Tắt mic"}</span>
+        </button>
+        <button type="button" className={`zoom-ctrl ${isCamOff ? "zoom-ctrl-active" : ""}`} onClick={() => void toggleCam()}>
+          <span className="zoom-ctrl-pad">{isCamOff ? <Icon name="video-off" size={18}/> : <Icon name="video" size={18}/>}</span>
+          <span>{isCamOff ? "Bật cam" : "Tắt cam"}</span>
+        </button>
+        <button type="button" className={`zoom-ctrl ${isSharing ? "zoom-ctrl-green" : ""}`} onClick={() => setIsSharing((v) => !v)}>
+          <span className="zoom-ctrl-pad">{isSharing ? <Icon name="monitor-off" size={18}/> : <Icon name="monitor" size={18}/>}</span>
+          <span>Chia sẻ</span>
+        </button>
+        <div className="zoom-sep"/>
+        <button type="button" className={`zoom-ctrl ${chatOpen ? "zoom-ctrl-blue" : ""}`} onClick={() => { setChatOpen((v) => !v); setShowMembers(false); }}>
+          <span className="zoom-ctrl-pad"><Icon name="chat" size={18}/></span>
+          <span>Chat</span>
+        </button>
+        <button type="button" className={`zoom-ctrl ${showMembers ? "zoom-ctrl-blue" : ""}`} onClick={() => setShowMembers((v) => !v)}>
+          <span className="zoom-ctrl-pad"><Icon name="users" size={18}/></span>
+          <span>Thành viên</span>
+        </button>
+        <div className="zoom-sep"/>
+        {isHost ? (
+          <button type="button" className="zoom-ctrl zoom-ctrl-danger" onClick={() => void handleEndMeeting()}>
+            <span className="zoom-ctrl-pad"><Icon name="phone-off" size={20}/></span>
+            <span>Kết thúc</span>
+          </button>
+        ) : (
+          <button type="button" className="zoom-ctrl zoom-ctrl-danger" onClick={() => void handleLeave()}>
+            <span className="zoom-ctrl-pad"><Icon name="phone-off" size={20}/></span>
+            <span>Rời phòng</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

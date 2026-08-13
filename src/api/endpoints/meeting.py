@@ -1,0 +1,462 @@
+"""Endpoints domain meeting → `/api/v1/meetings`."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import Any
+
+from fastapi import APIRouter, File, Query, UploadFile, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import FileResponse
+
+from src.api.deps import CurrentUser, DbSession
+from src.core.security import decode_access_token
+from src.db.enums import MeetingStatus
+from src.db.session import SessionLocal
+from src.models.common import ErrorResponse
+from src.models.meeting import (
+    CreateMeetingRequest,
+    IngestMeetingTranscriptRequest,
+    JoinMeetingRequest,
+    LiveKitTokenResponse,
+    MeetingMessageResponse,
+    MeetingInviteResponse,
+    MeetingResponse,
+    MeetingSpeakerRecordingItem,
+    MeetingSummaryResponse,
+    MeetingTranscriptResponse,
+    SendMeetingInviteRequest,
+    SendMeetingMessageRequest,
+    UpdateMeetingMediaRequest,
+)
+from src.services import livekit_service, meeting_service, meeting_speaker_service, meeting_transcript_service
+
+router = APIRouter(prefix="/meetings", tags=["Meetings"])
+
+
+class MeetingSignalManager:
+    """WebRTC signaling mesh theo từng phòng họp."""
+
+    def __init__(self) -> None:
+        # meeting_id -> user_id -> websocket
+        self._rooms: dict[str, dict[str, WebSocket]] = {}
+
+    async def connect(self, meeting_id: str, user_id: str, websocket: WebSocket) -> list[str]:
+        await websocket.accept()
+        room = self._rooms.setdefault(meeting_id, {})
+        old = room.get(user_id)
+        # Gắn socket mới TRƯỚC khi đóng socket cũ → finally cũ không tưởng nhầm user đã thoát
+        room[user_id] = websocket
+        peers = [peer_id for peer_id in room if peer_id != user_id]
+        if old is not None and old is not websocket:
+            try:
+                await old.close()
+            except Exception:
+                pass
+        return peers
+
+    def disconnect(self, meeting_id: str, user_id: str, websocket: WebSocket) -> None:
+        room = self._rooms.get(meeting_id)
+        if not room:
+            return
+        if room.get(user_id) is websocket:
+            room.pop(user_id, None)
+        if not room:
+            self._rooms.pop(meeting_id, None)
+
+    def has_user(self, meeting_id: str, user_id: str) -> bool:
+        room = self._rooms.get(meeting_id) or {}
+        return user_id in room
+
+    async def send_to(self, meeting_id: str, user_id: str, payload: dict[str, Any]) -> None:
+        room = self._rooms.get(meeting_id) or {}
+        socket = room.get(user_id)
+        if socket is None:
+            return
+        try:
+            await socket.send_json(payload)
+        except Exception:
+            pass
+
+    async def broadcast(self, meeting_id: str, payload: dict[str, Any], *, exclude: str | None = None) -> None:
+        room = self._rooms.get(meeting_id) or {}
+        for peer_id, socket in list(room.items()):
+            if exclude and peer_id == exclude:
+                continue
+            try:
+                await socket.send_json(payload)
+            except Exception:
+                pass
+
+
+signal_manager = MeetingSignalManager()
+
+
+@router.get(
+    "",
+    response_model=list[MeetingSummaryResponse],
+    summary="Lịch sử phòng họp / tìm kiếm ghi âm",
+)
+def list_meetings(
+    db: DbSession,
+    user: CurrentUser,
+    q: str | None = Query(default=None, description="Tìm theo tiêu đề hoặc mã phòng"),
+    recordings_only: bool = Query(default=False, description="Chỉ trả cuộc họp có file ghi âm"),
+) -> list[MeetingSummaryResponse]:
+    return meeting_service.list_my_meetings(db, user, q=q, recordings_only=recordings_only)
+
+
+@router.post(
+    "",
+    response_model=MeetingResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Tạo phòng họp mới",
+    responses={401: {"model": ErrorResponse}},
+)
+def create_meeting(payload: CreateMeetingRequest, db: DbSession, user: CurrentUser) -> MeetingResponse:
+    return meeting_service.create_meeting(db, user, payload.title, payload.password)
+
+
+@router.post(
+    "/join",
+    response_model=MeetingResponse,
+    summary="Tham gia phòng bằng mã + mật khẩu (user đã đăng nhập)",
+)
+def join_meeting(payload: JoinMeetingRequest, db: DbSession, user: CurrentUser) -> MeetingResponse:
+    return meeting_service.join_meeting(db, user, payload.room_name, payload.password)
+
+
+@router.post(
+    "/{meeting_id}/invite",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Gửi lời mời trong ứng dụng theo email tài khoản",
+    responses={400: {"model": ErrorResponse}, 403: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+def send_invitation(
+    meeting_id: uuid.UUID,
+    payload: SendMeetingInviteRequest,
+    db: DbSession,
+    user: CurrentUser,
+) -> None:
+    meeting_service.create_meeting_invitation(db, user, meeting_id, str(payload.email))
+
+
+@router.get("/invites", response_model=list[MeetingInviteResponse], summary="Lời mời họp của tôi")
+def list_my_invitations(db: DbSession, user: CurrentUser) -> list[MeetingInviteResponse]:
+    return meeting_service.list_my_meeting_invitations(db, user)
+
+
+@router.post("/invites/{invite_id}/accept", response_model=MeetingResponse, summary="Chấp nhận lời mời họp")
+def accept_invitation(invite_id: uuid.UUID, db: DbSession, user: CurrentUser) -> MeetingResponse:
+    return meeting_service.accept_meeting_invitation(db, user, invite_id)
+
+
+@router.get(
+    "/{meeting_id}",
+    response_model=MeetingResponse,
+    summary="Chi tiết phòng (thành viên + chat)",
+)
+def get_meeting(meeting_id: uuid.UUID, db: DbSession, user: CurrentUser) -> MeetingResponse:
+    return meeting_service.get_meeting(db, user, meeting_id)
+
+
+@router.post(
+    "/{meeting_id}/messages",
+    response_model=MeetingMessageResponse,
+    summary="Gửi tin nhắn trong phòng họp",
+)
+def send_message(
+    meeting_id: uuid.UUID,
+    payload: SendMeetingMessageRequest,
+    db: DbSession,
+    user: CurrentUser,
+) -> MeetingMessageResponse:
+    return meeting_service.send_message(db, user, meeting_id, payload.content)
+
+
+@router.patch(
+    "/{meeting_id}/media",
+    response_model=MeetingResponse,
+    summary="Cập nhật trạng thái mic/camera của mình",
+)
+async def update_media(
+    meeting_id: uuid.UUID,
+    payload: UpdateMeetingMediaRequest,
+    db: DbSession,
+    user: CurrentUser,
+) -> MeetingResponse:
+    result = meeting_service.update_media(db, user, meeting_id, payload.is_muted, payload.is_camera_off)
+    # Đồng bộ mic/cam realtime cho mọi người trong phòng (không chờ poll)
+    me = next((p for p in result.participants if p.user_id == user.id), None)
+    if me is not None:
+        await signal_manager.broadcast(
+            str(meeting_id),
+            {
+                "type": "media-state",
+                "userId": str(user.id),
+                "isMuted": me.is_muted,
+                "isCameraOff": me.is_camera_off,
+            },
+        )
+    return result
+
+
+@router.post(
+    "/{meeting_id}/leave",
+    response_model=MeetingResponse,
+    summary="Rời phòng (thành viên) — cuộc họp vẫn tiếp tục",
+)
+def leave_meeting(meeting_id: uuid.UUID, db: DbSession, user: CurrentUser) -> MeetingResponse:
+    return meeting_service.leave_meeting(db, user, meeting_id)
+
+
+@router.post(
+    "/{meeting_id}/end",
+    response_model=MeetingResponse,
+    summary="Chủ phòng kết thúc họp + upload ghi âm MP3",
+)
+async def end_meeting(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    recording: UploadFile | None = File(default=None),
+) -> MeetingResponse:
+    recording_bytes: bytes | None = None
+    filename: str | None = None
+    if recording is not None and recording.filename:
+        recording_bytes = await recording.read()
+        filename = recording.filename
+    result = meeting_service.end_meeting(db, user, meeting_id, recording_bytes, filename)
+    await signal_manager.broadcast(str(meeting_id), {"type": "meeting-ended"})
+    return result
+
+
+@router.get(
+    "/{meeting_id}/livekit-token",
+    response_model=LiveKitTokenResponse,
+    summary="Cấp LiveKit AccessToken để join phòng SFU",
+    responses={400: {"model": ErrorResponse}, 403: {"model": ErrorResponse}},
+)
+def get_livekit_token(meeting_id: uuid.UUID, db: DbSession, user: CurrentUser) -> LiveKitTokenResponse:
+    return livekit_service.create_meeting_token(db, user, meeting_id)
+
+
+@router.get(
+    "/{meeting_id}/transcript",
+    response_model=MeetingTranscriptResponse,
+    summary="Lấy transcript JSON (blocks → segments) từ DB",
+)
+def get_transcript(meeting_id: uuid.UUID, db: DbSession, user: CurrentUser) -> MeetingTranscriptResponse:
+    return meeting_transcript_service.get_meeting_transcript(db, user, meeting_id)
+
+
+@router.put(
+    "/{meeting_id}/transcript",
+    response_model=MeetingTranscriptResponse,
+    summary="Ghi đè transcript segments (STT worker / demo ingest)",
+)
+def put_transcript(
+    meeting_id: uuid.UUID,
+    payload: IngestMeetingTranscriptRequest,
+    db: DbSession,
+    user: CurrentUser,
+) -> MeetingTranscriptResponse:
+    return meeting_transcript_service.replace_meeting_transcript(db, user, meeting_id, payload)
+
+
+@router.post(
+    "/{meeting_id}/transcript/audio",
+    response_model=MeetingTranscriptResponse,
+    summary="Upload audio mic 1 người → STT → transcript_segments (speaker = user hiện tại)",
+)
+async def upload_speaker_transcript_audio(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    audio: UploadFile = File(..., description="Audio mic riêng (webm/mp3/wav)"),
+    offset_ms: int = Query(default=0, ge=0, description="Offset so với started_at cuộc họp (ms)"),
+) -> MeetingTranscriptResponse:
+    raw = await audio.read()
+    return meeting_transcript_service.ingest_speaker_audio(
+        db,
+        user,
+        meeting_id,
+        raw,
+        filename=audio.filename,
+        offset_ms=offset_ms,
+    )
+
+
+@router.post(
+    "/{meeting_id}/speakers/audio",
+    response_model=MeetingSpeakerRecordingItem,
+    summary="Upload mic của mình → lưu 1 file MP3 theo user",
+)
+async def upload_speaker_audio(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    audio: UploadFile = File(..., description="Audio mic riêng (webm/mp3)"),
+) -> MeetingSpeakerRecordingItem:
+    raw = await audio.read()
+    return meeting_speaker_service.save_speaker_mp3(
+        db, user, meeting_id, raw, filename=audio.filename
+    )
+
+
+@router.get(
+    "/{meeting_id}/speakers",
+    response_model=list[MeetingSpeakerRecordingItem],
+    summary="Danh sách file MP3 từng người trong cuộc họp",
+)
+def list_speaker_recordings(
+    meeting_id: uuid.UUID, db: DbSession, user: CurrentUser
+) -> list[MeetingSpeakerRecordingItem]:
+    return meeting_speaker_service.list_speaker_recordings(db, user, meeting_id)
+
+
+@router.get(
+    "/{meeting_id}/speakers/{speaker_user_id}/audio",
+    summary="Tải MP3 mic của một người",
+    responses={404: {"model": ErrorResponse}},
+)
+def download_speaker_audio(
+    meeting_id: uuid.UUID,
+    speaker_user_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+) -> FileResponse:
+    path = meeting_speaker_service.get_speaker_recording_path(db, user, meeting_id, speaker_user_id)
+    return FileResponse(
+        path,
+        media_type=meeting_service.recording_media_type(path),
+        filename=path.name,
+    )
+
+
+@router.get(
+    "/{meeting_id}/recording",
+    summary="Tải file ghi âm cuộc họp (MP3)",
+    responses={404: {"model": ErrorResponse}},
+)
+def download_recording(meeting_id: uuid.UUID, db: DbSession, user: CurrentUser) -> FileResponse:
+    path = meeting_service.get_recording_path(db, user, meeting_id)
+    return FileResponse(
+        path,
+        media_type=meeting_service.recording_media_type(path),
+        filename=path.name,
+    )
+
+
+@router.delete(
+    "/{meeting_id}/recording",
+    response_model=MeetingSummaryResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Xóa file ghi âm cuộc họp",
+    responses={404: {"model": ErrorResponse}},
+)
+def delete_recording(meeting_id: uuid.UUID, db: DbSession, user: CurrentUser) -> MeetingSummaryResponse:
+    return meeting_service.delete_recording(db, user, meeting_id)
+
+
+@router.websocket("/{meeting_id}/ws")
+async def meeting_ws(websocket: WebSocket, meeting_id: uuid.UUID) -> None:
+    """Kênh signaling WebRTC: offer/answer/ice giữa các user trong phòng."""
+    token = websocket.query_params.get("token")
+    if not token:
+        await websocket.close(code=1008)
+        return
+
+    try:
+        payload = decode_access_token(token)
+        user_id = str(payload.get("sub") or "")
+        if not user_id:
+            await websocket.close(code=1008)
+            return
+    except Exception:
+        await websocket.close(code=1008)
+        return
+
+    room_key = str(meeting_id)
+    with SessionLocal() as db:
+        from src.db.models import User
+
+        user = db.get(User, uuid.UUID(user_id))
+        if user is None:
+            await websocket.close(code=1008)
+            return
+        try:
+            meeting_service.get_meeting(db, user, meeting_id)
+        except Exception:
+            await websocket.close(code=1008)
+            return
+        full_name = user.full_name
+
+    peers = await signal_manager.connect(room_key, user_id, websocket)
+    await websocket.send_json({"type": "peers", "peers": peers})
+    await signal_manager.broadcast(
+        room_key,
+        {"type": "peer-joined", "userId": user_id, "fullName": full_name},
+        exclude=user_id,
+    )
+
+    try:
+        while True:
+            raw = await websocket.receive_text()
+            try:
+                message = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+
+            msg_type = message.get("type")
+            if msg_type == "signal":
+                target = str(message.get("to") or "")
+                if not target:
+                    continue
+                await signal_manager.send_to(
+                    room_key,
+                    target,
+                    {
+                        "type": "signal",
+                        "from": user_id,
+                        "data": message.get("data"),
+                    },
+                )
+            elif msg_type == "leave":
+                break
+    except WebSocketDisconnect:
+        pass
+    finally:
+        # Mất mạng / đóng tab / thoát WS thật (không còn socket khác)
+        # Reconnect: socket mới gắn trước khi đóng cũ → has_user vẫn true → bỏ qua
+        signal_manager.disconnect(room_key, user_id, websocket)
+        if signal_manager.has_user(room_key, user_id):
+            return
+
+        ended_for_all = False
+        with SessionLocal() as db:
+            from src.db.models import User
+
+            user = db.get(User, uuid.UUID(user_id))
+            if user is not None:
+                try:
+                    meeting = meeting_service._load_meeting(db, meeting_id)
+                    # Host mất kết nối → kết thúc cả phòng (tránh member kẹt phòng trống)
+                    if meeting.host_id == user.id and meeting.status == MeetingStatus.LIVE:
+                        meeting_service.end_meeting(db, user, meeting_id, None)
+                        ended_for_all = True
+                    else:
+                        meeting_service.leave_meeting(db, user, meeting_id)
+                except Exception:
+                    try:
+                        meeting_service.leave_meeting(db, user, meeting_id)
+                    except Exception:
+                        pass
+
+        if ended_for_all:
+            await signal_manager.broadcast(room_key, {"type": "meeting-ended"})
+        else:
+            await signal_manager.broadcast(
+                room_key,
+                {"type": "peer-left", "userId": user_id, "fullName": full_name},
+            )

@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import os
 import threading
 
 # Windows console (cp1252) không in được tiếng Việt — ép UTF-8 kẻo print sập worker lúc start.

@@ -10,9 +10,17 @@ import type {
   TranscriptEditRequest,
   TranscriptionResult,
 } from "@/types/voice";
+import type { DashboardOverview } from "@/types/dashboard";
 import type {
-  DashboardOverview,
-} from "@/types/dashboard";
+  LiveKitToken,
+  MeetingDetail,
+  MeetingMessage,
+  MeetingInvite,
+  MeetingSpeakerRecording,
+  MeetingSummary,
+  MeetingTranscript,
+} from "@/types/meeting";
+
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 /**
@@ -210,6 +218,9 @@ export const api = {
   listVoiceJobs: async () =>
     apiFetch<AudioJob[]>("/api/v1/voice/jobs"),
 
+  deleteVoiceJob: async (jobId: string) =>
+    apiFetch<void>(`/api/v1/voice/jobs/${jobId}`, { method: "DELETE" }),
+
   /** Poll khi status = "processing" để lấy `progress_stage` mới nhất. */
   getVoiceJob: async (jobId: string) =>
     apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}`),
@@ -356,4 +367,58 @@ sendVoiceMessage: async (
   getJobs: async () => USE_MOCK ? (await wait(250), structuredClone(mockJobs)) : apiFetch<ProcessingJob[]>("/api/v1/admin/jobs"),
   retryJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/retry`, { method: "POST" }),
   cancelJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/cancel`, { method: "POST" }),
+  listMeetings: async (params?: { q?: string; recordings_only?: boolean }) => {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set("q", params.q.trim());
+    if (params?.recordings_only) query.set("recordings_only", "true");
+    const qs = query.toString();
+    return apiFetch<MeetingSummary[]>(qs ? `/api/v1/meetings?${qs}` : "/api/v1/meetings");
+  },
+  createMeeting: async (payload: { title?: string; password?: string }) =>
+    apiFetch<MeetingDetail>("/api/v1/meetings", { method: "POST", body: JSON.stringify(payload) }),
+  joinMeeting: async (payload: { room_name: string; password?: string }) =>
+    apiFetch<MeetingDetail>("/api/v1/meetings/join", { method: "POST", body: JSON.stringify(payload) }),
+  sendMeetingInvite: async (id: string, email: string) =>
+    apiFetch<void>(`/api/v1/meetings/${id}/invite`, { method: "POST", body: JSON.stringify({ email }) }),
+  getMeetingInvites: async () => apiFetch<MeetingInvite[]>("/api/v1/meetings/invites"),
+  acceptMeetingInvite: async (inviteId: string) =>
+    apiFetch<MeetingDetail>(`/api/v1/meetings/invites/${inviteId}/accept`, { method: "POST" }),
+  getMeeting: async (id: string) => apiFetch<MeetingDetail>(`/api/v1/meetings/${id}`),
+  sendMeetingMessage: async (id: string, content: string) =>
+    apiFetch<MeetingMessage>(`/api/v1/meetings/${id}/messages`, { method: "POST", body: JSON.stringify({ content }) }),
+  updateMeetingMedia: async (id: string, payload: { is_muted?: boolean; is_camera_off?: boolean }) =>
+    apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/media`, { method: "PATCH", body: JSON.stringify(payload) }),
+  leaveMeeting: async (id: string) => apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/leave`, { method: "POST" }),
+  endMeeting: async (id: string, recording?: Blob | null) => {
+    const form = new FormData();
+    if (recording && recording.size > 0) form.append("recording", recording, `meeting-${id}.webm`);
+    return apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/end`, { method: "POST", body: form });
+  },
+  deleteMeetingRecording: async (id: string) =>
+    apiFetch<MeetingSummary>(`/api/v1/meetings/${id}/recording`, { method: "DELETE" }),
+  meetingRecordingUrl: (id: string) => `${API_BASE_URL}/api/v1/meetings/${id}/recording`,
+  getLiveKitToken: async (id: string) =>
+    apiFetch<LiveKitToken>(`/api/v1/meetings/${id}/livekit-token`),
+  getMeetingTranscript: async (id: string) =>
+    apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript`),
+  uploadMeetingSpeakerAudio: async (id: string, audio: Blob, offsetMs = 0) => {
+    const form = new FormData();
+    form.append("audio", audio, `speaker-${id}.webm`);
+    const qs = offsetMs > 0 ? `?offset_ms=${offsetMs}` : "";
+    return apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript/audio${qs}`, {
+      method: "POST",
+      body: form,
+    });
+  },
+  /** Lưu MP3 mic riêng (1 người = 1 file), không STT. */
+  uploadSpeakerMp3: async (id: string, audio: Blob) => {
+    const form = new FormData();
+    form.append("audio", audio, `speaker-${id}.webm`);
+    return apiFetch<MeetingSpeakerRecording>(`/api/v1/meetings/${id}/speakers/audio`, {
+      method: "POST",
+      body: form,
+    });
+  },
+  listSpeakerRecordings: async (id: string) =>
+    apiFetch<MeetingSpeakerRecording[]>(`/api/v1/meetings/${id}/speakers`),
 };
