@@ -8,12 +8,20 @@
 /** Khớp với `ChatRequest` trong src/models/chat.py */
 export interface ChatRequest {
   message: string;
+  conversation_id?: string | null;
+}
+
+export interface FactHit {
+  id: string;
+  type: string;
+  content: string;
 }
 
 /** Khớp với `ChatResponse` trong src/models/chat.py */
 export interface ChatResponse {
   response: string;
   analysis: string;
+  citations?: FactHit[];
 }
 
 export interface ConversationParticipant {
@@ -47,6 +55,7 @@ export interface ChatMessage {
   sender_role: "user" | "group_ai" | "assistant_ai";
   type: "text" | "voice";
   content: string | null;
+  citations?: FactHit[];
 
   /**
    * URL tạm thời do backend tạo từ Cloudflare R2.

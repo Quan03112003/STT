@@ -73,6 +73,13 @@ class Settings(BaseSettings):
     stt_backend: Literal["local", "modal"] = "local"
     modal_app_name: str = "p034-stt-gpu"
     modal_class_name: str = "PhoWhisperGPU"
+    # Environment trên dashboard: https://modal.com/apps/hung-ai-labs/main
+    modal_environment: str = "main"
+
+    # Embedding `facts.content`: local | modal (app CPU riêng, lab Hùng)
+    embedding_backend: Literal["local", "modal"] = "local"
+    modal_embed_app_name: str = "p034-embed"
+    modal_embed_class_name: str = "VietnameseEmbedder"
 
     # Diarization (sherpa-onnx) — tải bằng scripts/download_diarization_models.ps1
     diarization_segmentation_model: str = (

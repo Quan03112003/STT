@@ -50,6 +50,7 @@ export function useChat() {
           content: data.response,
           created_at: new Date().toISOString(),
           sender_name: "AI Companion",
+          citations: data.citations,
         } satisfies ChatMessage,
       ]);
     } catch (err) {

@@ -17,6 +17,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from src.agents.graph import agent
+from src.agents.nodes.query_rewriter import rewrite_query
+from src.agents.nodes.rag_answer import KHONG_CO_FACT, generate_rag_answer
 from src.core.exceptions import (
     BadRequestError,
     ConflictError,
@@ -41,9 +43,11 @@ from src.models.chat import (
     ConversationMembersResponse,
     ConversationParticipantResponse,
     ConversationSummaryResponse,
+    FactHit,
     MessageResponse,
     SendMessageRequest,
 )
+from src.services.retrieval import retrieve_facts
 from src.services.storage_service import (
     StorageError,
     get_storage_service,
@@ -52,19 +56,86 @@ from src.services.storage_service import (
 logger = get_logger(__name__)
 
 
-async def handle_chat(message: str) -> ChatResponse:
-    """Đưa tin nhắn của user qua LangGraph agent và trả về câu trả lời."""
+async def handle_chat(
+    message: str,
+    *,
+    db: Session | None = None,
+    user_id: uuid.UUID | None = None,
+    conversation_id: uuid.UUID | None = None,
+) -> ChatResponse:
+    """Chat RAG trên bảng `facts`. Không có db/user thì giữ agent stub (test cũ)."""
     logger.info("Xử lý chat, độ dài message=%d", len(message))
+
+    if db is not None and user_id is not None:
+        return await _handle_rag_chat(
+            db, user_id, message, conversation_id=conversation_id
+        )
 
     try:
         result = await agent.ainvoke({"query": message})
-    except Exception as exc:  # lỗi từ LLM / network
+    except Exception as exc:
         raise ExternalServiceError(f"Agent xử lý thất bại: {exc}") from exc
 
     return ChatResponse(
         response=result.get("response", ""),
         analysis=result.get("analysis", ""),
     )
+
+
+async def _handle_rag_chat(
+    db: Session,
+    user_id: uuid.UUID,
+    message: str,
+    *,
+    conversation_id: uuid.UUID | None,
+) -> ChatResponse:
+    if conversation_id is not None:
+        _get_conversation_for_user(db, user_id, conversation_id)
+
+    history = _lich_su_ngan(db, conversation_id) if conversation_id else ""
+    rewritten = await rewrite_query(message, history)
+    hits = retrieve_facts(db, user_id, rewritten, conversation_id=conversation_id)
+
+    citations = [
+        FactHit(id=h.id, type=h.type, content=h.content) for h in hits
+    ]
+    analysis = f"rewritten={rewritten}; facts={len(hits)}"
+
+    if not hits:
+        return ChatResponse(
+            response=KHONG_CO_FACT,
+            analysis=analysis,
+            citations=[],
+        )
+
+    lines = [f"[F{i}] ({h.type}) {h.content}" for i, h in enumerate(hits, start=1)]
+    try:
+        response = await generate_rag_answer(rewritten, "\n".join(lines))
+    except Exception as exc:
+        raise ExternalServiceError(f"Agent xử lý thất bại: {exc}") from exc
+
+    return ChatResponse(response=response, analysis=analysis, citations=citations)
+
+
+def _lich_su_ngan(db: Session, conversation_id: uuid.UUID, so_tin: int = 6) -> str:
+    rows = db.scalars(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.deleted_at.is_(None),
+            Message.type == MessageType.TEXT,
+            Message.content.is_not(None),
+        )
+        .order_by(Message.created_at.desc())
+        .limit(so_tin)
+    ).all()
+    if not rows:
+        return ""
+    lines = []
+    for m in reversed(list(rows)):
+        vai = "user" if m.sender_role == MessageSenderRole.USER else "ai"
+        lines.append(f"{vai}: {m.content}")
+    return "\n".join(lines)
 
 
 def list_conversations_for_user(db: Session, user_id: uuid.UUID) -> list[ConversationSummaryResponse]:

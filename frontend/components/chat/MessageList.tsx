@@ -391,9 +391,20 @@ export function MessageList({
                   }}
                 />
               ) : (
-                <p className="message-text">
-                  {message.content}
-                </p>
+                <>
+                  <p className="message-text">
+                    {message.content}
+                  </p>
+                  {message.citations && message.citations.length > 0 ? (
+                    <ul className="message-citations">
+                      {message.citations.map((c, i) => (
+                        <li key={c.id}>
+                          [F{i + 1}] {c.type}: {c.content}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </>
               )}
             </div>
           </div>

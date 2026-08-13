@@ -20,11 +20,25 @@ class ChatRequest(BaseModel):
         max_length=5000,
         description="Tin nhắn từ user",
     )
+    conversation_id: uuid.UUID | None = Field(
+        default=None,
+        description="Phạm vi hội thoại để lọc fact (ACL). Trống = toàn bộ fact user được xem.",
+    )
+
+
+class FactHit(BaseModel):
+    id: uuid.UUID = Field(..., description="ID dòng facts")
+    type: str = Field(..., description="decision | commitment | open_question | risk | info")
+    content: str = Field(..., description="Nội dung sự kiện")
 
 
 class ChatResponse(BaseModel):
     response: str = Field(..., description="Phản hồi từ agent")
     analysis: str = Field(default="", description="Phân tích nội bộ")
+    citations: list[FactHit] = Field(
+        default_factory=list,
+        description="Fact dùng để trả lời, đúng thứ tự [F1], [F2], ...",
+    )
 
 
 class ConversationParticipantResponse(BaseModel):
