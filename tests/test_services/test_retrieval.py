@@ -110,3 +110,71 @@ def test_retrieve_trong_hoi_thoai_van_thay_fact_audio_job(db_session):
 
     hits = retrieve_facts(db_session, alice.id, "DeepSeek", conversation_id=conv.id)
     assert [h.content for h in hits] == ["Alice chốt dùng DeepSeek cho P-034"]
+
+
+def test_retrieve_chi_fact_cua_dung_file(db_session):
+    alice = _user(db_session, "alice3@example.com")
+    job_a = AudioJob(
+        user_id=alice.id,
+        title="hop A",
+        source_object_key="a",
+        status=AudioJobStatus.DONE,
+    )
+    job_b = AudioJob(
+        user_id=alice.id,
+        title="hop B",
+        source_object_key="b",
+        status=AudioJobStatus.DONE,
+    )
+    db_session.add_all([job_a, job_b])
+    db_session.flush()
+    db_session.add_all(
+        [
+            Fact(
+                type=FactType.DECISION,
+                content="File A chốt dùng DeepSeek",
+                source_type=FactSourceType.AUDIO_JOB.value,
+                source_id=job_a.id,
+                created_at=datetime.now(UTC),
+            ),
+            Fact(
+                type=FactType.INFO,
+                content="File B ghi nhận ngân sách Modal 50 USD",
+                source_type=FactSourceType.AUDIO_JOB.value,
+                source_id=job_b.id,
+                created_at=datetime.now(UTC),
+            ),
+        ]
+    )
+    db_session.commit()
+
+    hits = retrieve_facts(db_session, alice.id, "chốt gì", job_id=job_a.id)
+    assert [h.content for h in hits] == ["File A chốt dùng DeepSeek"]
+
+    hits_b = retrieve_facts(db_session, alice.id, "Modal", job_id=job_b.id)
+    assert [h.content for h in hits_b] == ["File B ghi nhận ngân sách Modal 50 USD"]
+
+
+def test_retrieve_job_id_khong_lo_fact_nguoi_khac(db_session):
+    alice = _user(db_session, "alice4@example.com")
+    eve = _user(db_session, "eve4@example.com")
+    job = AudioJob(
+        user_id=alice.id,
+        title="hop alice",
+        source_object_key="k",
+        status=AudioJobStatus.DONE,
+    )
+    db_session.add(job)
+    db_session.flush()
+    db_session.add(
+        Fact(
+            type=FactType.DECISION,
+            content="Alice chốt dùng DeepSeek",
+            source_type=FactSourceType.AUDIO_JOB.value,
+            source_id=job.id,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db_session.commit()
+
+    assert retrieve_facts(db_session, eve.id, "DeepSeek", job_id=job.id) == []

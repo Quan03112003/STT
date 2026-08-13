@@ -16,9 +16,10 @@ from io import BytesIO
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from src.agents.formatting import ms_to_mmss
 from src.agents.graph import agent
 from src.agents.nodes.query_rewriter import rewrite_query
-from src.agents.nodes.rag_answer import KHONG_CO_FACT, generate_rag_answer
+from src.agents.nodes.rag_answer import KHONG_CO_FACT, KHONG_CO_FACT_FILE, generate_rag_answer
 from src.core.exceptions import (
     BadRequestError,
     ConflictError,
@@ -28,11 +29,14 @@ from src.core.exceptions import (
 )
 from src.core.logging import get_logger
 from src.db.enums import (
+    ClaimType,
     ConversationType,
     MessageSenderRole,
     MessageType,
 )
 from src.db.models import (
+    AudioJob,
+    Citation,
     Conversation,
     ConversationMember,
     Message,
@@ -62,13 +66,18 @@ async def handle_chat(
     db: Session | None = None,
     user_id: uuid.UUID | None = None,
     conversation_id: uuid.UUID | None = None,
+    job_id: uuid.UUID | None = None,
 ) -> ChatResponse:
     """Chat RAG trên bảng `facts`. Không có db/user thì giữ agent stub (test cũ)."""
     logger.info("Xử lý chat, độ dài message=%d", len(message))
 
     if db is not None and user_id is not None:
         return await _handle_rag_chat(
-            db, user_id, message, conversation_id=conversation_id
+            db,
+            user_id,
+            message,
+            conversation_id=conversation_id,
+            job_id=job_id,
         )
 
     try:
@@ -88,29 +97,56 @@ async def _handle_rag_chat(
     message: str,
     *,
     conversation_id: uuid.UUID | None,
+    job_id: uuid.UUID | None = None,
 ) -> ChatResponse:
-    if conversation_id is not None:
+    if job_id is not None:
+        _get_audio_job_for_user(db, user_id, job_id)
+    elif conversation_id is not None:
         _get_conversation_for_user(db, user_id, conversation_id)
 
     history = _lich_su_ngan(db, conversation_id) if conversation_id else ""
     rewritten = await rewrite_query(message, history)
-    hits = retrieve_facts(db, user_id, rewritten, conversation_id=conversation_id)
+    hits = retrieve_facts(
+        db,
+        user_id,
+        rewritten,
+        conversation_id=conversation_id if job_id is None else None,
+        job_id=job_id,
+    )
 
+    mocs = _moc_audio_theo_fact(db, [h.id for h in hits])
     citations = [
-        FactHit(id=h.id, type=h.type, content=h.content) for h in hits
+        FactHit(
+            id=h.id,
+            type=h.type,
+            content=h.content,
+            start_ms=mocs.get(h.id, (None, None))[0],
+            end_ms=mocs.get(h.id, (None, None))[1],
+        )
+        for h in hits
     ]
     analysis = f"rewritten={rewritten}; facts={len(hits)}"
+    if job_id is not None:
+        analysis += f"; job={job_id}"
 
     if not hits:
         return ChatResponse(
-            response=KHONG_CO_FACT,
+            response=KHONG_CO_FACT_FILE if job_id is not None else KHONG_CO_FACT,
             analysis=analysis,
             citations=[],
         )
 
-    lines = [f"[F{i}] ({h.type}) {h.content}" for i, h in enumerate(hits, start=1)]
+    lines = []
+    for i, h in enumerate(hits, start=1):
+        start_ms, _ = mocs.get(h.id, (None, None))
+        moc = f" @{ms_to_mmss(start_ms)}" if start_ms is not None else ""
+        lines.append(f"[F{i}] ({h.type}) {h.content}{moc}")
     try:
-        response = await generate_rag_answer(rewritten, "\n".join(lines))
+        response = await generate_rag_answer(
+            rewritten,
+            "\n".join(lines),
+            chi_mot_file=job_id is not None,
+        )
     except Exception as exc:
         raise ExternalServiceError(f"Agent xử lý thất bại: {exc}") from exc
 
@@ -637,6 +673,35 @@ def _get_last_message(db: Session, conversation_id: uuid.UUID | None) -> Message
         .order_by(Message.created_at.desc())
         .limit(1)
     )
+
+
+def _moc_audio_theo_fact(
+    db: Session, fact_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, tuple[int | None, int | None]]:
+    """Mốc audio sớm nhất của mỗi fact — trích nguồn cho UI chat."""
+    if not fact_ids:
+        return {}
+    rows = db.scalars(
+        select(Citation)
+        .where(
+            Citation.claim_type == ClaimType.FACT,
+            Citation.claim_id.in_(fact_ids),
+        )
+        .order_by(Citation.start_ms)
+    ).all()
+    mocs: dict[uuid.UUID, tuple[int | None, int | None]] = {}
+    for row in rows:
+        if row.claim_id in mocs or row.start_ms is None:
+            continue
+        mocs[row.claim_id] = (row.start_ms, row.end_ms)
+    return mocs
+
+
+def _get_audio_job_for_user(db: Session, user_id: uuid.UUID, job_id: uuid.UUID) -> AudioJob:
+    job = db.get(AudioJob, job_id)
+    if job is None or job.user_id != user_id:
+        raise NotFoundError("Không tìm thấy file")
+    return job
 
 
 def _get_conversation_for_user(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID) -> Conversation:

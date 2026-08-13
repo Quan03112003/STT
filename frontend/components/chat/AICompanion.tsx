@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useChat } from "@/hooks/useChat";
+import { formatMs } from "@/lib/utils";
 
 export function AICompanion() {
   const { messages, isLoading, error, sendMessage } = useChat();
@@ -49,7 +50,10 @@ export function AICompanion() {
                 <ul className="message-citations">
                   {message.citations.map((citation, index) => (
                     <li key={citation.id}>
-                      [F{index + 1}] {citation.type}: {citation.content}
+                      [F{index + 1}]
+                      {citation.start_ms != null ? ` ${formatMs(citation.start_ms)}` : ""}
+                      {" "}
+                      {citation.type}: {citation.content}
                     </li>
                   ))}
                 </ul>

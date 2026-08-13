@@ -24,12 +24,24 @@ class ChatRequest(BaseModel):
         default=None,
         description="Phạm vi hội thoại để lọc fact (ACL). Trống = toàn bộ fact user được xem.",
     )
+    job_id: uuid.UUID | None = Field(
+        default=None,
+        description="Chỉ hỏi sự kiện của đúng 1 file audio. Có job_id thì bỏ qua fact file khác.",
+    )
 
 
 class FactHit(BaseModel):
     id: uuid.UUID = Field(..., description="ID dòng facts")
     type: str = Field(..., description="decision | commitment | open_question | risk | info")
     content: str = Field(..., description="Nội dung sự kiện")
+    start_ms: int | None = Field(
+        default=None,
+        description="Mốc bắt đầu đoạn audio nguồn (ms), lấy từ citations",
+    )
+    end_ms: int | None = Field(
+        default=None,
+        description="Mốc kết thúc đoạn audio nguồn (ms)",
+    )
 
 
 class ChatResponse(BaseModel):

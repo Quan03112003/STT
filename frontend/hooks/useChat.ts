@@ -1,21 +1,20 @@
 "use client";
 
-/**
- * Custom hook: chứa STATE + LOGIC của màn chat, để component chỉ lo hiển thị.
- *
- * QUY ƯỚC: file hook đặt tên `use<Việc>.ts`, luôn có `"use client"` ở đầu,
- * export 1 hàm duy nhất trùng tên file.
- */
-
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
 import type { ChatMessage, Message } from "@/types/chat";
 
-export function useChat() {
+export function useChat(opts?: { jobId?: string | null }) {
+  const jobId = opts?.jobId ?? null;
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMessages([]);
+    setError(null);
+  }, [jobId]);
 
   const sendMessage = useCallback(async (content: string) => {
     const text = content.trim();
@@ -38,7 +37,7 @@ export function useChat() {
     ]);
 
     try {
-      const data = await api.sendChat(text);
+      const data = await api.sendChat(text, { jobId: jobId ?? undefined });
       setMessages((prev) => [
         ...prev,
         {
@@ -49,7 +48,7 @@ export function useChat() {
           type: "text",
           content: data.response,
           created_at: new Date().toISOString(),
-          sender_name: "AI Companion",
+          sender_name: "AI file",
           citations: data.citations,
         } satisfies ChatMessage,
       ]);
@@ -58,7 +57,7 @@ export function useChat() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [jobId]);
 
   return { messages, isLoading, error, sendMessage };
 }

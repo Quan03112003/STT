@@ -9,12 +9,15 @@
 export interface ChatRequest {
   message: string;
   conversation_id?: string | null;
+  job_id?: string | null;
 }
 
 export interface FactHit {
   id: string;
   type: string;
   content: string;
+  start_ms?: number | null;
+  end_ms?: number | null;
 }
 
 /** Khớp với `ChatResponse` trong src/models/chat.py */

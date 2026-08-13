@@ -321,9 +321,19 @@ sendVoiceMessage: async (
    */
   googleLoginUrl: () => `${API_BASE_URL}/api/v1/auth/google/login`,
 
-  sendChat: async (message: string) => USE_MOCK
+  sendChat: async (
+    message: string,
+    opts?: { jobId?: string; conversationId?: string },
+  ) => USE_MOCK
     ? (await wait(650), { response: `Tôi đã nhận được: “${message}”. Tôi có thể tóm tắt, rút ra việc cần làm hoặc tạo kế hoạch từ nội dung này.`, analysis: "mock" })
-    : apiFetch<ChatResponse>("/api/v1/chat", { method: "POST", body: JSON.stringify({ message }) }),
+    : apiFetch<ChatResponse>("/api/v1/chat", {
+        method: "POST",
+        body: JSON.stringify({
+          message,
+          ...(opts?.jobId ? { job_id: opts.jobId } : {}),
+          ...(opts?.conversationId ? { conversation_id: opts.conversationId } : {}),
+        }),
+      }),
 
   transcribeFile: async (file: File) => {
     if (USE_MOCK) {

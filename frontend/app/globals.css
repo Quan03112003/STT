@@ -28,7 +28,7 @@
 @media print{.sidebar,.topbar,.page-heading,.workspace-grid,.result-actions,.result-tabs{display:none!important}.main-area{margin:0}.page-content{padding:0}.result-panel{border:0;box-shadow:none}.result-body{display:block}}
 .route-loading{min-height:70vh;display:grid;place-content:center;text-align:center;color:var(--muted)}.loading-spinner{width:38px;height:38px;border:3px solid #e6e3fa;border-top-color:var(--primary);border-radius:50%;margin:auto;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 
-/* Voice workspace — process guide refinement */
+/* Voice workspace ? process guide refinement */
 .workspace-grid{
   grid-template-columns:minmax(420px,.9fr) minmax(520px,1.1fr);
   gap:1.15rem;
@@ -1255,7 +1255,7 @@
     min-width: 190px;
   }
 }
-/* ---- Voice Intelligence: bảng chạy STT + tóm tắt (components/voice/VoiceAiPanel.tsx) ---- */
+/* ---- Voice Intelligence: b?ng ch?y STT + t?m t?t (components/voice/VoiceAiPanel.tsx) ---- */
 .voice-ai{display:grid;grid-template-columns:.62fr 1.38fr;gap:1rem;margin-top:1rem}
 @media(max-width:900px){.voice-ai{grid-template-columns:1fr}}
 .voice-ai-head{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem;margin-bottom:1rem}
@@ -1283,8 +1283,8 @@
 .voice-ai-spinner{width:18px;height:18px;border-radius:50%;border:2px solid rgba(103,87,232,.25);border-top-color:var(--primary);animation:voice-ai-spin .8s linear infinite;flex:none}
 @keyframes voice-ai-spin{to{transform:rotate(360deg)}}
 
-/* Giai đoạn chưa có % thật (đo được: diarize ~20s mới có mốc đầu, STT trên Modal chỉ
-   báo mốc đầu ở ~87%) — vệt chạy qua lại thay cho 0% đứng im, để không giống bị treo. */
+/* Giai ?o?n ch?a c? % th?t (?o ???c: diarize ~20s m?i c? m?c ??u, STT tr?n Modal ch?
+   b?o m?c ??u ? ~87%) ? v?t ch?y qua l?i thay cho 0% ??ng im, ?? kh?ng gi?ng b? treo. */
 .voice-ai-progress-indeterminate{animation:voice-ai-indeterminate 1.4s ease-in-out infinite}
 @keyframes voice-ai-indeterminate{0%{transform:translateX(-100%)}100%{transform:translateX(333%)}}
 .voice-ai-progress-dots{display:inline-flex;gap:2px;margin-left:4px;vertical-align:middle}
@@ -1303,7 +1303,7 @@
 .voice-ai-block-head h4 small{font-weight:400;font-size:.74rem}
 .voice-ai-block-head button{display:inline-flex;align-items:center;gap:.35rem;font-size:.76rem;color:var(--muted);background:none;border:0}
 .voice-ai-block-head button:hover{color:var(--primary)}
-.voice-ai-transcript{max-height:22rem;overflow-y:auto;padding-right:.5rem;font-size:.88rem}
+.voice-ai-transcript{max-height:min(12.5rem,26vh);overflow-y:auto;padding-right:.5rem;font-size:.88rem}
 .voice-ai-transcript p{margin:0 0 .55rem}
 .voice-ai-time{display:inline-block;min-width:3.4rem;font-variant-numeric:tabular-nums;font-size:.74rem;color:var(--muted);margin-right:.4rem}
 .voice-ai-overview{font-size:.9rem;padding:.8rem .9rem;border-radius:14px;background:var(--surface-2);margin-bottom:.9rem}
@@ -1318,8 +1318,8 @@
 .voice-ai-highlights ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:.35rem;font-size:.85rem}
 /* =========================================================
    VOICE INTELLIGENCE V3
-   Chỉ bổ sung / override giao diện mới.
-   KHÔNG xóa CSS cũ.
+   Ch? b? sung / override giao di?n m?i.
+   KH?NG x?a CSS c?.
 ========================================================= */
 
 /* ---------- upload ---------- */
@@ -1467,6 +1467,13 @@
   gap:1.15rem;
   margin-top:1.2rem;
   align-items:stretch;
+}
+
+.voice-ai-v2.has-file-chat{
+  grid-template-columns:
+    minmax(240px,.5fr)
+    minmax(0,1.15fr)
+    minmax(280px,.8fr);
 }
 
 .voice-library{
@@ -1623,6 +1630,26 @@
   min-height:520px;
   padding:1.4rem;
   overflow:hidden;
+}
+
+.voice-processing-panel.has-results{
+  min-height:0;
+}
+
+.voice-processing-panel.has-results .voice-processing-header{
+  padding-bottom:.7rem;
+}
+
+.voice-processing-panel.has-results .voice-job-flow{
+  margin:.55rem 0 .65rem;
+}
+
+.voice-processing-panel.has-results .voice-job-step{
+  padding:.55rem .7rem;
+}
+
+.voice-processing-panel.has-results .voice-job-step p{
+  display:none;
 }
 
 .voice-processing-header{
@@ -1938,7 +1965,86 @@
 }
 
 
-/* ---------- responsive ---------- */
+.voice-ai-results{
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+}
+
+.voice-ai-results .voice-ai-block{
+  margin-top:.7rem;
+  padding-top:.75rem;
+}
+
+.voice-ai-summary-body{
+  max-height:min(22rem,40vh);
+  overflow-y:auto;
+  padding-right:.45rem;
+}
+
+.voice-ai-summary-body,
+.voice-ai-transcript{
+  scrollbar-width:thin;
+  scrollbar-color:#cfc9e6 transparent;
+}
+
+.file-job-chat{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  padding:1.15rem;
+  min-height:520px;
+}
+
+.voice-ai-v2.has-file-chat .file-job-chat{
+  position:sticky;
+  top:84px;
+  align-self:start;
+  min-height:0;
+  max-height:calc(100dvh - 100px);
+  overflow:auto;
+}
+
+.file-job-chat-head h3{
+  margin:.3rem 0 .25rem;
+}
+
+.file-job-chat-head p{
+  margin:0;
+  font-size:13px;
+  color:var(--muted);
+  line-height:1.45;
+}
+
+.file-job-chat-thread{
+  flex:1;
+  min-height:180px;
+  max-height:420px;
+  overflow:auto;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+
+.file-job-chat textarea{
+  resize:none;
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:12px;
+  font-family:inherit;
+}
+
+@media(max-width:1280px){
+  .voice-ai-v2.has-file-chat{
+    grid-template-columns:
+      minmax(0,1fr)
+      minmax(280px,.85fr);
+  }
+  .voice-ai-v2.has-file-chat .voice-library{
+    grid-column:1 / -1;
+    min-height:auto;
+  }
+}
 
 @media(max-width:1100px){
   .voice-ai-v2{
@@ -1960,8 +2066,14 @@
 }
 
 @media(max-width:900px){
-  .voice-ai-v2{
+  .voice-ai-v2,
+  .voice-ai-v2.has-file-chat{
     grid-template-columns:1fr;
+  }
+
+  .voice-ai-v2.has-file-chat .file-job-chat{
+    position:static;
+    max-height:none;
   }
 
   .voice-library{
@@ -2009,7 +2121,7 @@
   }
 }
 
-/* ---------- transcript editor (g�n role + s?a do?n) ---------- */
+/* ---------- transcript editor (g?n role + s?a do?n) ---------- */
 
 .tx-editor{
   display:flex;

@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { authStore } from "@/lib/authStore";
+import { formatMs } from "@/lib/utils";
 import type {
   ChatMessage,
   ConversationSummary,
@@ -399,7 +400,10 @@ export function MessageList({
                     <ul className="message-citations">
                       {message.citations.map((c, i) => (
                         <li key={c.id}>
-                          [F{i + 1}] {c.type}: {c.content}
+                          [F{i + 1}]
+                          {c.start_ms != null ? ` ${formatMs(c.start_ms)}` : ""}
+                          {" "}
+                          {c.type}: {c.content}
                         </li>
                       ))}
                     </ul>

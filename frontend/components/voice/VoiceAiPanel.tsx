@@ -9,6 +9,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
+import { FileJobChat } from "@/components/voice/FileJobChat";
 import { api } from "@/lib/api";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
 
@@ -311,9 +312,17 @@ export function VoiceAiPanel({
       job?.has_summary,
     );
 
+  const hasResults =
+    Boolean(
+      (transcript
+        && transcript.segments.length
+        > 0)
+      || summary,
+    );
+
 
   return (
-    <section className="voice-ai voice-ai-v2">
+    <section className={`voice-ai voice-ai-v2${job ? " has-file-chat" : ""}`}>
 
       {/* =========================
           FILE LIST
@@ -521,7 +530,7 @@ export function VoiceAiPanel({
           PROCESSING
       ========================== */}
 
-      <div className="panel voice-ai-result voice-processing-panel">
+      <div className={`panel voice-ai-result voice-processing-panel${hasResults ? " has-results" : ""}`}>
 
         {!job && (
           <div className="voice-ai-empty voice-ai-empty-v2">
@@ -920,8 +929,10 @@ export function VoiceAiPanel({
 
 
             {/* =====================
-                TRANSCRIPT
+                TRANSCRIPT + SUMMARY
             ====================== */}
+
+            <div className="voice-ai-results">
 
             {transcript
               && transcript.segments.length
@@ -1051,6 +1062,8 @@ export function VoiceAiPanel({
                   </h4>
                 </div>
 
+
+                <div className="voice-ai-summary-body">
 
                 {summary.summary_text && (
                   <p className="voice-ai-overview">
@@ -1184,13 +1197,25 @@ export function VoiceAiPanel({
                     </div>
                   )}
 
+                </div>
+
               </div>
             )}
+
+            </div>
 
           </>
         )}
 
       </div>
+
+      {job ? (
+        <FileJobChat
+          jobId={job.id}
+          jobTitle={job.title}
+          ready={Boolean(job.has_summary)}
+        />
+      ) : null}
 
     </section>
   );
