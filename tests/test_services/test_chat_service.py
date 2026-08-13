@@ -5,6 +5,7 @@ Quy ước: `tests/` soi gương `src/` — `src/services/chat_service.py`
 """
 
 from datetime import UTC, datetime
+import uuid
 
 import pytest
 
@@ -45,6 +46,57 @@ async def test_handle_chat_wraps_agent_error(monkeypatch):
 
     with pytest.raises(ExternalServiceError):
         await chat_service.handle_chat("hello")
+
+
+@pytest.mark.asyncio
+async def test_handle_chat_rag_khong_co_fact(db_session, monkeypatch):
+    user = User(email="rag@example.com", full_name="Rag", role=UserRole.USER, is_active=True)
+    db_session.add(user)
+    db_session.commit()
+
+    async def rw(msg: str, history: str = "") -> str:
+        return msg
+
+    monkeypatch.setattr(chat_service, "rewrite_query", rw)
+    monkeypatch.setattr(chat_service, "retrieve_facts", lambda *_a, **_k: [])
+
+    result = await chat_service.handle_chat("tuần trước chốt gì?", db=db_session, user_id=user.id)
+
+    assert "Chưa có sự kiện" in result.response
+    assert result.citations == []
+
+
+@pytest.mark.asyncio
+async def test_handle_chat_rag_tra_loi_tu_fact(db_session, monkeypatch):
+    user = User(email="rag2@example.com", full_name="Rag2", role=UserRole.USER, is_active=True)
+    db_session.add(user)
+    db_session.commit()
+
+    hit_id = uuid.uuid4()
+
+    async def rw(msg: str, history: str = "") -> str:
+        return "chốt DeepSeek"
+
+    class _Hit:
+        def __init__(self) -> None:
+            self.id = hit_id
+            self.type = "decision"
+            self.content = "Nhóm chốt DeepSeek"
+
+    async def tra_loi(query: str, facts_text: str) -> str:
+        assert "DeepSeek" in query
+        assert "[F1]" in facts_text
+        return "Nhóm đã chốt DeepSeek [F1]."
+
+    monkeypatch.setattr(chat_service, "rewrite_query", rw)
+    monkeypatch.setattr(chat_service, "retrieve_facts", lambda *_a, **_k: [_Hit()])
+    monkeypatch.setattr(chat_service, "generate_rag_answer", tra_loi)
+
+    result = await chat_service.handle_chat("cái đó thì sao?", db=db_session, user_id=user.id)
+
+    assert result.response == "Nhóm đã chốt DeepSeek [F1]."
+    assert len(result.citations) == 1
+    assert result.citations[0].id == hit_id
 
 
 def test_get_or_create_direct_conversation_reuses_existing_one(db_session):

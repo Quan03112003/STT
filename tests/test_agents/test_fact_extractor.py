@@ -2,7 +2,11 @@
 
 from src.agents.formatting import Segment
 from src.agents.nodes.analyst import Evidence
-from src.agents.nodes.fact_extractor import ExtractedFact, validate_fact_evidence
+from src.agents.nodes.fact_extractor import (
+    ExtractedFact,
+    _khur_trung_trong_lan,
+    validate_fact_evidence,
+)
 
 
 def _seg(sid: str) -> Segment:
@@ -100,3 +104,11 @@ def test_validate_bo_type_khong_hop_le():
     out, warn = validate_fact_evidence([_fact(), bad], [_seg("S1")])
     assert len(out) == 1
     assert any("type không hợp lệ" in w for w in warn)
+
+
+def test_khur_trung_content_khong_phan_biet_hoa_thuong():
+    a = _fact(content="Nhóm chốt DeepSeek")
+    b = _fact(content="nhóm chốt deepseek")
+    out, warn = _khur_trung_trong_lan([a, b])
+    assert len(out) == 1
+    assert any("trùng nội dung" in w for w in warn)

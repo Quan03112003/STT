@@ -301,26 +301,37 @@ def diarize_and_transcribe(
     cluster_threshold: float | None = None,
     on_progress: Callable[[dict[str, int]], None] | None = None,
 ) -> DiarizeSTTResult:
-    """Diarize (CPU) ∥ PhoWhisper (GPU) → gán speaker theo word timestamps."""
-    if not models_ready():
-        raise FileNotFoundError(
-            "Chưa có model diarization. Chạy scripts/download_diarization_models.ps1"
-        )
+    """Diarize ∥ PhoWhisper → gán speaker theo word timestamps.
 
+    `STT_BACKEND=modal`: cả hai bước chạy trên Modal (GPU+CPU trong container).
+    `STT_BACKEND=local`: STT + sherpa tại máy này.
+    """
     settings = get_settings()
     path = Path(audio_path)
     if not path.is_file():
         raise FileNotFoundError(f"Không tìm thấy: {audio_path}")
 
+    if settings.stt_backend == "modal":
+        from src.services.stt_modal import diarize_and_transcribe_modal
+
+        return diarize_and_transcribe_modal(
+            str(path),
+            num_speakers=num_speakers,
+            cluster_threshold=cluster_threshold,
+            on_progress=on_progress,
+        )
+
+    if not models_ready():
+        raise FileNotFoundError(
+            "Chưa có model diarization. Chạy scripts/download_diarization_models.ps1"
+        )
+
     audio = decode_audio(str(path), sampling_rate=SAMPLE_RATE)
     audio = np.asarray(audio, dtype=np.float32).reshape(-1)
     audio_dur = len(audio) / SAMPLE_RATE
 
-    # Nạp sẵn model để thời gian nạp không bị tính nhầm vào stt_s. Backend `modal` thì
-    # BỎ QUA — model nằm ở phía Modal, nạp bản local ở đây là tốn vô ích vài chục giây
-    # và ~1,3 GB RAM cho thứ không ai dùng (trên Mac còn không có GPU để mà nạp).
-    if settings.stt_backend == "local":
-        get_whisper_model()
+    # Nạp sẵn model để thời gian nạp không bị tính nhầm vào stt_s.
+    get_whisper_model()
 
     # Hai callback dưới đây chạy ở HAI LUỒNG KHÁC NHAU. Chúng chỉ được ghi vào dict có
     # khoá, tuyệt đối không đụng DB: SQLAlchemy Session không thread-safe, hai luồng cùng

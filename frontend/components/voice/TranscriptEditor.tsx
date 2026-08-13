@@ -16,18 +16,27 @@ function mmss(ms: number) {
 }
 
 
+/** Gom SPEAKER_0 / speaker_00 / SPEAKER_00 về một mã chuẩn. */
+function chuanHoaNhan(label: string): string {
+  const raw = label.trim();
+  const m = raw.match(/^speaker[_\s-]?(\d+)$/i);
+  if (m) return `SPEAKER_${String(Number(m[1])).padStart(2, "0")}`;
+  return raw;
+}
+
+
+type RoleRow = {
+  /** Mã chuẩn dùng làm key UI / gửi rename. */
+  canonical: string;
+  /** Các nhãn gốc trong DB (có thể lệch format) — rename phải đụng hết. */
+  originals: string[];
+  segments: TranscriptSegmentItem[];
+};
+
+
 /**
- * Sửa transcript NGAY TẠI CHỖ trong panel — không phải popup riêng.
- *
- * Render thay thế cho khối đọc (`voice-ai-transcript`) khi bật chế độ sửa, dùng đúng
- * layout/vị trí đó nên người dùng không mất ngữ cảnh đang xem đoạn nào.
- *
- * Ba việc gộp vào một lần "Lưu thay đổi":
- *   1. Sửa câu chữ từng dòng (PhoWhisper/diarization không phải lúc nào cũng đúng).
- *   2. Gán tên thật cho nhãn thô "SPEAKER_01" — sherpa chỉ đánh số cụm giọng, không biết
- *      đó là ai.
- *   3. Nghe lại đúng đoạn audio gốc của người đó để xác nhận trước khi gõ tên — tua bằng
- *      `currentTime` trên URL tạm từ R2, không tải lại file mỗi lần bấm.
+ * Sửa transcript ngay trong panel.
+ * Role chỉ hiện 1 lần / người nói; nút nghe bấm lần nữa để dừng.
  */
 export function TranscriptEditor({
   jobId,
@@ -38,7 +47,6 @@ export function TranscriptEditor({
   jobId: string;
   segments: TranscriptSegmentItem[];
   onCancel: () => void;
-  /** Gọi sau khi lưu thành công, để màn cha nạp lại transcript mới nhất rồi thoát chế độ sửa. */
   onSaved: () => void | Promise<void>;
 }) {
   const [texts, setTexts] = useState<Record<string, string>>(
@@ -53,7 +61,6 @@ export function TranscriptEditor({
 
   const audioRef = useRef<HTMLAudioElement>(null);
 
-  // Nạp URL nghe audio đúng một lần khi vào chế độ sửa (không phải mỗi lần bấm ▶).
   useEffect(() => {
     let huy = false;
     api
@@ -66,46 +73,98 @@ export function TranscriptEditor({
       });
     return () => {
       huy = true;
+      audioRef.current?.pause();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId]);
 
-  const nguoiNoi = useMemo(() => {
-    const gap = new Map<string, TranscriptSegmentItem[]>();
+  const roles = useMemo((): RoleRow[] => {
+    const map = new Map<string, RoleRow>();
     for (const s of segments) {
-      if (!s.speaker_label) continue;
-      if (!gap.has(s.speaker_label)) gap.set(s.speaker_label, []);
-      gap.get(s.speaker_label)!.push(s);
+      if (!s.speaker_label?.trim()) continue;
+      const canonical = chuanHoaNhan(s.speaker_label);
+      const row = map.get(canonical);
+      if (!row) {
+        map.set(canonical, {
+          canonical,
+          originals: [s.speaker_label],
+          segments: [s],
+        });
+        continue;
+      }
+      if (!row.originals.includes(s.speaker_label)) {
+        row.originals.push(s.speaker_label);
+      }
+      row.segments.push(s);
     }
-    return [...gap.entries()];
+    return [...map.values()];
   }, [segments]);
 
-  function phatTu(ms: number, key: string) {
+  // Prefill: nếu nhãn đã là tên thật (không còn SPEAKER_xx) thì hiện sẵn để sửa.
+  useEffect(() => {
+    setSpeakerNames((prev) => {
+      const next = { ...prev };
+      for (const r of roles) {
+        if (next[r.canonical] !== undefined) continue;
+        const daLaTenThat = !/^SPEAKER_\d+$/i.test(r.canonical);
+        next[r.canonical] = daLaTenThat ? r.canonical : "";
+      }
+      return next;
+    });
+  }, [roles]);
+
+  function dungPhat() {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.pause();
+    }
+    setDangPhat(null);
+  }
+
+  function phatHoacDung(ms: number, key: string) {
     const audio = audioRef.current;
     if (!audio) return;
+
+    // Cùng nút đang phát → dừng.
+    if (dangPhat === key && !audio.paused) {
+      dungPhat();
+      return;
+    }
+
     setDangPhat(key);
     const tua = () => {
       audio.currentTime = ms / 1000;
-      void audio.play();
+      void audio.play().catch(() => setDangPhat(null));
     };
     if (audio.readyState >= 1) tua();
     else audio.addEventListener("loadedmetadata", tua, { once: true });
   }
 
+  function tenHienThi(label: string | null): string {
+    if (!label) return "";
+    const c = chuanHoaNhan(label);
+    const typed = speakerNames[c]?.trim();
+    return typed || c;
+  }
+
   async function luuThayDoi() {
     setSaving(true);
     setSaveError(null);
+    dungPhat();
 
     try {
       const editedSegments = segments
         .map((s) => ({ id: s.id, text: (texts[s.id] ?? s.text).trim() }))
         .filter((s, i) => s.text !== segments[i].text);
 
-      const tenHopLe = Object.fromEntries(
-        Object.entries(speakerNames)
-          .map(([nhan, ten]) => [nhan, ten.trim()] as const)
-          .filter(([nhan, ten]) => ten && ten !== nhan),
-      );
+      // Đổi tên: gửi đủ mọi biến thể gốc (SPEAKER_0 / SPEAKER_00) → cùng tên thật.
+      const tenHopLe: Record<string, string> = {};
+      for (const r of roles) {
+        const ten = (speakerNames[r.canonical] ?? "").trim();
+        if (!ten) continue;
+        for (const goc of r.originals) {
+          if (ten !== goc) tenHopLe[goc] = ten;
+        }
+      }
 
       await api.updateVoiceTranscript(jobId, {
         segments: editedSegments,
@@ -121,150 +180,136 @@ export function TranscriptEditor({
   }
 
   return (
-    <div className="voice-ai-transcript-editor">
+    <div className="tx-editor">
       {audioUrl && (
         // eslint-disable-next-line jsx-a11y/media-has-caption
-        <audio ref={audioRef} src={audioUrl} onEnded={() => setDangPhat(null)} preload="metadata" />
+        <audio
+          ref={audioRef}
+          src={audioUrl}
+          preload="metadata"
+          onEnded={() => setDangPhat(null)}
+        />
       )}
 
-      {audioError && (
-        <p style={{ fontSize: 13, color: "var(--danger, #dc2626)", marginBottom: 12 }}>
-          {audioError}
-        </p>
-      )}
+      {audioError && <p className="tx-editor-error">{audioError}</p>}
 
-      {nguoiNoi.length > 0 && (
-        <div style={{ marginBottom: 16 }}>
-          <b style={{ fontSize: 13, display: "block", marginBottom: 6 }}>
-            Người nói là ai?{" "}
-            <span style={{ fontWeight: 400, color: "var(--text-muted, #6b7280)" }}>
-              — bấm ▶ nghe thử rồi gõ tên
-            </span>
-          </b>
+      {roles.length > 0 && (
+        <section className="tx-roles">
+          <header className="tx-roles-head">
+            <div>
+              <b>Gán tên người nói</b>
+              <span>Mỗi role chỉ điền một lần</span>
+            </div>
+            <em>{roles.length} người</em>
+          </header>
 
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {nguoiNoi.map(([nhan, doanCua]) => {
-              const mocDau = doanCua[0];
-              const key = `sp:${nhan}`;
+          <ul className="tx-roles-list">
+            {roles.map((r) => {
+              const key = `sp:${r.canonical}`;
+              const mocDau = r.segments[0];
+              const dangNghe = dangPhat === key;
               return (
-                <div
-                  key={nhan}
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: 8,
-                    padding: "6px 8px",
-                    border: "1px solid var(--border, #e5e7eb)",
-                    borderRadius: 10,
-                  }}
-                >
+                <li key={r.canonical} className="tx-role-row">
                   <button
                     type="button"
-                    onClick={() => phatTu(mocDau.start_ms, key)}
-                    title={`Nghe thử ${nhan}: "${mocDau.text.slice(0, 40)}"`}
-                    style={{
-                      width: 28,
-                      height: 28,
-                      flex: "none",
-                      borderRadius: "50%",
-                      border: "none",
-                      display: "grid",
-                      placeItems: "center",
-                      background: dangPhat === key ? "var(--success, #16a34a)" : "var(--primary, #6d5efc)",
-                      color: "#fff",
-                    }}
+                    className={`tx-play ${dangNghe ? "is-playing" : ""}`}
+                    onClick={() => phatHoacDung(mocDau.start_ms, key)}
+                    title={dangNghe ? "Dừng nghe" : `Nghe thử ${r.canonical}`}
+                    disabled={!audioUrl}
                   >
-                    <Icon name="play" size={13} />
+                    <Icon name={dangNghe ? "stop" : "play"} size={13} />
                   </button>
 
-                  <span style={{ fontSize: 12, color: "var(--text-muted, #6b7280)", flex: "none" }}>
-                    {nhan}
-                  </span>
+                  <div className="tx-role-meta">
+                    <strong>{r.canonical}</strong>
+                    <small>
+                      {r.segments.length} đoạn · bắt đầu {mmss(mocDau.start_ms)}
+                    </small>
+                  </div>
 
                   <input
                     type="text"
-                    value={speakerNames[nhan] ?? ""}
-                    onChange={(e) => setSpeakerNames((p) => ({ ...p, [nhan]: e.target.value }))}
+                    className="tx-role-input"
+                    value={speakerNames[r.canonical] ?? ""}
+                    onChange={(e) =>
+                      setSpeakerNames((p) => ({
+                        ...p,
+                        [r.canonical]: e.target.value,
+                      }))
+                    }
                     placeholder="Tên thật, vd: Anh Nam"
-                    style={{
-                      flex: 1,
-                      minHeight: 30,
-                      padding: "0 8px",
-                      border: "1px solid var(--border, #d9dee8)",
-                      borderRadius: 7,
-                      font: "inherit",
-                      fontSize: 13,
-                    }}
+                    disabled={saving}
                   />
-                </div>
+                </li>
               );
             })}
-          </div>
-        </div>
+          </ul>
+        </section>
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        {segments.map((s) => {
-          const key = `seg:${s.id}`;
-          return (
-            <div key={s.id} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-              <button
-                type="button"
-                onClick={() => phatTu(s.start_ms, key)}
-                title="Nghe đoạn này"
-                style={{
-                  width: 24,
-                  height: 24,
-                  flex: "none",
-                  marginTop: 2,
-                  borderRadius: "50%",
-                  border: "none",
-                  display: "grid",
-                  placeItems: "center",
-                  background: dangPhat === key ? "var(--success, #16a34a)" : "var(--border, #e5e7eb)",
-                  color: dangPhat === key ? "#fff" : "var(--text-muted, #6b7280)",
-                }}
-              >
-                <Icon name="play" size={10} />
-              </button>
+      <section className="tx-segments">
+        <header className="tx-segments-head">
+          <b>Sửa nội dung từng đoạn</b>
+          <span>{segments.length} đoạn</span>
+        </header>
 
-              <div style={{ flex: 1 }}>
-                <small style={{ display: "block", fontSize: 11, color: "var(--text-muted, #6b7280)", marginBottom: 2 }}>
-                  {mmss(s.start_ms)}
-                  {s.speaker_label ? ` · ${speakerNames[s.speaker_label]?.trim() || s.speaker_label}` : ""}
-                </small>
+        <div className="tx-segments-list">
+          {segments.map((s) => {
+            const key = `seg:${s.id}`;
+            const dangNghe = dangPhat === key;
+            const who = tenHienThi(s.speaker_label);
+            return (
+              <div key={s.id} className="tx-seg-row">
+                <button
+                  type="button"
+                  className={`tx-play tx-play-sm ${dangNghe ? "is-playing" : ""}`}
+                  onClick={() => phatHoacDung(s.start_ms, key)}
+                  title={dangNghe ? "Dừng nghe" : "Nghe đoạn này"}
+                  disabled={!audioUrl}
+                >
+                  <Icon name={dangNghe ? "stop" : "play"} size={11} />
+                </button>
 
-                <textarea
-                  value={texts[s.id] ?? s.text}
-                  onChange={(e) => setTexts((p) => ({ ...p, [s.id]: e.target.value }))}
-                  rows={Math.max(1, Math.ceil((texts[s.id] ?? s.text).length / 70))}
-                  style={{
-                    width: "100%",
-                    resize: "vertical",
-                    padding: "6px 8px",
-                    border: "1px solid var(--border, #d9dee8)",
-                    borderRadius: 8,
-                    font: "inherit",
-                    fontSize: 13,
-                    lineHeight: 1.4,
-                  }}
-                />
+                <div className="tx-seg-body">
+                  <div className="tx-seg-meta">
+                    <time>{mmss(s.start_ms)}</time>
+                    {who ? <span className="tx-seg-who">{who}</span> : null}
+                  </div>
+                  <textarea
+                    value={texts[s.id] ?? s.text}
+                    onChange={(e) =>
+                      setTexts((p) => ({ ...p, [s.id]: e.target.value }))
+                    }
+                    rows={Math.max(2, Math.ceil((texts[s.id] ?? s.text).length / 72))}
+                    disabled={saving}
+                  />
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </section>
 
-      {saveError && (
-        <p style={{ fontSize: 13, color: "var(--danger, #dc2626)", marginTop: 12 }}>{saveError}</p>
-      )}
+      {saveError && <p className="tx-editor-error">{saveError}</p>}
 
-      <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 14 }}>
-        <button type="button" onClick={onCancel} disabled={saving}>
+      <div className="tx-editor-actions">
+        <button
+          type="button"
+          className="button button-secondary button-md"
+          onClick={() => {
+            dungPhat();
+            onCancel();
+          }}
+          disabled={saving}
+        >
           Huỷ
         </button>
-
-        <button type="button" className="button" onClick={() => void luuThayDoi()} disabled={saving}>
+        <button
+          type="button"
+          className="button button-primary button-md"
+          onClick={() => void luuThayDoi()}
+          disabled={saving}
+        >
           {saving ? "Đang lưu..." : "Lưu thay đổi"}
         </button>
       </div>

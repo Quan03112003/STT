@@ -1,11 +1,15 @@
-"""LangGraph pipeline: Curator → Analyst → Critic → Highlighter.
+"""LangGraph pipeline: Curator → (Analyst ∥ Fact Extractor) → Critic → Highlighter.
 
-Bốn agent đã viết và test riêng ở `src/agents/nodes/{curator,analyst,critic,highlighter}.py`
-(xem `scripts/run_*.py` để chạy từng con). File này chỉ NỐI chúng lại — không có logic
-nghiệp vụ mới:
+Các agent đã viết và test riêng ở `src/agents/nodes/` (xem `scripts/run_*.py`). File này chỉ
+NỐI chúng lại — không có logic nghiệp vụ mới:
 
-    transcript --curator--> text_cleaned --analyst--> summary+evidence
-        --critic--> summary+confidence --highlighter--> highlights --> END
+    transcript --curator--> text_cleaned
+        |--analyst--> summary+evidence --critic--> confidence --highlighter--> highlights --> END
+        `--fact_extractor--> facts --> END     # song song; KHÔNG bao giờ set state["error"]
+
+Fact Extractor chạy `add_edge` thường (không conditional theo error của Analyst) nên lỗi trích
+sự kiện không chặn tóm tắt. Ngược lại, Analyst/Critic hỏng vẫn không làm extractor mất kết quả
+— hai nhánh độc lập sau Curator.
 
 CHẠY CHUNG CHO CẢ 2 NGUỒN (upload MP3 / cuộc họp LiveKit): graph chỉ thấy `Transcript`, không
 biết `source_type` — xem `src/agents/formatting.py` và `docs/architecture/01-tong-quan-he-thong.md`.
@@ -14,12 +18,12 @@ VÌ SAO NODE GỌI HÀM ASYNC GỐC, KHÔNG DÙNG BẢN `_sync`:
 `curate_segments_sync()`/`analyze_sync()`/... đều là `asyncio.run(...)`. Graph chạy qua
 `.ainvoke()` đã có sẵn một event loop — gọi `asyncio.run()` lồng bên trong sẽ ném
 `RuntimeError: asyncio.run() cannot be called from a running event loop`. Nên ở đây phải gọi
-thẳng `curate_segments`/`analyze`/`critique`/`pick_highlights` (không hậu tố `_sync`).
+thẳng `curate_segments`/`analyze`/`critique`/`pick_highlights`/`extract_facts` (không hậu tố `_sync`).
 
 XỬ LÝ LỖI: mỗi agent con đã tự chống chịu phần lớn sự cố (Curator fallback về `text_raw`,
-Critic/Highlighter tự bắt lỗi mạng ở tầng LLM). `try/except` ở node chỉ là lưới an toàn cuối
-cho lỗi thật sự bất ngờ — bắt được thì dừng pipeline sạch sẽ (route sang END) thay vì crash
-cả job.
+Critic/Highlighter tự bắt lỗi mạng ở tầng LLM). `try/except` ở node Analyst/Critic/Highlighter
+là lưới an toàn cuối — bắt được thì dừng nhánh tóm tắt (route sang END). Riêng Fact Extractor
+nuốt lỗi, trả `facts=[]`, không ghi `error`.
 """
 
 from __future__ import annotations
@@ -36,6 +40,7 @@ from src.agents.meeting_state import MeetingState
 from src.agents.nodes.analyst import analyze
 from src.agents.nodes.critic import critique
 from src.agents.nodes.curator import curate_segments
+from src.agents.nodes.fact_extractor import extract_facts
 from src.agents.nodes.highlighter import pick_highlights
 
 logger = logging.getLogger(__name__)
@@ -83,6 +88,19 @@ async def highlighter_node(state: MeetingState) -> dict:
     return {"highlights": highlights, "highlight_warnings": warnings}
 
 
+async def fact_extractor_node(state: MeetingState) -> dict:
+    """Trích sự kiện song song với Analyst. Không bao giờ ghi `error` — Analyst không bị chặn."""
+    tr = state["transcript"]
+    if tr.source_type != "audio_job":
+        return {"facts": [], "fact_warnings": ["bỏ qua: chỉ trích sự kiện từ audio_job"]}
+    try:
+        facts, warnings = await extract_facts(tr.segments, tr.blocks)
+    except Exception as exc:
+        logger.warning("Fact Extractor bỏ qua (không chặn Analyst): %s", exc)
+        return {"facts": [], "fact_warnings": [str(exc)]}
+    return {"facts": facts, "fact_warnings": warnings}
+
+
 def _after(node_ok: str):
     """Router dùng chung: có `error` trong state thì dừng (END), không thì đi tiếp."""
 
@@ -92,6 +110,13 @@ def _after(node_ok: str):
     return route
 
 
+def _sau_curator(state: MeetingState) -> str | list[str]:
+    """Curator xong → Analyst và Fact Extractor chạy song song. Curator lỗi thì dừng hết."""
+    if state.get("error"):
+        return END
+    return ["analyst", "fact_extractor"]
+
+
 def build_meeting_graph() -> StateGraph:
     graph = StateGraph(MeetingState)
 
@@ -99,12 +124,15 @@ def build_meeting_graph() -> StateGraph:
     graph.add_node("analyst", analyst_node)
     graph.add_node("critic", critic_node)
     graph.add_node("highlighter", highlighter_node)
+    graph.add_node("fact_extractor", fact_extractor_node)
 
     graph.set_entry_point("curator")
-    graph.add_conditional_edges("curator", _after("analyst"))
+    graph.add_conditional_edges("curator", _sau_curator)
     graph.add_conditional_edges("analyst", _after("critic"))
     graph.add_conditional_edges("critic", _after("highlighter"))
     graph.add_edge("highlighter", END)
+    # add_edge thường: extractor hỏng không đọc error của nhánh tóm tắt, và ngược lại.
+    graph.add_edge("fact_extractor", END)
 
     return graph.compile()
 
@@ -126,13 +154,16 @@ def snapshot(tr: Transcript, state: MeetingState) -> dict:
     if (highlights := state.get("highlights")) is not None:
         payload["highlights"] = [h.model_dump() for h in highlights]
         payload["highlight_warnings"] = state.get("highlight_warnings", [])
+    if (facts := state.get("facts")) is not None:
+        payload["facts"] = [f.model_dump() for f in facts]
+        payload["fact_warnings"] = state.get("fact_warnings", [])
     if state.get("error"):
         payload["pipeline_error"] = state["error"]
     return payload
 
 
-# Thứ tự node, dùng để đặt tên file trace cho dễ đọc theo trình tự.
-THU_TU_NODE = {"curator": 1, "analyst": 2, "critic": 3, "highlighter": 4}
+# Thứ tự node, dùng để đặt tên file trace. Analyst và Fact Extractor cùng bậc (song song).
+THU_TU_NODE = {"curator": 1, "analyst": 2, "fact_extractor": 2, "critic": 3, "highlighter": 4}
 
 
 async def run_meeting_pipeline(
@@ -140,7 +171,7 @@ async def run_meeting_pipeline(
     trace_dir: str | Path | None = None,
     on_step: Callable[[str, dict], None] | None = None,
 ) -> dict:
-    """Chạy đủ 4 agent trên một nguồn (đường dẫn file, hoặc `Transcript` đã nạp sẵn).
+    """Chạy đủ pipeline trên một nguồn (đường dẫn file, hoặc `Transcript` đã nạp sẵn).
 
     `trace_dir` — ghi ảnh chụp SAU MỖI AGENT ra `01_curator.json`, `02_analyst.json`, ...
     để soi kết quả từng con. Không truyền thì chỉ trả về kết quả cuối, không đụng đĩa.
@@ -175,5 +206,7 @@ async def run_meeting_pipeline(
     payload.setdefault("summary", None)
     payload.setdefault("critique", [])
     payload.setdefault("highlights", [])
+    payload.setdefault("facts", [])
+    payload.setdefault("fact_warnings", [])
     payload.setdefault("pipeline_error", state.get("error"))
     return payload
