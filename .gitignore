@@ -34,8 +34,10 @@ data/
 *.db
 *.sqlite3
 
-# Diarization / ONNX models (download via scripts)
-models/
+# Diarization / ONNX models (download via scripts) — anchored: bare "models/" also matched
+# src/db/models/ and src/models/ anywhere in the tree, silently untracking real source files
+# (found 2026-08-14: src/db/models/person.py, src/models/fact.py, src/models/person.py).
+/models/
 
 # Logs
 logs/
