@@ -150,6 +150,29 @@ class TranscriptSegmentItem(BaseModel):
     )
 
 
+class PersonCandidateItem(BaseModel):
+    """Một ứng viên khớp giọng — xem `VoiceprintMatcher.tim_ung_vien`."""
+
+    person_id: uuid.UUID
+    full_name: str
+    similarity: float = Field(..., description="Cosine similarity 0.0–1.0, càng cao càng giống")
+
+
+class SpeakerAssignmentResult(BaseModel):
+    """Kết quả gán danh tính cho MỘT nhãn `SPEAKER_0x` sau khi thư ký đặt tên.
+
+    `auto_assigned=True` nghĩa là hệ thống tự nhận ra đây là người đã gặp trước đó
+    (similarity ứng viên #1 vượt ngưỡng) — vẫn trả `candidates` để FE cho phép đổi lại nếu
+    AI đoán sai, đúng nguyên tắc Human-in-the-loop đã áp dụng cho `facts`.
+    """
+
+    speaker_label: str = Field(..., description="Nhãn thô gốc, vd 'SPEAKER_01'")
+    assigned_person_id: uuid.UUID
+    assigned_name: str
+    auto_assigned: bool
+    candidates: list[PersonCandidateItem] = Field(default_factory=list)
+
+
 class TranscriptResponse(BaseModel):
     job_id: uuid.UUID
     title: str
@@ -158,6 +181,13 @@ class TranscriptResponse(BaseModel):
     full_text: str = Field(
         default="",
         description="Toàn bộ transcript nối liền, để copy nhanh",
+    )
+    speaker_assignments: list[SpeakerAssignmentResult] = Field(
+        default_factory=list,
+        description=(
+            "Chỉ có giá trị sau PUT có đặt tên người nói — rỗng ở GET thường. "
+            "Mỗi phần tử ứng với một nhãn thô vừa được đặt tên trong request này."
+        ),
     )
 
 

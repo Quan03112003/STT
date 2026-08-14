@@ -120,6 +120,12 @@ class Settings(BaseSettings):
     # Sherpa ONNX threads (máy 8c/12t → 8 khi song song với Whisper)
     diarization_num_threads: int = Field(default=8, ge=1, le=32)
 
+    # Voiceprint matching (`voiceprint_service.py`) — nhận lại người nói xuyên file khi thư
+    # ký đặt tên. similarity của ứng viên #1 >= ngưỡng này → tự gán, dưới ngưỡng → tạo person
+    # mới, luôn trả top-K ứng viên để người dùng tự đổi nếu AI đoán sai (Human-in-the-loop).
+    voiceprint_high_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
+    voiceprint_top_k: int = Field(default=5, ge=1, le=20)
+
     # Database
     database_url: str = "sqlite:///./data/app.db"
     # Cloudflare R2
