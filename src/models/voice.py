@@ -195,9 +195,26 @@ class AudioPlaybackUrlResponse(BaseModel):
 
 
 class CitationItem(BaseModel):
-    """Câu gốc trong transcript mà một ý tóm tắt dựa vào (xem `citations`)."""
+    """Bằng chứng cho một ý tóm tắt/fact — xem bảng `citations`."""
 
-    quote: str
+    quote: str = Field(
+        ...,
+        description=(
+            "Câu trích do LLM viết lại cho dễ đọc: số nói bằng chữ "
+            "('mười hai phẩy sáu mươi sáu') được quy về chữ số ('12,66'), "
+            "thêm dấu câu và viết hoa. KHÔNG phải nguyên văn lời nói."
+        ),
+    )
+    text_raw: str | None = Field(
+        default=None,
+        description=(
+            "Lời nói GỐC của đoạn (PhoWhisper, chưa qua LLM). Cần có để người "
+            "rà đối chiếu độc lập: `quote` và nội dung khẳng định đều do CÙNG "
+            "một lượt gọi LLM sinh ra, nên nếu nó nghe nhầm thì cả hai cùng sai "
+            "một cách nhất quán — nhìn vào chỉ thấy 'khớp nhau'. Xem "
+            "docs/architecture/18 §1.3."
+        ),
+    )
     start_ms: int
     end_ms: int
 

@@ -409,10 +409,15 @@ def _ghi_facts(db: Session, job: AudioJob, facts: list[dict]) -> list[tuple[dict
             content=content,
             owner_user_id=None,
             due_date=_parse_due(f.get("due_date")),
-            confidence=1.0,
+            # confidence/needs_review/review_fields do FactValidator tính (Tier 1 + Tier 2,
+            # xem fact_extractor.py). Ghi thẳng từ dict, không tự suy luận lại ở đây — tầng
+            # ghi DB không phải chỗ quyết định "cần duyệt hay không"/"đáng tin bao nhiêu".
+            confidence=float(f.get("confidence", 1.0)),
             source_type=FactSourceType.AUDIO_JOB.value,
             source_id=job.id,
             conversation_id=None,
+            needs_review=bool(f.get("needs_review")),
+            review_fields=list(f.get("review_fields") or []),
         )
         db.add(row)
         rows.append((f, row))

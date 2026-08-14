@@ -10,7 +10,7 @@ Nhờ vậy `main.py` không bao giờ phải sửa khi thêm API mới.
 
 from fastapi import APIRouter
 
-from src.api.endpoints import auth, chat, dashboard, health, meeting, storage, voice
+from src.api.endpoints import auth, chat, dashboard, facts, health, meeting, storage, voice
 
 router = APIRouter()
 
@@ -21,3 +21,4 @@ router.include_router(storage.router)
 router.include_router(voice.router)
 router.include_router(dashboard.router)
 router.include_router(meeting.router)
+router.include_router(facts.router)

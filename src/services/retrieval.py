@@ -49,7 +49,13 @@ def dieu_kien_acl(
     user_id: uuid.UUID,
     conversation_id: uuid.UUID | None = None,
 ):
-    """WHERE cho quyền xem fact — dùng trong mọi nhánh truy hồi (kể cả SQLite test)."""
+    """WHERE cho quyền xem fact — dùng trong mọi nhánh truy hồi (kể cả SQLite test).
+
+    Gồm cả điều kiện Human-in-the-loop (`needs_review`) — về bản chất đây cũng là một dạng
+    ACL: "ai được thấy fact này", chỉ khác là điều kiện áp dụng cho MỌI người thay vì riêng
+    một user. Đặt chung một chỗ để không ai quên chặn khi thêm đường truy hồi mới (xem
+    docs/architecture/18 §1.6 — lỗ hổng thật: chặn embedding không đủ, full-text vẫn lọt).
+    """
     hop_thanh_vien = select(ConversationMember.conversation_id).where(
         ConversationMember.user_id == user_id
     )
@@ -73,7 +79,7 @@ def dieu_kien_acl(
                 ),
             ),
         )
-    return acl
+    return and_(acl, Fact.needs_review.is_(False))
 
 
 def retrieve_facts(
@@ -137,6 +143,11 @@ def _hybrid_postgres(
                     AND f.conversation_id IS NULL
                 )
             )
+            -- Human-in-the-loop (docs/architecture/18 §1.6): fact còn chờ duyệt KHÔNG
+            -- được lọt vào RAG dù qua nhánh vector hay full-text. Đặt trong CTE `allowed`
+            -- (không phải sau JOIN) để loại NGAY từ nguồn, khớp quy ước "ACL trong SQL"
+            -- ở docstring đầu file.
+            AND NOT f.needs_review
         ),
         vec AS (
             SELECT id, ROW_NUMBER() OVER (

@@ -112,3 +112,13 @@ def test_khur_trung_content_khong_phan_biet_hoa_thuong():
     out, warn = _khur_trung_trong_lan([a, b])
     assert len(out) == 1
     assert any("trùng nội dung" in w for w in warn)
+
+
+def test_validate_khong_dung_toi_confidence_needs_review():
+    """`validate_fact_evidence` CHỈ kiểm cấu trúc — chấm điểm là việc của `FactValidator`
+    (test riêng ở test_fact_validator.py). Ghim lại ranh giới này để không ai vô tình
+    nhét logic chấm điểm ngược trở lại đây."""
+    f = _fact(due_date="2027-06-30")  # ngày suy diễn, KHÔNG segment nào nói tới
+    out, _ = validate_fact_evidence([f], [_seg("S1")])
+    assert out[0].needs_review is False, "validate_fact_evidence không được tự chấm needs_review"
+    assert out[0].confidence == 1.0, "validate_fact_evidence không được tự chấm confidence"

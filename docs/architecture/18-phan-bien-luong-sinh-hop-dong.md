@@ -83,32 +83,83 @@ NGUỒN : "tỉnh hưng yên hoàn thành việc giải phóng mặt b mười h
 Cùng một câu. Khác nhau ở: số nói bằng chữ → chữ số, ngày → `30/6/2026`, thêm dấu câu và
 viết hoa, vá chỗ ASR cắt cụt (`mặt b` → `mặt bằng`). **Đây là chuẩn hoá, không phải bịa.**
 
-**Điều còn lại đúng, và vẫn quan trọng:**
+### Chuẩn hoá là ĐÚNG — vấn đề nằm ở chỗ khác
 
-1. **Không dùng được phép so chuỗi làm hàng rào.** PhoWhisper xuất số dạng chữ, không dấu
-   câu — một guard `quote in segment.text` kiểu Critic tầng 2 sẽ **loại nhầm 13/16 quote
-   HỢP LỆ**. Muốn verify phải chuẩn hoá cả hai vế trước khi so (bỏ dấu câu, quy số về một
-   dạng), chứ không copy nguyên cách làm của Critic.
-2. **Bước chuẩn hoá không ai kiểm.** `mười hai phẩy sáu mươi sáu → 12,66` trong mẫu này
-   đúng, nhưng đó là một phép chuyển đổi do LLM làm và **không có tầng nào đối chiếu**. Với
-   hợp đồng, đây đúng chỗ một con số có thể lệch mà không để lại dấu vết — cùng lớp lỗi với
-   §1.1.
-3. `validate_fact_evidence()` vẫn **chỉ kiểm `segment_id` có tồn tại**, không đụng tới nội
-   dung quote. Fact không đi qua Critic nên không có tầng nào khác chặn.
+> **Đính chính lần 2 (2026-08-13).** Bản trước của mục này ngụ ý nên ép quote về nguyên văn,
+> và §5.2 từng viết *"tiền/tên/ngày phải copy nguyên văn"*. **Sai, và bất khả thi**: nguồn nói
+> `"mười hai phẩy sáu mươi sáu héc ta"` — không thể copy nguyên văn cụm đó vào ô số lượng.
+> Chuẩn hoá là **bắt buộc**, không phải tuỳ chọn.
 
-> **Với hợp đồng:** quote đã chuẩn hoá thực ra **dễ đọc hơn** cho người rà, nên hiện nó cạnh
-> mỗi trường là hợp lý. Nhưng phải hiểu đúng nó là gì: **bản LLM viết lại cho dễ đọc**, không
-> phải trích dẫn nguyên văn. Muốn người rà đối chiếu được thật thì phải cho họ xem **cả
-> `text_raw`** — đúng cách `critic.py` đã làm ở tầng 3.
+`content` và `quote` làm hai việc khác nhau, và chỉ một trong hai có vấn đề:
+
+| | Việc của nó | Chuẩn hoá? |
+|---|---|---|
+| `content` | Câu biên bản để đọc | ✅ **Nên chuẩn hoá.** Không ai muốn đọc "mười hai phẩy sáu mươi sáu" trong biên bản |
+| `quote` | Bằng chứng để đối chiếu `content` | ⚠️ Chuẩn hoá thì dễ đọc, nhưng **mất tính độc lập** — xem dưới |
+
+**Vấn đề thật: bằng chứng không độc lập với khẳng định.**
+
+`content` và `quote` do **cùng một LLM sinh ra trong cùng một lượt gọi**. Nếu nó nghe nhầm
+hoặc quy đổi sai, cả hai mang **cùng một cái sai, nhất quán với nhau**. Người rà nhìn thấy hai
+văn bản khớp nhau và kết luận "đã kiểm chứng" — trong khi thực chất chỉ có **một** lần suy
+luận. Bằng chứng sinh ra từ cùng nguồn với khẳng định thì không phải bằng chứng độc lập.
+
+**Hai việc cần làm — cả hai đều làm việc CÙNG chuẩn hoá, không chống lại nó:**
+
+1. ✅ **Trả `text_raw` kèm mỗi citation** — đã làm 2026-08-13. Trước đó `CitationItem` chỉ có
+   `quote`/`start_ms`/`end_ms`, nên người rà **không có cách nào xem lời nói gốc**. Giờ có cả
+   hai: bản dễ đọc để đọc, bản gốc để đối chiếu. Đúng cách [`critic.py`](../../src/agents/nodes/critic.py)
+   làm ở tầng 3 (truyền cả `text_cleaned` lẫn `text_raw` cho LLM).
+
+2. ⚠️ **Kiểm chéo con số bằng parser tất định** — chưa làm. Nguồn nói
+   `"mười hai phẩy sáu mươi sáu"` → parse máy móc → `12.66`; LLM ghi `"12,66"` → khớp. Lệch
+   thì cảnh báo. [`date_grounding.py`](../../src/agents/date_grounding.py) đã đọc được số
+   tiếng Việt dạng chữ cho ngày tháng — mở rộng sang số lượng/tiền là cùng kỹ thuật.
+   Chi tiết giới hạn của cách này: xem §1.7.
+
+`validate_fact_evidence()` vẫn chỉ kiểm `segment_id` có tồn tại, không đụng nội dung quote —
+và **đó là đúng**, vì so chuỗi thô sẽ loại nhầm 13/16 quote hợp lệ.
+
+### 1.7 Số tiếng Việt nói tắt — ranh giới của parser tất định *(mới)*
+
+Ví dụ kinh điển trong đàm phán: **"hai tỷ ba"**.
+
+| Cách đọc | Giá trị | Khi nào đúng |
+|---|---|---|
+| "hai tỷ ba" (nói tắt) | 2.300.000.000 | Thông dụng nhất — "ba" điền vào hàng kế tiếp |
+| "hai tỷ **linh** ba" | 2.000.000.003 | Có "linh"/"lẻ" đánh dấu bậc bị bỏ qua |
+| "hai tỷ ba **trăm triệu**" | 2.300.000.000 | Nói đủ, không mơ hồ |
+
+Tiếng Việt **có** dấu hiệu phân biệt: `linh`/`lẻ`. Nên phần lớn ca là giải được. Rủi ro thật
+nằm ở chỗ **ASR nuốt mất "linh"** — lúc đó `2.000.000.003` thành `2.300.000.000`, lệch 100 lần.
+
+Nhưng: một hợp đồng trị giá 2.000.000.003 đồng là chuyện không có thật. Nên rủi ro thực tế
+thấp — miễn là parser **biết tự nhận là mình không chắc** thay vì đoán.
+
+> **Đây mới là giá trị của parser tất định.** Nó không thông minh hơn LLM. Ưu thế duy nhất
+> của nó là **nói được "tôi không chắc"** — điều LLM về cấu trúc không làm (nó luôn trả một
+> con số, với `confidence` 1.0 như §1.4 đã đo).
+
+Thiết kế đúng: parser trả **ba** kết quả — `giá trị` / `MƠ HỒ` / `không phải số`. Gặp `MƠ HỒ`
+ở trường quan trọng của hợp đồng thì **để trống và hỏi người dùng**, đúng nguyên tắc "thiếu là
+trạng thái bình thường" ở §2.5.
+
+Điều không kỹ thuật nào sửa được: nếu **chính người nói** đã mơ hồ, hệ thống phải **phơi bày**
+sự mơ hồ đó ra, không phải tự chọn một cách hiểu.
 
 ### 1.6 `due_date` bị SUY DIỄN, tạo ra độ chính xác không có thật — ✅ **ĐÃ SỬA 2026-08-13**
 
-> **Trạng thái: đã vá.** [`src/agents/date_grounding.py`](../../src/agents/date_grounding.py)
-> kiểm ngày có được **nói rõ** trong bằng chứng không (đọc được cả dạng chữ
-> "ba mươi tháng sáu năm hai ngàn không trăm hai mươi sáu" lẫn dạng số "30/6/2026"); không
-> nói rõ thì `validate_fact_evidence()` **xoá hạn, giữ nguyên fact và `content`** kèm cảnh
-> báo. Test: `tests/test_agents/test_date_grounding.py` (24 ca). Dòng bịa duy nhất trong DB
-> đã được dọn. Phần mô tả dưới đây giữ lại làm hồ sơ vấn đề.
+> **Trạng thái: đã vá, và đã nâng cấp thêm một lần (2026-08-14).** Bản vá đầu (2026-08-13)
+> xoá `due_date` khi không nói rõ. Bản hiện tại **không xoá nữa** — tách logic sang
+> [`QuantitativeValidator`](../../src/agents/nodes/fact_extractor.py) (Tier 1 của
+> `FactValidator`, xem §1.4): **giữ nguyên** giá trị suy diễn làm gợi ý, gắn
+> `needs_review=True` + `confidence=0.5`, chặn khỏi RAG tới khi người dùng duyệt qua
+> `PATCH /facts/{id}`. `validate_fact_evidence()` giờ CHỈ kiểm cấu trúc (mã đoạn, type,
+> content rỗng) — không còn chạm tới `due_date`/`needs_review`/`confidence`.
+> [`src/agents/date_grounding.py`](../../src/agents/date_grounding.py) (việc kiểm ngày có
+> **nói rõ** hay không, đọc được cả dạng chữ lẫn chữ số) không đổi. Test:
+> `tests/test_agents/test_date_grounding.py` (24 ca) + `test_fact_validator.py` (Tier 1).
+> Dòng bịa duy nhất trong DB đã được dọn. Phần mô tả dưới đây giữ lại làm hồ sơ vấn đề.
 
 Prompt ghi rõ: *"không suy ra ngày nếu họp không nói"*. Dữ liệu thật cho thấy **điều đó không
 được tuân thủ**:
@@ -143,18 +194,34 @@ cảnh báo nào.
 Chỉ 4/16 fact có `due_date`, và **1 trong 4 cái đó là ngày suy diễn** — tỉ lệ 25% trên mẫu
 nhỏ, nhưng đủ để thấy đây không phải ca hiếm.
 
-### 1.4 `facts.confidence` luôn = 1.0 — đo được: **16/16**
+### 1.4 `facts.confidence` luôn = 1.0 — ✅ **ĐÃ SỬA 2026-08-14**
 
-Bản 1 suy luận từ code. Giờ có số:
+> **Trạng thái: đã vá.** [`FactValidator`](../../src/agents/nodes/fact_extractor.py) chấm
+> điểm theo 2 tầng độc lập:
+>
+> - **Tier 1** (`QuantitativeValidator`) — tất định, Python thuần, không LLM. Hiện chỉ có
+>   `due_date` (trường định lượng duy nhất tồn tại thật). Không nói rõ → `confidence=0.5`.
+> - **Tier 2** (`QualitativeCritic`) — LLM-as-a-Judge chấm "mức độ cam kết" cho
+>   `decision`/`commitment` (1.0 đồng thuận / 0.5 đề xuất một phía / 0.2 giả định-bị bác bỏ).
+>
+> Cả hai tầng cùng chạy khi áp dụng → lấy **confidence thấp hơn**. **An toàn bắt buộc**: bất
+> kỳ tầng nào chấm `dat=False` (confidence < 1.0) đều tự động `needs_review=True` — kể cả
+> Tier 2, dù nó là LLM. Đây KHÔNG phải tuỳ chọn: xem §1.1 ngay dưới đây — dự án đã đo LLM tự
+> kiểm thất bại 3/3 lần cho lớp lỗi tương tự, nên Tier 2 không được phép tự do quyết định gì
+> vào RAG mà không qua `needs_review`. Test: `tests/test_agents/test_fact_validator.py`
+> (16 ca, gồm ca "cả 2 tầng cùng áp dụng, lấy điểm thấp hơn"). Phần mô tả dưới đây giữ lại
+> làm hồ sơ vấn đề.
+
+Bản 1 suy luận từ code. Số đo lúc phát hiện (trước khi vá):
 
 - [`_ghi_facts()`](../../src/services/audio_pipeline_service.py) truyền **`confidence=1.0` cứng**
 - Truy vấn Neon: `SELECT count(*) FROM facts WHERE confidence <> 1.0` → **0**
-- `ExtractedFact` vẫn không có field confidence; Critic chỉ chấm `SummaryItem`
+- `ExtractedFact` không có field confidence; Critic chỉ chấm `SummaryItem`, không chấm fact
 
 > **Đây là vấn đề trực tiếp với thiết kế đã chốt.** "Trả những nội dung có khả năng để người
-> dùng chọn" đòi hỏi **xếp hạng** ứng viên. Hiện mọi fact — kể cả cái có ngày bịa ở §1.6 —
-> đều mang cùng một điểm 1.0. Danh sách không xếp hạng được thì chỉ là đẩy gánh nặng phán
-> đoán sang user mà không cho họ thêm thông tin nào.
+> dùng chọn" đòi hỏi **xếp hạng** ứng viên. Trước khi vá, mọi fact — kể cả cái có ngày bịa ở
+> §1.6 — đều mang cùng một điểm 1.0. Danh sách không xếp hạng được thì chỉ là đẩy gánh nặng
+> phán đoán sang user mà không cho họ thêm thông tin nào.
 
 ### 1.1 Lớp lỗi "hai giá trị đều hợp lệ" — đã thử bắt 3 lần, thất bại cả 3
 
@@ -329,7 +396,7 @@ ngay cả bản ghi trích dẫn cũng không phải nguồn gốc.
 | 2 | Ghi `evidence` sang `citations` | ✅ **XONG** | — |
 | 3 | **Verify quote sau khi CHUẨN HOÁ cả hai vế** (bỏ dấu câu, quy số về một dạng) rồi mới so | ⚠️ Chưa có. **KHÔNG** copy nguyên cách của Critic tầng 2 — so chuỗi thô loại nhầm 13/16 quote hợp lệ | Bước LLM chuẩn hoá số/ngày hiện không ai đối chiếu — §1.3 |
 | 4 | **Không tự suy diễn `due_date`** | ✅ **XONG** — `date_grounding.py`, 24 test | — |
-| 5 | Chấm `confidence` cho fact | ❌ 16/16 = 1.0 | Không xếp hạng được ứng viên — tính năng cốt lõi |
+| 5 | Chấm `confidence` cho fact | ✅ **XONG** — `FactValidator` Tier 1+2, `PATCH /facts/{id}` duyệt trả về 1.0 | — |
 | 6 | Đo WER theo vùng miền | ❌ Chưa có số | Không biết sai số đầu vào |
 | 7 | Bộ eval cố định 15–20 transcript | ❌ Chưa dựng | Cách duy nhất trả lời "điền đúng bao nhiêu %" |
 | 8 | Tách câu bằng `word_timestamps` | ❌ | Người rà cần nghe đúng câu, không phải 30 giây |

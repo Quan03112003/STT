@@ -499,6 +499,25 @@ def get_summary(
             .order_by(Citation.start_ms)
         ).all()
 
+        # Lời nói gốc của các đoạn được trích — lấy một lượt, cùng lý do tránh N+1 ở trên.
+        # `citations.source_id` trỏ sang `transcript_segments` khi source_type =
+        # TRANSCRIPT_SEGMENT; loại khác (nếu sau này có) thì bỏ qua, để text_raw = None.
+        id_doan = {
+            r.source_id
+            for r in rows
+            if r.source_type == CitationSourceType.TRANSCRIPT_SEGMENT and r.source_id
+        }
+        goc_theo_doan: dict[uuid.UUID, str | None] = {}
+        if id_doan:
+            goc_theo_doan = {
+                sid: raw
+                for sid, raw in db.execute(
+                    select(TranscriptSegment.id, TranscriptSegment.text_raw).where(
+                        TranscriptSegment.id.in_(id_doan)
+                    )
+                ).all()
+            }
+
         for row in rows:
             trich_dan.setdefault(
                 row.claim_id,
@@ -506,6 +525,7 @@ def get_summary(
             ).append(
                 CitationItem(
                     quote=row.quote,
+                    text_raw=goc_theo_doan.get(row.source_id),
                     start_ms=row.start_ms,
                     end_ms=row.end_ms,
                 )
