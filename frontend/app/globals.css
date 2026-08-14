@@ -998,6 +998,38 @@
   color: var(--muted, #9a97a5);
 }
 
+.message-citation-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.message-citation-play {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.message-citation-play:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.message-citation-play:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .message-empty-state {
   min-height: 230px;
   display: flex;
@@ -1468,6 +1500,60 @@
   gap:1.15rem;
   margin-top:1.2rem;
   align-items:stretch;
+}
+
+/* Có file đang chọn → thêm cột chat theo file (FileJobChat) bên phải. */
+.voice-ai-v2.has-file-chat{
+  grid-template-columns:
+    minmax(240px,.5fr)
+    minmax(0,1.15fr)
+    minmax(280px,.8fr);
+}
+
+.file-job-chat{
+  display:flex;
+  flex-direction:column;
+  gap:12px;
+  padding:1.15rem;
+  min-height:520px;
+}
+
+.voice-ai-v2.has-file-chat .file-job-chat{
+  position:sticky;
+  top:84px;
+  align-self:start;
+  min-height:0;
+  max-height:calc(100dvh - 100px);
+  overflow:auto;
+}
+
+.file-job-chat-head h3{
+  margin:.3rem 0 .25rem;
+}
+
+.file-job-chat-head p{
+  margin:0;
+  font-size:13px;
+  color:var(--muted);
+  line-height:1.45;
+}
+
+.file-job-chat-thread{
+  flex:1;
+  min-height:180px;
+  max-height:420px;
+  overflow:auto;
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+
+.file-job-chat textarea{
+  resize:none;
+  border:1px solid var(--line);
+  border-radius:14px;
+  padding:12px;
+  font-family:inherit;
 }
 
 .voice-library{
@@ -1941,6 +2027,18 @@
 
 /* ---------- responsive ---------- */
 
+@media(max-width:1280px){
+  .voice-ai-v2.has-file-chat{
+    grid-template-columns:
+      minmax(0,1fr)
+      minmax(280px,.85fr);
+  }
+  .voice-ai-v2.has-file-chat .voice-library{
+    grid-column:1 / -1;
+    min-height:auto;
+  }
+}
+
 @media(max-width:1100px){
   .voice-ai-v2{
     grid-template-columns:
@@ -1961,8 +2059,14 @@
 }
 
 @media(max-width:900px){
-  .voice-ai-v2{
+  .voice-ai-v2,
+  .voice-ai-v2.has-file-chat{
     grid-template-columns:1fr;
+  }
+
+  .voice-ai-v2.has-file-chat .file-job-chat{
+    position:static;
+    max-height:none;
   }
 
   .voice-library{

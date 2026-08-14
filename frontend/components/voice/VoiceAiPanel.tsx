@@ -8,6 +8,7 @@ import {
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { FileJobChat } from "@/components/voice/FileJobChat";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
 import { api } from "@/lib/api";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
@@ -486,6 +487,10 @@ export function VoiceAiPanel({
         `voice-ai voice-ai-v2 ${
           moRongKetQua
             ? "voice-ai-workspace-expanded"
+            : ""
+        } ${
+          job && !moRongKetQua
+            ? "has-file-chat"
             : ""
         }`
       }
@@ -1620,6 +1625,19 @@ export function VoiceAiPanel({
         )}
 
       </div>
+
+
+      {/* ===================================================
+          CHAT THEO FILE
+      =================================================== */}
+
+      {job && !moRongKetQua && (
+        <FileJobChat
+          jobId={job.id}
+          jobTitle={job.title}
+          ready={job.has_summary}
+        />
+      )}
 
     </section>
   );

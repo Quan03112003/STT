@@ -5,16 +5,23 @@
  * (`src/models/chat.py`). Backend đổi field → sửa file này ngay.
  */
 
+import type { CitationItem } from "@/types/voice";
+
 /** Khớp với `ChatRequest` trong src/models/chat.py */
 export interface ChatRequest {
   message: string;
   conversation_id?: string | null;
+  job_id?: string | null;
 }
 
 export interface FactHit {
   id: string;
   type: string;
   content: string;
+  /** File MP3 gốc chứa fact này — null nếu fact không đến từ audio_job. */
+  audio_job_id?: string | null;
+  /** Bằng chứng gốc (quote + mốc thời gian) để phát lại audio — có thể nhiều đoạn. */
+  citations?: CitationItem[];
 }
 
 /** Khớp với `ChatResponse` trong src/models/chat.py */

@@ -82,6 +82,8 @@ export interface AudioPlaybackUrl {
 
 export interface CitationItem {
   quote: string;
+  /** Lời nói GỐC (PhoWhisper, chưa qua LLM) — null nếu nguồn không phải transcript_segment. */
+  text_raw?: string | null;
   start_ms: number;
   end_ms: number;
 }

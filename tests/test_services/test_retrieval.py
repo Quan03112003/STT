@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from src.db.enums import AudioJobStatus, ConversationType, FactSourceType, FactType, UserRole
 from src.db.models import AudioJob, Conversation, ConversationMember, Fact, User
-from src.services.retrieval import dieu_kien_acl, retrieve_facts
+from src.services.retrieval import _tach_tu, _tsquery_hoac, dieu_kien_acl, retrieve_facts
 
 
 def _user(db, email: str) -> User:
@@ -110,3 +110,154 @@ def test_retrieve_trong_hoi_thoai_van_thay_fact_audio_job(db_session):
 
     hits = retrieve_facts(db_session, alice.id, "DeepSeek", conversation_id=conv.id)
     assert [h.content for h in hits] == ["Alice chốt dùng DeepSeek cho P-034"]
+
+
+def test_retrieve_theo_job_id_chi_thay_fact_cua_dung_file(db_session):
+    """Chat theo file (FileJobChat.tsx): chỉ dùng sự kiện trích từ ĐÚNG file đang hỏi — kể
+    cả 2 file cùng chủ, fact của file kia không được lọt vào."""
+    alice = _user(db_session, "alice3@example.com")
+    job1 = AudioJob(user_id=alice.id, title="job1", source_object_key="k1", status=AudioJobStatus.DONE)
+    job2 = AudioJob(user_id=alice.id, title="job2", source_object_key="k2", status=AudioJobStatus.DONE)
+    db_session.add_all([job1, job2])
+    db_session.flush()
+
+    fact_job1 = Fact(
+        type=FactType.DECISION,
+        content="Job1: chốt dùng DeepSeek",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job1.id,
+        created_at=datetime.now(UTC),
+    )
+    fact_job2 = Fact(
+        type=FactType.DECISION,
+        content="Job2: chốt dùng DeepSeek luôn",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job2.id,
+        created_at=datetime.now(UTC),
+    )
+    db_session.add_all([fact_job1, fact_job2])
+    db_session.commit()
+
+    cua_job1 = retrieve_facts(db_session, alice.id, "DeepSeek", job_id=job1.id)
+    assert [h.content for h in cua_job1] == [fact_job1.content]
+
+    cua_job2 = retrieve_facts(db_session, alice.id, "DeepSeek", job_id=job2.id)
+    assert [h.content for h in cua_job2] == [fact_job2.content]
+
+
+def test_retrieve_theo_job_id_khong_lo_file_nguoi_khac(db_session):
+    alice = _user(db_session, "alice4@example.com")
+    bob = _user(db_session, "bob2@example.com")
+    job_bob = AudioJob(user_id=bob.id, title="job bob", source_object_key="k", status=AudioJobStatus.DONE)
+    db_session.add(job_bob)
+    db_session.flush()
+    db_session.add(
+        Fact(
+            type=FactType.DECISION,
+            content="Bob chốt dùng DeepSeek",
+            source_type=FactSourceType.AUDIO_JOB.value,
+            source_id=job_bob.id,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db_session.commit()
+
+    hits = retrieve_facts(db_session, alice.id, "DeepSeek", job_id=job_bob.id)
+    assert hits == [], "alice không phải chủ job_bob — job_id bịa/không thuộc về mình cũng phải rỗng"
+
+
+# --------------------------------------------------------------- _tach_tu / _tsquery_hoac
+
+
+def test_tach_tu_bo_dau_cau_giu_dau_tieng_viet():
+    assert _tach_tu("Màn hình, lịch sử cảm biến!") == ["Màn", "hình", "lịch", "sử", "cảm", "biến"]
+
+
+def test_tach_tu_rong_khi_chi_co_dau_cau():
+    assert _tach_tu("???...") == []
+
+
+def test_tsquery_hoac_noi_bang_or():
+    assert _tsquery_hoac("màn hình lịch sử") == "màn | hình | lịch | sử"
+
+
+def test_tsquery_hoac_rong_khi_khong_con_tu():
+    assert _tsquery_hoac("!!!") == ""
+
+
+# --------------------------------------------------------------- _fallback_like (SQLite)
+
+
+def test_fallback_like_them_tu_khong_lien_quan_khong_mat_ket_qua(db_session):
+    """Ca gốc đo thật trên Neon (job IOT-NQU): full-text kiểu AND/substring nguyên cụm mất
+    sạch kết quả chỉ vì thêm 3 chữ không liên quan. Ghim lại đúng ca đó."""
+    alice = _user(db_session, "alice5@example.com")
+    job = AudioJob(user_id=alice.id, title="job", source_object_key="k", status=AudioJobStatus.DONE)
+    db_session.add(job)
+    db_session.flush()
+    db_session.add(
+        Fact(
+            type=FactType.INFO,
+            content="Màn hình thứ hai là màn hình lịch sử cảm biến: tìm kiếm giá trị cảm biến",
+            source_type=FactSourceType.AUDIO_JOB.value,
+            source_id=job.id,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db_session.commit()
+
+    ngan = retrieve_facts(db_session, alice.id, "màn hình lịch sử cảm biến", job_id=job.id)
+    dai = retrieve_facts(
+        db_session, alice.id, "giải thích lại Màn hình lịch sử cảm biến", job_id=job.id
+    )
+
+    assert len(ngan) == 1
+    assert len(dai) == 1, "thêm 'giải thích lại' (không liên quan nội dung) không được làm mất kết quả"
+
+
+def test_fallback_like_xep_hang_theo_so_tu_khop(db_session):
+    alice = _user(db_session, "alice6@example.com")
+    job = AudioJob(user_id=alice.id, title="job", source_object_key="k", status=AudioJobStatus.DONE)
+    db_session.add(job)
+    db_session.flush()
+    khop_nhieu = Fact(
+        type=FactType.INFO,
+        content="Lựa chọn công nghệ Java Stack cho dự án",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        created_at=datetime.now(UTC),
+    )
+    khop_it = Fact(
+        type=FactType.INFO,
+        content="Java được cài trên máy chủ nội bộ",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        created_at=datetime.now(UTC),
+    )
+    db_session.add_all([khop_nhieu, khop_it])
+    db_session.commit()
+
+    hits = retrieve_facts(db_session, alice.id, "Lựa chọn công nghệ Java", job_id=job.id)
+
+    assert [h.content for h in hits] == [khop_nhieu.content, khop_it.content]
+
+
+def test_fallback_like_khong_co_tu_nao_thi_rong(db_session):
+    alice = _user(db_session, "alice7@example.com")
+    job = AudioJob(user_id=alice.id, title="job", source_object_key="k", status=AudioJobStatus.DONE)
+    db_session.add(job)
+    db_session.flush()
+    db_session.add(
+        Fact(
+            type=FactType.INFO,
+            content="Nội dung bất kỳ",
+            source_type=FactSourceType.AUDIO_JOB.value,
+            source_id=job.id,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db_session.commit()
+
+    hits = retrieve_facts(db_session, alice.id, "???", job_id=job.id)
+
+    assert hits == []

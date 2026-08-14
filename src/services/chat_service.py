@@ -28,14 +28,20 @@ from src.core.exceptions import (
 )
 from src.core.logging import get_logger
 from src.db.enums import (
+    ClaimType,
+    CitationSourceType,
     ConversationType,
+    FactSourceType,
     MessageSenderRole,
     MessageType,
 )
 from src.db.models import (
+    AudioJob,
+    Citation,
     Conversation,
     ConversationMember,
     Message,
+    TranscriptSegment,
     User,
 )
 from src.models.chat import (
@@ -47,6 +53,7 @@ from src.models.chat import (
     MessageResponse,
     SendMessageRequest,
 )
+from src.models.voice import CitationItem
 from src.services.retrieval import retrieve_facts
 from src.services.storage_service import (
     StorageError,
@@ -62,13 +69,14 @@ async def handle_chat(
     db: Session | None = None,
     user_id: uuid.UUID | None = None,
     conversation_id: uuid.UUID | None = None,
+    job_id: uuid.UUID | None = None,
 ) -> ChatResponse:
     """Chat RAG trên bảng `facts`. Không có db/user thì giữ agent stub (test cũ)."""
     logger.info("Xử lý chat, độ dài message=%d", len(message))
 
     if db is not None and user_id is not None:
         return await _handle_rag_chat(
-            db, user_id, message, conversation_id=conversation_id
+            db, user_id, message, conversation_id=conversation_id, job_id=job_id
         )
 
     try:
@@ -88,16 +96,32 @@ async def _handle_rag_chat(
     message: str,
     *,
     conversation_id: uuid.UUID | None,
+    job_id: uuid.UUID | None = None,
 ) -> ChatResponse:
-    if conversation_id is not None:
+    """`job_id` (chat theo file) loại trừ `conversation_id`: không lịch sử hội thoại để bơm
+    vào prompt (mỗi lần hỏi độc lập, đúng UX "chỉ hỏi file này" — không nhớ giữa các lần)."""
+    if job_id is not None:
+        _get_audio_job_for_user(db, user_id, job_id)
+        history = ""
+    elif conversation_id is not None:
         _get_conversation_for_user(db, user_id, conversation_id)
+        history = _lich_su_ngan(db, conversation_id)
+    else:
+        history = ""
 
-    history = _lich_su_ngan(db, conversation_id) if conversation_id else ""
     rewritten = await rewrite_query(message, history)
-    hits = retrieve_facts(db, user_id, rewritten, conversation_id=conversation_id)
+    hits = retrieve_facts(db, user_id, rewritten, conversation_id=conversation_id, job_id=job_id)
 
+    citation_theo_fact = _lay_citation_theo_fact(db, [h.id for h in hits])
     citations = [
-        FactHit(id=h.id, type=h.type, content=h.content) for h in hits
+        FactHit(
+            id=h.id,
+            type=h.type,
+            content=h.content,
+            audio_job_id=h.source_id if h.source_type == FactSourceType.AUDIO_JOB.value else None,
+            citations=citation_theo_fact.get(h.id, []),
+        )
+        for h in hits
     ]
     analysis = f"rewritten={rewritten}; facts={len(hits)}"
 
@@ -649,6 +673,58 @@ def _get_conversation_for_user(db: Session, user_id: uuid.UUID, conversation_id:
     if conversation is None:
         raise NotFoundError("Không tìm thấy cuộc trò chuyện")
     return conversation
+
+
+def _get_audio_job_for_user(db: Session, user_id: uuid.UUID, job_id: uuid.UUID) -> AudioJob:
+    """404 (không phải 403) nếu file không thuộc user — cùng lý do đã dùng ở
+    `voice_service._lay_job_cua_toi`/`fact_service.lay_fact_cua_toi`."""
+    job = db.get(AudioJob, job_id)
+    if job is None or job.user_id != user_id:
+        raise NotFoundError("Không tìm thấy file")
+    return job
+
+
+def _lay_citation_theo_fact(db: Session, fact_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[CitationItem]]:
+    """Gom bằng chứng (quote + start_ms/end_ms để nghe lại audio gốc) của nhiều fact trong
+    1 query — tránh N+1, giống hệt cách `voice_service.get_summary()` đã làm cho
+    `SummaryItem`. FE dùng `start_ms`/`end_ms` này với `audio_job_id` trên `FactHit` để phát
+    đúng đoạn qua `GET /voice/jobs/{id}/audio-url`."""
+    if not fact_ids:
+        return {}
+
+    rows = db.scalars(
+        select(Citation)
+        .where(Citation.claim_type == ClaimType.FACT, Citation.claim_id.in_(fact_ids))
+        .order_by(Citation.start_ms)
+    ).all()
+
+    id_doan = {
+        r.source_id
+        for r in rows
+        if r.source_type == CitationSourceType.TRANSCRIPT_SEGMENT and r.source_id
+    }
+    goc_theo_doan: dict[uuid.UUID, str | None] = {}
+    if id_doan:
+        goc_theo_doan = {
+            sid: raw
+            for sid, raw in db.execute(
+                select(TranscriptSegment.id, TranscriptSegment.text_raw).where(
+                    TranscriptSegment.id.in_(id_doan)
+                )
+            ).all()
+        }
+
+    ket_qua: dict[uuid.UUID, list[CitationItem]] = {}
+    for row in rows:
+        ket_qua.setdefault(row.claim_id, []).append(
+            CitationItem(
+                quote=row.quote,
+                text_raw=goc_theo_doan.get(row.source_id),
+                start_ms=row.start_ms,
+                end_ms=row.end_ms,
+            )
+        )
+    return ket_qua
 
 
 def _get_group_conversation_for_user(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID) -> Conversation:

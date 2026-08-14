@@ -9,9 +9,28 @@ import uuid
 
 import pytest
 
-from src.core.exceptions import ExternalServiceError, ForbiddenError
-from src.db.enums import ConversationType, MessageSenderRole, MessageType, UserRole
-from src.db.models import Conversation, ConversationMember, Message, User
+from src.core.exceptions import ExternalServiceError, ForbiddenError, NotFoundError
+from src.db.enums import (
+    AudioJobStatus,
+    ClaimType,
+    CitationSourceType,
+    ConversationType,
+    FactSourceType,
+    FactType,
+    MessageSenderRole,
+    MessageType,
+    UserRole,
+)
+from src.db.models import (
+    AudioJob,
+    Citation,
+    Conversation,
+    ConversationMember,
+    Fact,
+    Message,
+    TranscriptSegment,
+    User,
+)
 from src.services import chat_service
 
 
@@ -82,6 +101,8 @@ async def test_handle_chat_rag_tra_loi_tu_fact(db_session, monkeypatch):
             self.id = hit_id
             self.type = "decision"
             self.content = "Nhóm chốt DeepSeek"
+            self.source_type = "audio_job"
+            self.source_id = uuid.uuid4()
 
     async def tra_loi(query: str, facts_text: str) -> str:
         assert "DeepSeek" in query
@@ -97,6 +118,129 @@ async def test_handle_chat_rag_tra_loi_tu_fact(db_session, monkeypatch):
     assert result.response == "Nhóm đã chốt DeepSeek [F1]."
     assert len(result.citations) == 1
     assert result.citations[0].id == hit_id
+
+
+@pytest.mark.asyncio
+async def test_handle_chat_job_id_khong_thuoc_ve_user_tra_404(db_session, monkeypatch):
+    owner = User(email="owner@example.com", full_name="Owner", role=UserRole.USER, is_active=True)
+    khac = User(email="khac@example.com", full_name="Khác", role=UserRole.USER, is_active=True)
+    db_session.add_all([owner, khac])
+    db_session.commit()
+
+    job = AudioJob(
+        user_id=owner.id, title="J", status=AudioJobStatus.DONE, source_object_key="audio/x.mp3"
+    )
+    db_session.add(job)
+    db_session.commit()
+
+    async def khong_duoc_goi(*_a, **_k):
+        raise AssertionError("retrieve_facts không được gọi khi chưa qua kiểm quyền job")
+
+    monkeypatch.setattr(chat_service, "retrieve_facts", khong_duoc_goi)
+
+    with pytest.raises(NotFoundError):
+        await chat_service.handle_chat(
+            "file này chốt gì?", db=db_session, user_id=khac.id, job_id=job.id
+        )
+
+
+@pytest.mark.asyncio
+async def test_handle_chat_job_id_chi_dung_fact_cua_file_do(db_session, monkeypatch):
+    owner = User(email="owner2@example.com", full_name="Owner", role=UserRole.USER, is_active=True)
+    db_session.add(owner)
+    db_session.commit()
+
+    job = AudioJob(
+        user_id=owner.id, title="J", status=AudioJobStatus.DONE, source_object_key="audio/x.mp3"
+    )
+    db_session.add(job)
+    db_session.commit()
+
+    goi_voi_job_id: list = []
+
+    async def rw(msg: str, history: str = "") -> str:
+        assert history == "", "chat theo file không bơm lịch sử hội thoại"
+        return msg
+
+    def gia_lap_retrieve(db, user_id, query, *, conversation_id=None, job_id=None, limit=8):
+        goi_voi_job_id.append(job_id)
+        return []
+
+    monkeypatch.setattr(chat_service, "rewrite_query", rw)
+    monkeypatch.setattr(chat_service, "retrieve_facts", gia_lap_retrieve)
+
+    result = await chat_service.handle_chat(
+        "file này chốt gì?", db=db_session, user_id=owner.id, job_id=job.id
+    )
+
+    assert goi_voi_job_id == [job.id]
+    assert "Chưa có sự kiện" in result.response
+
+
+@pytest.mark.asyncio
+async def test_handle_chat_tra_ve_audio_job_id_va_citation_de_nghe_lai(db_session, monkeypatch):
+    """FE cần audio_job_id + start_ms/end_ms để phát đúng đoạn gốc dưới mỗi [F] — kiểm bằng
+    dữ liệu thật (Fact + TranscriptSegment + Citation), không mock `retrieve_facts`."""
+    user = User(email="playback@example.com", full_name="PB", role=UserRole.USER, is_active=True)
+    db_session.add(user)
+    db_session.commit()
+
+    job = AudioJob(
+        user_id=user.id, title="J", status=AudioJobStatus.DONE, source_object_key="audio/x.mp3"
+    )
+    db_session.add(job)
+    db_session.flush()
+
+    seg = TranscriptSegment(
+        job_id=job.id, start_ms=1000, end_ms=5000, text_raw="chốt dùng DeepSeek nhé mọi người"
+    )
+    db_session.add(seg)
+    db_session.flush()
+
+    fact = Fact(
+        type=FactType.DECISION,
+        content="Nhóm chốt dùng DeepSeek",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        confidence=1.0,
+    )
+    db_session.add(fact)
+    db_session.flush()
+
+    db_session.add(
+        Citation(
+            claim_type=ClaimType.FACT,
+            claim_id=fact.id,
+            source_type=CitationSourceType.TRANSCRIPT_SEGMENT,
+            source_id=seg.id,
+            quote="Chốt dùng DeepSeek.",
+            start_ms=1200,
+            end_ms=4800,
+        )
+    )
+    db_session.commit()
+
+    async def rw(msg: str, history: str = "") -> str:
+        return "DeepSeek"
+
+    async def tra_loi(query: str, facts_text: str) -> str:
+        return "Đã chốt [F1]."
+
+    monkeypatch.setattr(chat_service, "rewrite_query", rw)
+    monkeypatch.setattr(chat_service, "generate_rag_answer", tra_loi)
+
+    result = await chat_service.handle_chat(
+        "chốt gì vậy?", db=db_session, user_id=user.id, job_id=job.id
+    )
+
+    assert len(result.citations) == 1
+    hit = result.citations[0]
+    assert hit.audio_job_id == job.id
+    assert len(hit.citations) == 1
+    assert hit.citations[0].quote == "Chốt dùng DeepSeek."
+    assert hit.citations[0].text_raw == "chốt dùng DeepSeek nhé mọi người"
+    assert hit.citations[0].start_ms == 1200
+    assert hit.citations[0].end_ms == 4800
 
 
 def test_get_or_create_direct_conversation_reuses_existing_one(db_session):
