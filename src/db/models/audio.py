@@ -170,6 +170,13 @@ class TranscriptSegment(Base):
     speaker_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # Danh tính giọng nói xuyên-file, khác `speaker_user_id` (chỉ có khi người nói TỰ đăng
+    # nhập hệ thống). Gán bởi VoiceprintMatcher khi thư ký đặt tên — xem
+    # `src/services/voiceprint_service.py`. NULL = chưa từng đặt tên, hoặc trích embedding
+    # thất bại lúc đặt tên (không chặn việc đổi `speaker_label` hiển thị).
+    speaker_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("persons.id", ondelete="SET NULL"), nullable=True
+    )
 
     job: Mapped["AudioJob"] = relationship(back_populates="segments")
 
