@@ -33,7 +33,6 @@ from src.db.session import Base, TimestampMixin, uuid_pk
 SPEAKER_EMBEDDING_DIM = 512
 _SpeakerVector = Vector(SPEAKER_EMBEDDING_DIM).with_variant(Text(), "sqlite")
 
-
 class Person(TimestampMixin, Base):
     __tablename__ = "persons"
     __table_args__ = (Index("ix_persons_full_name", "full_name"),)
