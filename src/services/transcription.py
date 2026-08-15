@@ -24,6 +24,33 @@ NOISE_FLOOR_THRESHOLD_DB = -38.0
 SPEECH_LOW_HZ = 80
 SPEECH_HIGH_HZ = 7600
 
+# Conservative level normalization for Whisper input.  We estimate speech level
+# from active 50 ms frames so long silences do not cause excessive amplification.
+TARGET_SPEECH_RMS_DB = -20.0
+MAX_GAIN_DB = 12.0
+MAX_ATTENUATION_DB = 6.0
+PEAK_CEILING_DB = -1.0
+
+# Meeting VAD favors recall: keep quiet speakers and pad both sides so Vietnamese
+# initials/finals are not clipped.  A 500 ms pause is long enough to split turns
+# without fragmenting normal intra-sentence pauses.
+MEETING_VAD_PARAMETERS = {
+    "threshold": 0.45,
+    "neg_threshold": 0.35,
+    "min_speech_duration_ms": 200,
+    "min_silence_duration_ms": 500,
+    "speech_pad_ms": 250,
+}
+
+MEETING_INITIAL_PROMPT = (
+    "Biên bản cuộc họp tiếng Việt đa ngành. Nội dung phát biểu được ghi nguyên văn, "
+    "có thể xen tiếng Anh, tên người, chức danh, tổ chức, địa danh, mã hồ sơ, tên sản phẩm, "
+    "thuật ngữ chuyên ngành, chữ viết tắt, số liệu, đơn vị, tiền tệ, tỷ lệ phần trăm, "
+    "ngày giờ, thời hạn, quyết định và công việc được giao."
+)
+MAX_GLOSSARY_TERMS = 24
+MAX_GLOSSARY_CHARS = 360
+
 
 @dataclass
 class TranscriptSegment:
@@ -201,65 +228,134 @@ def bandpass_speech(audio: np.ndarray) -> np.ndarray:
     return sosfilt(sos, audio).astype(np.float32)
 
 
+def prepare_audio_for_stt(audio: np.ndarray) -> np.ndarray:
+    """Sanitize and normalize PCM without changing its duration.
+
+    This intentionally avoids aggressive enhancement.  It removes DC offset,
+    estimates the level from active frames, applies bounded gain, and enforces a
+    peak ceiling.  Duration and sample positions stay unchanged, so word
+    timestamps still align with diarization output.
+    """
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1).copy()
+    if pcm.size == 0:
+        return pcm
+
+    np.nan_to_num(pcm, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+    pcm -= float(np.mean(pcm, dtype=np.float64))
+
+    frame_size = max(1, int(0.05 * SAMPLE_RATE))
+    n_frames = pcm.size // frame_size
+    if n_frames:
+        frames = pcm[: n_frames * frame_size].reshape(n_frames, frame_size)
+        frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64))
+        noise_rms = float(np.percentile(frame_rms, 20))
+        # Keep likely speech frames.  The absolute floor prevents digital
+        # silence from being treated as a signal and amplified to the gain cap.
+        active_floor = max(noise_rms * 2.0, 10 ** (-50.0 / 20.0))
+        active = frame_rms[frame_rms >= active_floor]
+        if active.size:
+            speech_rms = float(np.median(active))
+        else:
+            # A steady close-mic voice/tone can have little frame-to-frame
+            # contrast.  Normalize it unless it is effectively digital silence.
+            fallback_rms = float(np.percentile(frame_rms, 70))
+            speech_rms = fallback_rms if fallback_rms >= 10 ** (-50.0 / 20.0) else 0.0
+    else:
+        speech_rms = float(np.sqrt(np.mean(pcm * pcm, dtype=np.float64)))
+
+    if speech_rms > 1e-7:
+        current_db = 20.0 * np.log10(speech_rms + 1e-12)
+        gain_db = float(
+            np.clip(
+                TARGET_SPEECH_RMS_DB - current_db,
+                -MAX_ATTENUATION_DB,
+                MAX_GAIN_DB,
+            )
+        )
+        pcm *= 10.0 ** (gain_db / 20.0)
+
+    peak = float(np.max(np.abs(pcm)))
+    peak_ceiling = 10.0 ** (PEAK_CEILING_DB / 20.0)
+    if peak > peak_ceiling:
+        pcm *= peak_ceiling / peak
+    return pcm.astype(np.float32, copy=False)
+
+
 def clean_audio(audio: np.ndarray, force: bool = False) -> tuple[np.ndarray, bool]:
     """Khử nhạc nền + tiếng ồn. Trả về (audio, đã_xử_lý)."""
-    noise_db = estimate_noise_floor_db(audio)
-    has_music = detect_background_music(audio)
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if pcm.size == 0:
+        return pcm.copy(), False
+
+    # Measure quality before normalization; otherwise a quiet clean recording
+    # could be mistaken for a noisy one after gain is applied.
+    centered = pcm - float(np.mean(pcm, dtype=np.float64))
+    noise_db = estimate_noise_floor_db(centered)
+    has_music = detect_background_music(centered)
     should_clean = force or has_music or noise_db > NOISE_FLOOR_THRESHOLD_DB
     if not should_clean:
-        return audio, False
+        return prepare_audio_for_stt(centered), False
 
-    cleaned = bandpass_speech(audio)
+    cleaned = bandpass_speech(centered)
 
     if has_music:
-        # Nhạc nền khá ổn định theo thời gian → spectral gate stationary mạnh hơn
+        # One conservative stationary pass preserves Vietnamese consonants better
+        # than the old 0.95 + second-pass suppression.
         cleaned = nr.reduce_noise(
             y=cleaned,
             sr=SAMPLE_RATE,
             stationary=True,
-            prop_decrease=0.95,
+            prop_decrease=0.65,
             n_fft=2048,
-        )
-        # Pass 2: lọc tiếp nhiễu không ổn định (nói chồng, tiếng động)
-        cleaned = nr.reduce_noise(
-            y=cleaned,
-            sr=SAMPLE_RATE,
-            stationary=False,
-            prop_decrease=0.7,
         )
     else:
         cleaned = nr.reduce_noise(
             y=cleaned,
             sr=SAMPLE_RATE,
             stationary=False,
-            prop_decrease=0.85,
+            prop_decrease=0.55,
         )
 
-    # Chuẩn hóa biên độ sau khi khử (tránh quá nhỏ)
-    peak = float(np.max(np.abs(cleaned)) + 1e-8)
-    cleaned = (cleaned / peak * 0.95).astype(np.float32)
-    return cleaned, True
+    return prepare_audio_for_stt(cleaned), True
 
 
-def _build_initial_prompt() -> str:
-    """Mồi Whisper: tiếng Việt chêm tiếng Anh chuyên ngành + từ trong glossary.
-
-    initial_prompt hoạt động như "câu nói trước đó" — Whisper sẽ thiên về
-    viết đúng các từ tiếng Anh thay vì phiên âm sai thành tiếng Việt.
-    """
+def _load_prompt_terms() -> list[str]:
+    """Load bounded, deduplicated meeting vocabulary for Whisper hints."""
     from src.services.punctuation import load_glossary
 
-    base = (
-        "Cuộc họp tiếng Việt, có chêm thuật ngữ tiếng Anh chuyên ngành "
-        "như deadline, feedback, plan, team, review, deploy, server, API."
-    )
-    # Chỉ lấy các từ glossary chứa ký tự ASCII (thuật ngữ tiếng Anh):
-    # nhét cả cụm tiếng Việt vào prompt mồi làm Whisper decode lệch.
-    en_terms = [t for t in load_glossary() if t.isascii()]
-    if en_terms:
-        # Whisper giới hạn prompt ~224 token, chỉ lấy phần đầu
-        base += " Từ khóa: " + ", ".join(en_terms[:25]) + "."
-    return base
+    terms: list[str] = []
+    seen: set[str] = set()
+    used_chars = 0
+    for raw in load_glossary():
+        term = " ".join(raw.strip().split())
+        key = term.casefold()
+        if not term or key in seen:
+            continue
+        extra = len(term) + (2 if terms else 0)
+        if len(terms) >= MAX_GLOSSARY_TERMS or used_chars + extra > MAX_GLOSSARY_CHARS:
+            break
+        terms.append(term)
+        seen.add(key)
+        used_chars += extra
+    return terms
+
+
+def _build_initial_prompt(*, include_glossary: bool = True) -> str:
+    """Build transcript-style context, not an instruction that may be hallucinated."""
+    if not include_glossary:
+        return MEETING_INITIAL_PROMPT
+    terms = _load_prompt_terms()
+    if not terms:
+        return MEETING_INITIAL_PROMPT
+    return f"{MEETING_INITIAL_PROMPT} Tên riêng và thuật ngữ: {', '.join(terms)}."
+
+
+def _build_hotwords(*, enabled: bool = True) -> str | None:
+    """Return domain vocabulary without inventing a universal industry word list."""
+    if not enabled:
+        return None
+    terms = _load_prompt_terms()
+    return ", ".join(terms) if terms else None
 
 
 def transcribe_audio(
@@ -286,6 +382,7 @@ def transcribe_audio(
     duration = len(audio) / SAMPLE_RATE
 
     if denoise == "off":
+        audio = prepare_audio_for_stt(audio)
         apply_denoise = False
     else:
         audio, apply_denoise = clean_audio(audio, force=(denoise == "on"))
@@ -296,13 +393,14 @@ def transcribe_audio(
         audio,
         language=language,
         vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 400},
+        vad_parameters=dict(MEETING_VAD_PARAMETERS),
         beam_size=settings.whisper_beam_size,
         temperature=0.0,
         condition_on_previous_text=False,  # nhanh hơn, giảm lỗi lan theo đoạn trước
         no_speech_threshold=0.5,
         word_timestamps=True,
         initial_prompt=_build_initial_prompt(),
+        hotwords=_build_hotwords(),
     )
     seg_list = _collect_segments(segments, audio_duration=duration)
     text = " ".join(s.text for s in seg_list).strip()
@@ -349,7 +447,7 @@ def transcribe_pcm_words(
     language: str | None = None,
     *,
     vad_filter: bool = True,
-    use_glossary_prompt: bool = False,
+    use_glossary_prompt: bool = True,
     beam_size: int | None = None,
     on_progress: Callable[[int], None] | None = None,
 ) -> tuple[list[TimedWord], str, float]:
@@ -366,18 +464,19 @@ def transcribe_pcm_words(
     if pcm.size == 0:
         return [], "", 0.0
 
-    prompt = (
-        _build_initial_prompt()
-        if use_glossary_prompt
-        else "Cuộc nói chuyện / bài hát tiếng Việt."
-    )
+    if settings.whisper_denoise == "off":
+        pcm = prepare_audio_for_stt(pcm)
+    else:
+        pcm, _ = clean_audio(pcm, force=settings.whisper_denoise == "on")
+
+    prompt = _build_initial_prompt(include_glossary=use_glossary_prompt)
     model = get_whisper_model()
     segments, _info = _transcribe_or_cpu_fallback(
         model,
         pcm,
         language=language,
         vad_filter=vad_filter,
-        vad_parameters={"min_silence_duration_ms": 400},
+        vad_parameters=dict(MEETING_VAD_PARAMETERS),
         beam_size=beam_size if beam_size is not None else settings.whisper_beam_size,
         temperature=0.0,
         condition_on_previous_text=False,
@@ -385,6 +484,7 @@ def transcribe_pcm_words(
         compression_ratio_threshold=2.4,
         word_timestamps=True,
         initial_prompt=prompt,
+        hotwords=_build_hotwords(enabled=use_glossary_prompt),
     )
     # exhaust generator once — đoạn chỉ thực sự được giải mã khi duyệt tới, nên vòng lặp
     # này cũng là chỗ duy nhất biết được đã xử lý tới đâu. `segment.end` là vị trí trên
@@ -486,18 +586,15 @@ def transcribe_array(
             text="", language=language or "", duration=0.0, denoised=False, segments=[]
         )
 
-    prompt = (
-        _build_initial_prompt()
-        if use_glossary_prompt
-        else "Bản tin thời sự tiếng Việt."
-    )
+    pcm = prepare_audio_for_stt(pcm)
+    prompt = _build_initial_prompt(include_glossary=use_glossary_prompt)
     model = get_whisper_model()
     segments, info = _transcribe_or_cpu_fallback(
         model,
         pcm,
         language=language,
         vad_filter=True,
-        vad_parameters={"min_silence_duration_ms": 400},
+        vad_parameters=dict(MEETING_VAD_PARAMETERS),
         beam_size=beam_size if beam_size is not None else settings.whisper_beam_size,
         temperature=0.0,
         condition_on_previous_text=False,
@@ -505,6 +602,7 @@ def transcribe_array(
         compression_ratio_threshold=2.2,
         word_timestamps=True,
         initial_prompt=prompt,
+        hotwords=_build_hotwords(enabled=use_glossary_prompt),
     )
     seg_list = _collect_segments(segments, audio_duration=duration)
     if time_offset:
