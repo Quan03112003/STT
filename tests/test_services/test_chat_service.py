@@ -4,8 +4,8 @@ Quy ước: `tests/` soi gương `src/` — `src/services/chat_service.py`
 → `tests/test_services/test_chat_service.py`. Tên hàm test: `test_<việc>_<tình huống>`.
 """
 
-from datetime import UTC, datetime
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 
@@ -160,7 +160,7 @@ async def test_handle_chat_rag_tra_loi_tu_fact(db_session, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_handle_chat_citation_kem_moc_audio(db_session, monkeypatch):
-    from src.db.enums import ClaimType, CitationSourceType, FactSourceType, FactType
+    from src.db.enums import CitationSourceType, ClaimType, FactSourceType, FactType
     from src.db.models import Citation, Fact
 
     user = User(email="moc@example.com", full_name="Moc", role=UserRole.USER, is_active=True)
@@ -285,3 +285,110 @@ def test_non_creator_cannot_manage_group_members(db_session):
     db_session.commit()
     with pytest.raises(ForbiddenError):
         chat_service.remove_group_member(db_session, member.id, group.id, creator.id)
+
+
+def test_voice_message_tao_audio_job_va_enqueue_phowhisper(db_session, monkeypatch):
+    from src.db.models import AudioJob
+
+    user = User(email="voicechat@example.com", full_name="Voice Chat", role=UserRole.USER, is_active=True)
+    db_session.add(user)
+    db_session.flush()
+    conversation = Conversation(type=ConversationType.DIRECT, created_by=user.id)
+    db_session.add(conversation)
+    db_session.flush()
+    db_session.add(
+        ConversationMember(
+            conversation_id=conversation.id,
+            user_id=user.id,
+            joined_at=datetime.now(UTC),
+        )
+    )
+    db_session.commit()
+
+    class _Storage:
+        def upload_file(self, **_kwargs):
+            return None
+
+        def create_download_url(self, object_key: str):
+            return f"https://example.test/{object_key}"
+
+    queued: list[uuid.UUID] = []
+    monkeypatch.setattr(chat_service, "get_storage_service", lambda: _Storage())
+    monkeypatch.setattr(
+        chat_service,
+        "_enqueue_voice_audio_job",
+        lambda _db, job: queued.append(job.id),
+    )
+
+    result = chat_service.create_voice_message(
+        db_session,
+        user.id,
+        conversation.id,
+        audio_data=b"voice-data",
+        content_type="audio/webm",
+        duration_sec=12,
+    )
+
+    message = db_session.get(Message, result.id)
+    job = db_session.get(AudioJob, result.audio_job_id)
+    assert message is not None and job is not None
+    assert message.audio_job_id == job.id
+    assert message.audio_object_key == job.source_object_key
+    assert job.duration_sec == 12
+    assert queued == [job.id]
+
+
+@pytest.mark.asyncio
+async def test_chat_chi_dung_noi_dung_conversation_dang_mo(db_session, monkeypatch):
+    user = User(email="scope@example.com", full_name="Scope", role=UserRole.USER, is_active=True)
+    db_session.add(user)
+    db_session.flush()
+    conv_a = Conversation(type=ConversationType.DIRECT, created_by=user.id)
+    conv_b = Conversation(type=ConversationType.DIRECT, created_by=user.id)
+    db_session.add_all([conv_a, conv_b])
+    db_session.flush()
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [
+            ConversationMember(conversation_id=conv_a.id, user_id=user.id, joined_at=now),
+            ConversationMember(conversation_id=conv_b.id, user_id=user.id, joined_at=now),
+            Message(
+                conversation_id=conv_a.id,
+                sender_id=user.id,
+                sender_role=MessageSenderRole.USER,
+                type=MessageType.TEXT,
+                content="bí mật ngoài phạm vi",
+            ),
+            Message(
+                conversation_id=conv_b.id,
+                sender_id=user.id,
+                sender_role=MessageSenderRole.USER,
+                type=MessageType.TEXT,
+                content="nội dung đúng phạm vi",
+            ),
+        ]
+    )
+    db_session.commit()
+
+    async def rw(message: str, _history: str = "") -> str:
+        return message
+
+    async def answer(_query: str, _facts: str, **kwargs) -> str:
+        context = kwargs["conversation_context"]
+        assert "nội dung đúng phạm vi" in context
+        assert "bí mật ngoài phạm vi" not in context
+        assert kwargs["chi_mot_hoi_thoai"] is True
+        return "Câu trả lời trong phạm vi [M1]."
+
+    monkeypatch.setattr(chat_service, "rewrite_query", rw)
+    monkeypatch.setattr(chat_service, "retrieve_facts", lambda *_a, **_k: [])
+    monkeypatch.setattr(chat_service, "generate_rag_answer", answer)
+
+    result = await chat_service.handle_chat(
+        "đã nói gì?",
+        db=db_session,
+        user_id=user.id,
+        conversation_id=conv_b.id,
+    )
+
+    assert result.response == "Câu trả lời trong phạm vi [M1]."

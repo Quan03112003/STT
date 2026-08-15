@@ -69,17 +69,10 @@ def dieu_kien_acl(
             Fact.source_id == job_id,
         )
     if conversation_id is not None:
-        # Fact audio_job chưa gắn conversation_id — vẫn được xem trong hội thoại của chính user.
-        acl = and_(
-            acl,
-            or_(
-                Fact.conversation_id == conversation_id,
-                and_(
-                    Fact.source_type == FactSourceType.AUDIO_JOB.value,
-                    Fact.conversation_id.is_(None),
-                ),
-            ),
-        )
+        # Chat bên cạnh chỉ được đọc fact đã đóng dấu đúng hội thoại. Fact audio upload
+        # độc lập có conversation_id=NULL vẫn dùng được ở chat theo job_id, không được
+        # rơi vào mọi hội thoại của cùng user.
+        acl = and_(acl, Fact.conversation_id == conversation_id)
     return acl
 
 
@@ -146,10 +139,6 @@ def _hybrid_postgres(
             AND (
                 :conv_id IS NULL
                 OR f.conversation_id = :conv_id
-                OR (
-                    f.source_type = 'audio_job'
-                    AND f.conversation_id IS NULL
-                )
             )
         ),
         vec AS (

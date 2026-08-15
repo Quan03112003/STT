@@ -140,6 +140,13 @@ export function ChatWorkspace() {
         conversation.id === activeConversationId,
     ) ?? null;
 
+  const hasProcessingVoice = messages.some(
+    (message) =>
+      message.type === "voice" &&
+      (message.voice_processing_status === "pending" ||
+        message.voice_processing_status === "processing"),
+  );
+
   function appendMessage(incoming: ChatMessage): void {
     setMessages((current) => {
       const exists = current.some((message) =>
@@ -261,6 +268,29 @@ export function ChatWorkspace() {
     mounted = false;
   };
 }, [activeConversationId]);
+
+  /** Worker cập nhật transcript/tóm tắt ngoài tiến trình web nên poll tới khi voice xong. */
+  useEffect(() => {
+    if (!activeConversationId || !hasProcessingVoice) {
+      return;
+    }
+
+    const conversationId = activeConversationId;
+    const timer = window.setInterval(() => {
+      void api
+        .getConversationMessages(conversationId)
+        .then((data) => {
+          setMessages(data);
+        })
+        .catch((error) => {
+          console.error("Không thể cập nhật trạng thái voice:", error);
+        });
+    }, 3000);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [activeConversationId, hasProcessingVoice]);
 
   /**
    * Kết nối WebSocket của hội thoại hiện tại.
@@ -555,7 +585,7 @@ useEffect(() => {
           />
         </section>
 
-        <AICompanion />
+        <AICompanion conversationId={activeConversationId} />
       </div>
 
       <GroupMembersDialog

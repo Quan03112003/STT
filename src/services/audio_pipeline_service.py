@@ -52,7 +52,15 @@ from src.agents.formatting import Transcript, parse_transcript, to_meeting_forma
 from src.agents.meeting_graph import run_meeting_pipeline
 from src.config import get_settings
 from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType, FactSourceType, FactType
-from src.db.models import AudioHighlight, AudioJob, Citation, Fact, SummaryItem, TranscriptSegment
+from src.db.models import (
+    AudioHighlight,
+    AudioJob,
+    Citation,
+    Fact,
+    Message,
+    SummaryItem,
+    TranscriptSegment,
+)
 from src.db.session import SessionLocal
 from src.services.storage_service import StorageError, get_storage_service
 from src.services.transcription import transcribe_audio
@@ -240,6 +248,16 @@ def _ghi_transcript(db: Session, job: AudioJob, tr: Transcript) -> None:
                 speaker_user_id=(uuid.UUID(s.speaker_user_id) if s.speaker_user_id else None),
             )
         )
+    voice_message = db.scalar(select(Message).where(Message.audio_job_id == job.id))
+    if voice_message is not None:
+        lines = []
+        for segment in tr.segments:
+            text = (segment.text_cleaned or segment.text_raw or "").strip()
+            if not text:
+                continue
+            prefix = f"{segment.speaker_label}: " if segment.speaker_label else ""
+            lines.append(f"{prefix}{text}")
+        voice_message.content = "\n".join(lines) or None
     db.flush()
 
 
@@ -395,6 +413,9 @@ def _ghi_ket_qua(
 
 def _ghi_facts(db: Session, job: AudioJob, facts: list[dict]) -> list[tuple[dict, Fact]]:
     """Thêm dòng `facts` (chưa citation). `owner_user_id` để NULL — không map tên sang user."""
+    conversation_id = db.scalar(
+        select(Message.conversation_id).where(Message.audio_job_id == job.id)
+    )
     rows: list[tuple[dict, Fact]] = []
     for f in facts:
         content = (f.get("content") or "").strip()
@@ -412,7 +433,7 @@ def _ghi_facts(db: Session, job: AudioJob, facts: list[dict]) -> list[tuple[dict
             confidence=1.0,
             source_type=FactSourceType.AUDIO_JOB.value,
             source_id=job.id,
-            conversation_id=None,
+            conversation_id=conversation_id,
         )
         db.add(row)
         rows.append((f, row))
@@ -470,6 +491,12 @@ def process_audio_job(job_id: uuid.UUID) -> None:
     try:
         job = db.get(AudioJob, job_id)
         van_on = job is not None and job.status == AudioJobStatus.DONE
+        if van_on:
+            # Giữ trạng thái processing xuyên suốt hai giai đoạn. Nếu để DONE giữa STT
+            # và summary, frontend có thể dừng poll đúng khe này và không thấy tóm tắt.
+            job.status = AudioJobStatus.PROCESSING
+            job.progress_stage = "đang chuẩn bị tóm tắt"
+            db.commit()
     finally:
         db.close()
 
@@ -618,4 +645,7 @@ def _xoa_transcript(db: Session, job: AudioJob) -> None:
         )
     )
     db.execute(delete(TranscriptSegment).where(TranscriptSegment.job_id == job.id))
+    voice_message = db.scalar(select(Message).where(Message.audio_job_id == job.id))
+    if voice_message is not None:
+        voice_message.content = None
     db.flush()

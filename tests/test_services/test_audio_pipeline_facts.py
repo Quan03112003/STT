@@ -6,8 +6,27 @@ import pytest
 from sqlalchemy import func, select
 
 from src.agents.formatting import Block, Segment, Transcript
-from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType, FactSourceType, FactType, UserRole
-from src.db.models import AudioJob, Citation, Fact, TranscriptSegment, User
+from src.db.enums import (
+    AudioJobStatus,
+    CitationSourceType,
+    ClaimType,
+    ConversationType,
+    FactSourceType,
+    FactType,
+    MessageSenderRole,
+    MessageType,
+    UserRole,
+)
+from src.db.models import (
+    AudioJob,
+    Citation,
+    Conversation,
+    ConversationMember,
+    Fact,
+    Message,
+    TranscriptSegment,
+    User,
+)
 from src.services import audio_pipeline_service as aps
 from src.services.audio_pipeline_service import _ghi_ket_qua, _summarize, _xoa_ket_qua_tom_tat
 
@@ -143,3 +162,54 @@ def test_summarize_giu_facts_khi_analyst_loi(db_session, monkeypatch):
     fact = db_session.scalar(select(Fact))
     assert fact is not None
     assert fact.content == "Nhóm chốt DeepSeek"
+
+
+def test_voice_chat_transcript_va_fact_gan_dung_conversation(db_session):
+    user, job = _user_job(db_session)
+    conversation = Conversation(type=ConversationType.DIRECT, created_by=user.id)
+    db_session.add(conversation)
+    db_session.flush()
+    db_session.add(
+        ConversationMember(
+            conversation_id=conversation.id,
+            user_id=user.id,
+            joined_at=datetime.now(UTC),
+        )
+    )
+    message = Message(
+        conversation_id=conversation.id,
+        sender_id=user.id,
+        sender_role=MessageSenderRole.USER,
+        type=MessageType.VOICE,
+        audio_job_id=job.id,
+        audio_object_key=job.source_object_key,
+        audio_duration_sec=1,
+    )
+    db_session.add(message)
+    db_session.flush()
+
+    segment = Segment(
+        id="S0",
+        start_ms=0,
+        end_ms=1000,
+        text_raw="nhóm chốt DeepSeek",
+        speaker_label="SPEAKER_00",
+    )
+    transcript = Transcript(
+        source_type="audio_job",
+        source_id=str(job.id),
+        title="voice chat",
+        total_duration_sec=1,
+        blocks=[Block(id="B1", header="x", start_ms=0, end_ms=1000, segments=[segment])],
+    )
+    aps._ghi_transcript(db_session, job, transcript)
+    db_session.flush()
+    assert message.content == "SPEAKER_00: nhóm chốt DeepSeek"
+
+    rows = aps._ghi_facts(
+        db_session,
+        job,
+        [{"type": "decision", "content": "Nhóm chốt DeepSeek"}],
+    )
+    db_session.flush()
+    assert rows[0][1].conversation_id == conversation.id

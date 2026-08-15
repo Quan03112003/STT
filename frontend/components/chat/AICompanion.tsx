@@ -7,13 +7,17 @@ import { Icon } from "@/components/ui/Icon";
 import { useChat } from "@/hooks/useChat";
 import { formatMs } from "@/lib/utils";
 
-export function AICompanion() {
-  const { messages, isLoading, error, sendMessage } = useChat();
+type Props = {
+  conversationId: string | null;
+};
+
+export function AICompanion({ conversationId }: Props) {
+  const { messages, isLoading, error, sendMessage } = useChat({ conversationId });
   const [question, setQuestion] = useState("");
 
   async function handleSend() {
     const text = question.trim();
-    if (!text || isLoading) return;
+    if (!text || isLoading || !conversationId) return;
     setQuestion("");
     await sendMessage(text);
   }
@@ -26,7 +30,7 @@ export function AICompanion() {
         </div>
         <div>
           <h3>AI Companion</h3>
-          <p>Hỏi về sự kiện đã trích từ cuộc họp đã tóm tắt.</p>
+          <p>Chỉ hỏi transcript, tóm tắt và tin nhắn của hội thoại đang mở.</p>
         </div>
       </div>
 
@@ -36,7 +40,7 @@ export function AICompanion() {
           {messages.length === 0 && !isLoading ? (
             <div className="ai-turn">
               <span>
-                Hỏi về quyết định, việc cần làm hoặc hạn từ các file đã tóm tắt.
+                Hỏi về quyết định, việc cần làm hoặc nội dung voice trong hội thoại này.
               </span>
             </div>
           ) : null}
@@ -70,6 +74,7 @@ export function AICompanion() {
         <textarea
           rows={4}
           value={question}
+          disabled={!conversationId || isLoading}
           onChange={(event) => setQuestion(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
@@ -77,12 +82,16 @@ export function AICompanion() {
               void handleSend();
             }
           }}
-          placeholder="Ví dụ: tuần trước chốt LLM nào?"
+          placeholder={
+            conversationId
+              ? "Ví dụ: voice vừa gửi đã chốt việc gì?"
+              : "Chọn một hội thoại trước"
+          }
         />
         <Button
           type="button"
           className="w-full mt-3"
-          disabled={!question.trim() || isLoading}
+          disabled={!conversationId || !question.trim() || isLoading}
           onClick={() => void handleSend()}
         >
           <Icon name="send" size={16} />

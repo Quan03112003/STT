@@ -81,7 +81,7 @@ def test_retrieve_khong_lo_fact_nguoi_khac(db_session):
     assert cua_alice_nhom == []
 
 
-def test_retrieve_trong_hoi_thoai_van_thay_fact_audio_job(db_session):
+def test_retrieve_trong_hoi_thoai_chi_thay_fact_da_gan_dung_scope(db_session):
     alice = _user(db_session, "alice2@example.com")
     job = AudioJob(
         user_id=alice.id,
@@ -97,19 +97,27 @@ def test_retrieve_trong_hoi_thoai_van_thay_fact_audio_job(db_session):
     db_session.add(
         ConversationMember(conversation_id=conv.id, user_id=alice.id, joined_at=datetime.now(UTC))
     )
-    db_session.add(
-        Fact(
-            type=FactType.DECISION,
-            content="Alice chốt dùng DeepSeek cho P-034",
-            source_type=FactSourceType.AUDIO_JOB.value,
-            source_id=job.id,
-            created_at=datetime.now(UTC),
-        )
+    fact_ngoai = Fact(
+        type=FactType.DECISION,
+        content="File ngoài chat chốt dùng Modal",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        created_at=datetime.now(UTC),
     )
+    fact_trong = Fact(
+        type=FactType.DECISION,
+        content="Alice chốt dùng DeepSeek cho P-034",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        conversation_id=conv.id,
+        created_at=datetime.now(UTC),
+    )
+    db_session.add_all([fact_ngoai, fact_trong])
     db_session.commit()
 
     hits = retrieve_facts(db_session, alice.id, "DeepSeek", conversation_id=conv.id)
     assert [h.content for h in hits] == ["Alice chốt dùng DeepSeek cho P-034"]
+    assert retrieve_facts(db_session, alice.id, "Modal", conversation_id=conv.id) == []
 
 
 def test_retrieve_chi_fact_cua_dung_file(db_session):

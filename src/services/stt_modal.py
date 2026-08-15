@@ -14,6 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from src.config import get_settings
+from src.services.transcript_postprocess import clean_transcript_text
 from src.services.transcription import TimedWord
 
 logger = logging.getLogger(__name__)
@@ -89,7 +90,8 @@ def transcribe_file_modal(
         so_do["t_mang_va_cho_s"],
         so_do["container_lanh"],
     )
-    return words, kq["text"], float(kq["audio_duration_s"]), so_do
+    text = clean_transcript_text(" ".join(word.text for word in words))
+    return words, text, float(kq["audio_duration_s"]), so_do
 
 
 def diarize_and_transcribe_modal(
@@ -148,15 +150,18 @@ def diarize_and_transcribe_modal(
     if on_progress:
         on_progress({"stt": 100, "diarize": 100})
 
-    turns = [
-        SpeakerTurn(
-            speaker=t["speaker"],
-            text=t["text"],
-            start=float(t["start"]),
-            duration=float(t["duration"]),
-        )
-        for t in kq.get("turns", [])
-    ]
+    turns = []
+    for raw_turn in kq.get("turns", []):
+        text = clean_transcript_text(raw_turn["text"])
+        if text:
+            turns.append(
+                SpeakerTurn(
+                    speaker=raw_turn["speaker"],
+                    text=text,
+                    start=float(raw_turn["start"]),
+                    duration=float(raw_turn["duration"]),
+                )
+            )
     diar = [
         DiarizationSegment(
             speaker=s["speaker"],

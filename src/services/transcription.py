@@ -15,6 +15,7 @@ from faster_whisper.audio import decode_audio
 from scipy.signal import butter, sosfilt
 
 from src.config import get_settings
+from src.services.transcript_postprocess import clean_transcript_text, segment_is_reliable
 
 SAMPLE_RATE = 16000
 
@@ -43,10 +44,10 @@ MEETING_VAD_PARAMETERS = {
 }
 
 MEETING_INITIAL_PROMPT = (
-    "Biên bản cuộc họp tiếng Việt đa ngành. Nội dung phát biểu được ghi nguyên văn, "
-    "có thể xen tiếng Anh, tên người, chức danh, tổ chức, địa danh, mã hồ sơ, tên sản phẩm, "
-    "thuật ngữ chuyên ngành, chữ viết tắt, số liệu, đơn vị, tiền tệ, tỷ lệ phần trăm, "
-    "ngày giờ, thời hạn, quyết định và công việc được giao."
+    "Biên bản cuộc họp tiếng Việt đa ngành, ghi nguyên văn tên người, chức danh, tổ chức, "
+    "địa danh, mã hồ sơ, tên sản phẩm, thuật ngữ chuyên ngành và chữ viết tắt. "
+    "Cách ghi số: ngày 14/8/2026, lúc 9:30, 57,8 km, 29.586 tỷ đồng, 99%, "
+    "gói J3-1, XL-NG51, quốc lộ 51."
 )
 MAX_GLOSSARY_TERMS = 24
 MAX_GLOSSARY_CHARS = 360
@@ -417,6 +418,8 @@ def collect_timed_words(segments) -> list[TimedWord]:
     """Lấy word-level timestamps từ output faster-whisper."""
     out: list[TimedWord] = []
     for segment in segments:
+        if not segment_is_reliable(segment):
+            continue
         words = getattr(segment, "words", None) or []
         if words:
             for w in words:
@@ -500,11 +503,15 @@ def transcribe_pcm_words(
                 on_progress(pt)
 
     words = collect_timed_words(raw)
-    text = " ".join(w.text for w in words).strip()
+    text = clean_transcript_text(" ".join(w.text for w in words))
     if not text:
-        text = " ".join(
-            (s.text or "").strip() for s in raw if (s.text or "").strip()
-        ).strip()
+        text = clean_transcript_text(
+            " ".join(
+                (s.text or "").strip()
+                for s in raw
+                if segment_is_reliable(s) and (s.text or "").strip()
+            )
+        )
     return words, text, duration
 
 
@@ -516,7 +523,9 @@ def _collect_segments(segments, audio_duration: float | None = None) -> list[Tra
     texts: list[str] = []
 
     for segment in raw:
-        text = segment.text.strip()
+        if not segment_is_reliable(segment):
+            continue
+        text = clean_transcript_text(segment.text)
         if not text:
             continue
         start = float(segment.start)

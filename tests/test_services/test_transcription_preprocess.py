@@ -112,7 +112,9 @@ def test_meeting_prompt_uses_bounded_deduplicated_domain_terms(monkeypatch) -> N
     hotwords = transcription._build_hotwords()
 
     assert "ghi nguyên văn" in prompt
-    assert "số liệu" in prompt
+    assert "14/8/2026" in prompt
+    assert "57,8 km" in prompt
+    assert "99%" in prompt
     assert "bệnh án điện tử" in prompt
     assert prompt.count("PhoWhisper") == 1
     assert hotwords == "PhoWhisper, bệnh án điện tử, ISO 9001"

@@ -325,7 +325,7 @@ sendVoiceMessage: async (
     message: string,
     opts?: { jobId?: string; conversationId?: string },
   ) => USE_MOCK
-    ? (await wait(650), { response: `Tôi đã nhận được: “${message}”. Tôi có thể tóm tắt, rút ra việc cần làm hoặc tạo kế hoạch từ nội dung này.`, analysis: "mock" })
+    ? (await wait(650), { response: `Tôi đã nhận được: “${message}”. Tôi có thể tóm tắt, rút ra việc cần làm hoặc tạo kế hoạch từ nội dung này.`, analysis: "mock", citations: [] })
     : apiFetch<ChatResponse>("/api/v1/chat", {
         method: "POST",
         body: JSON.stringify({

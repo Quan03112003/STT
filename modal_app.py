@@ -17,11 +17,33 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import modal
+import noisereduce as nr
+import numpy as np
+from scipy.signal import butter, sosfilt
 
 CUDA_IMAGE = "nvidia/cuda:12.6.2-cudnn-runtime-ubuntu22.04"
 MODEL = "diepho/PhoWhisper-medium-ct2"
 GPU = "T4"
 SAMPLE_RATE = 16000
+TARGET_SPEECH_RMS_DB = -20.0
+MAX_STT_GAIN_DB = 12.0
+MAX_STT_ATTENUATION_DB = 6.0
+PEAK_CEILING_DB = -1.0
+NOISE_FLOOR_THRESHOLD_DB = -38.0
+SPEECH_LOW_HZ = 80
+SPEECH_HIGH_HZ = 7600
+MEETING_VAD_PARAMETERS = {
+    "threshold": 0.45,
+    "neg_threshold": 0.35,
+    "min_speech_duration_ms": 200,
+    "min_silence_duration_ms": 500,
+    "speech_pad_ms": 250,
+}
+MEETING_INITIAL_PROMPT = (
+    "Biên bản cuộc họp tiếng Việt đa ngành, ghi nguyên văn tên người, tổ chức, địa danh, "
+    "mã hồ sơ và thuật ngữ chuyên ngành. Cách ghi số: ngày 14/8/2026, lúc 9:30, "
+    "57,8 km, 29.586 tỷ đồng, 99%, gói J3-1, XL-NG51, quốc lộ 51."
+)
 DIAR_DIR = "/models/diarization"
 SEG_MODEL = f"{DIAR_DIR}/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"
 EMB_MODEL = f"{DIAR_DIR}/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
@@ -58,12 +80,183 @@ def _tai_diarization() -> None:
 
 image = (
     modal.Image.from_registry(CUDA_IMAGE, add_python="3.11")
-    .pip_install("faster-whisper>=1.1.0", "sherpa-onnx>=1.10.0", "numpy")
+    .pip_install(
+        "faster-whisper>=1.1.0",
+        "sherpa-onnx>=1.10.0",
+        "noisereduce>=3.0.3",
+        "numpy",
+        "scipy",
+    )
     .run_function(_tai_whisper)
     .run_function(_tai_diarization)
 )
 
 app = modal.App("p034-stt-gpu", image=image)
+
+
+def _sanitize_pcm(audio: np.ndarray) -> np.ndarray:
+    """Create stable 16 kHz mono PCM while preserving sample positions."""
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1).copy()
+    if pcm.size == 0:
+        return pcm
+    np.nan_to_num(pcm, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+    pcm -= float(np.mean(pcm, dtype=np.float64))
+    return pcm
+
+
+def _limit_peak(audio: np.ndarray) -> np.ndarray:
+    """Prevent clipping without changing quiet recordings or speaker colour."""
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1).copy()
+    if pcm.size == 0:
+        return pcm
+    ceiling = 10.0 ** (PEAK_CEILING_DB / 20.0)
+    peak = float(np.max(np.abs(pcm)))
+    if peak > ceiling:
+        pcm *= ceiling / peak
+    return pcm.astype(np.float32, copy=False)
+
+
+def estimate_noise_floor_db(audio: np.ndarray) -> float:
+    """Estimate noise from the quietest 10% of 50 ms frames."""
+    frame_size = int(0.05 * SAMPLE_RATE)
+    n_frames = len(audio) // frame_size
+    if n_frames == 0:
+        return -100.0
+    frames = audio[: n_frames * frame_size].reshape(n_frames, frame_size)
+    frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64))
+    noise_rms = float(np.percentile(frame_rms, 10))
+    return 20.0 * np.log10(noise_rms + 1e-10)
+
+
+def detect_background_music(audio: np.ndarray) -> bool:
+    """Detect persistent mid-band energy during otherwise quiet frames."""
+    frame_size = int(0.05 * SAMPLE_RATE)
+    n_frames = len(audio) // frame_size
+    if n_frames < 8:
+        return False
+    frames = audio[: n_frames * frame_size].reshape(n_frames, frame_size)
+    specs = np.abs(np.fft.rfft(frames * np.hanning(frame_size), axis=1))
+    freqs = np.fft.rfftfreq(frame_size, d=1.0 / SAMPLE_RATE)
+    band_energy = np.mean(specs[:, (freqs >= 200) & (freqs <= 2000)], axis=1)
+    quiet = band_energy <= np.percentile(band_energy, 30)
+    if np.count_nonzero(quiet) < 3:
+        return False
+    quiet_level = float(np.median(band_energy[quiet]))
+    peak_level = float(np.percentile(band_energy, 90))
+    return peak_level > 0.0 and quiet_level / (peak_level + 1e-10) > 0.25
+
+
+def _bandpass_speech(audio: np.ndarray) -> np.ndarray:
+    """Remove rumble and frequencies outside the useful speech band."""
+    sos = butter(
+        4,
+        [SPEECH_LOW_HZ, SPEECH_HIGH_HZ],
+        btype="bandpass",
+        fs=SAMPLE_RATE,
+        output="sos",
+    )
+    return sosfilt(sos, audio).astype(np.float32)
+
+
+def _normalize_stt_level(audio: np.ndarray) -> np.ndarray:
+    """Normalize active speech without using silent frames as the target."""
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1).copy()
+    if pcm.size == 0:
+        return pcm
+
+    frame_size = max(1, int(0.05 * SAMPLE_RATE))
+    n_frames = pcm.size // frame_size
+    if n_frames:
+        frames = pcm[: n_frames * frame_size].reshape(n_frames, frame_size)
+        frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64))
+        noise_rms = float(np.percentile(frame_rms, 20))
+        active_floor = max(noise_rms * 2.0, 10 ** (-50.0 / 20.0))
+        active = frame_rms[frame_rms >= active_floor]
+        speech_rms = float(np.median(active)) if active.size else 0.0
+        if speech_rms == 0.0:
+            fallback = float(np.percentile(frame_rms, 70))
+            if fallback >= 10 ** (-50.0 / 20.0):
+                speech_rms = fallback
+    else:
+        speech_rms = float(np.sqrt(np.mean(pcm * pcm, dtype=np.float64)))
+
+    if speech_rms > 1e-7:
+        current_db = 20.0 * np.log10(speech_rms + 1e-12)
+        gain_db = float(
+            np.clip(
+                TARGET_SPEECH_RMS_DB - current_db,
+                -MAX_STT_ATTENUATION_DB,
+                MAX_STT_GAIN_DB,
+            )
+        )
+        pcm *= 10.0 ** (gain_db / 20.0)
+    return _limit_peak(pcm)
+
+
+def prepare_audio_for_stt(audio: np.ndarray) -> np.ndarray:
+    """Conditionally clean noisy audio, then normalize it for PhoWhisper."""
+    pcm = _sanitize_pcm(audio)
+    if pcm.size == 0:
+        return pcm
+
+    noise_floor_db = estimate_noise_floor_db(pcm)
+    has_music = detect_background_music(pcm)
+    if noise_floor_db > NOISE_FLOOR_THRESHOLD_DB or has_music:
+        pcm = _bandpass_speech(pcm)
+        if has_music:
+            pcm = nr.reduce_noise(
+                y=pcm,
+                sr=SAMPLE_RATE,
+                stationary=True,
+                prop_decrease=0.65,
+                n_fft=2048,
+            )
+        else:
+            pcm = nr.reduce_noise(
+                y=pcm,
+                sr=SAMPLE_RATE,
+                stationary=False,
+                prop_decrease=0.55,
+            )
+    return _normalize_stt_level(pcm)
+
+
+def prepare_audio_for_diarization(audio: np.ndarray) -> np.ndarray:
+    """Sanitize diarization PCM without denoising or loudness boosting."""
+    return _limit_peak(_sanitize_pcm(audio))
+
+
+def _segment_is_reliable(segment) -> bool:
+    """Reject only segments carrying strong decoder-hallucination evidence."""
+    no_speech = getattr(segment, "no_speech_prob", None)
+    avg_logprob = getattr(segment, "avg_logprob", None)
+    compression = getattr(segment, "compression_ratio", None)
+    if compression is not None and float(compression) >= 2.8:
+        return False
+    if avg_logprob is not None and float(avg_logprob) <= -1.5:
+        return False
+    words = getattr(segment, "words", None) or []
+    if len(words) >= 8:
+        timed_words = [
+            word
+            for word in words
+            if getattr(word, "start", None) is not None
+            and getattr(word, "end", None) is not None
+        ]
+        if timed_words:
+            duration = float(timed_words[-1].end) - float(timed_words[0].start)
+        else:
+            duration = float(getattr(segment, "end", 0.0)) - float(
+                getattr(segment, "start", 0.0)
+            )
+        if 0.0 < duration and len(words) / duration >= 8.0:
+            return False
+    return not (
+        no_speech is not None
+        and avg_logprob is not None
+        and float(no_speech) >= 0.75
+        and float(avg_logprob) <= -0.8
+    )
 
 
 def _speaker_at(t: float, segs: list[dict]) -> str | None:
@@ -250,28 +443,31 @@ class PhoWhisperGPU:
     def _chay_stt(self, audio, beam_size: int, on_pt):
         t0 = time.perf_counter()
         segments, _ = self.model.transcribe(
-            audio,
+            prepare_audio_for_stt(audio),
             language="vi",
             vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 400},
+            vad_parameters=dict(MEETING_VAD_PARAMETERS),
             beam_size=beam_size,
             temperature=0.0,
             condition_on_previous_text=False,
             no_speech_threshold=0.5,
+            compression_ratio_threshold=2.4,
             word_timestamps=True,
+            initial_prompt=MEETING_INITIAL_PROMPT,
         )
         do_dai = len(audio) / SAMPLE_RATE
         words = []
         moc = -1
         for s in segments:
-            for w in s.words or []:
-                words.append(
-                    {
-                        "text": w.word.strip(),
-                        "start": float(w.start),
-                        "end": float(w.end),
-                    }
-                )
+            if _segment_is_reliable(s):
+                for w in s.words or []:
+                    words.append(
+                        {
+                            "text": w.word.strip(),
+                            "start": float(w.start),
+                            "end": float(w.end),
+                        }
+                    )
             if do_dai > 0 and on_pt:
                 pt = min(99, int(float(s.end) * 100 / do_dai))
                 if pt > moc:
@@ -282,13 +478,14 @@ class PhoWhisperGPU:
     def _chay_diarize(self, audio, num_speakers: int, threshold: float, merge_gap_s: float, on_pt):
         t0 = time.perf_counter()
         engine = self._engine(num_speakers, threshold)
+        diar_audio = prepare_audio_for_diarization(audio)
 
         def _cb(done: int, total: int) -> int:
             if on_pt and total > 0:
                 on_pt(min(99, int(done * 100 / total)))
             return 0
 
-        raw = engine.process(audio, callback=_cb).sort_by_start_time()
+        raw = engine.process(diar_audio, callback=_cb).sort_by_start_time()
         segs = [
             {
                 "speaker": f"SPEAKER_{int(r.speaker):02d}",
@@ -318,27 +515,31 @@ class PhoWhisperGPU:
             path = f.name
         t0 = time.perf_counter()
         audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+        stt_audio = prepare_audio_for_stt(audio)
         t_decode = time.perf_counter() - t0
         do_dai = len(audio) / SAMPLE_RATE
         t0 = time.perf_counter()
         words = []
         moc = -1
         segments, _ = self.model.transcribe(
-            audio,
+            stt_audio,
             language="vi",
             vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 400},
+            vad_parameters=dict(MEETING_VAD_PARAMETERS),
             beam_size=beam_size,
             temperature=0.0,
             condition_on_previous_text=False,
             no_speech_threshold=0.5,
+            compression_ratio_threshold=2.4,
             word_timestamps=True,
+            initial_prompt=MEETING_INITIAL_PROMPT,
         )
         for s in segments:
-            for w in s.words or []:
-                words.append(
-                    {"text": w.word.strip(), "start": float(w.start), "end": float(w.end)}
-                )
+            if _segment_is_reliable(s):
+                for w in s.words or []:
+                    words.append(
+                        {"text": w.word.strip(), "start": float(w.start), "end": float(w.end)}
+                    )
             if do_dai > 0:
                 pt = min(99, int(float(s.end) * 100 / do_dai))
                 if pt > moc:
@@ -474,3 +675,24 @@ def main(audio: str, beam_size: int = 5, lan: int = 1) -> None:
                 kq = buoc
         assert kq is not None
         print(f"--- lần {i} --- wall={time.perf_counter() - t0:.1f}s turns={len(kq['turns'])}")
+        from jiwer import Compose, RemoveMultipleSpaces, RemovePunctuation, Strip, ToLowerCase
+
+        from src.services.transcript_postprocess import clean_transcript_text
+
+        raw_text = kq["text"]
+        clean_text = clean_transcript_text(raw_text)
+        reference_path = Path(audio).with_suffix(".md")
+        if reference_path.is_file():
+            import jiwer
+
+            normalize = Compose(
+                [ToLowerCase(), RemovePunctuation(), RemoveMultipleSpaces(), Strip()]
+            )
+            reference = normalize(reference_path.read_text(encoding="utf-8"))
+            raw = normalize(raw_text)
+            clean = normalize(clean_text)
+            print(
+                f"WER raw={jiwer.wer(reference, raw):.2%} "
+                f"clean={jiwer.wer(reference, clean):.2%} "
+                f"CER clean={jiwer.cer(reference, clean):.2%}"
+            )

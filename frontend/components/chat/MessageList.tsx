@@ -373,24 +373,46 @@ export function MessageList({
               </div>
 
               {isVoice ? (
-                <VoiceMessage
-                  message={message}
-                  isMine={isMine}
-                  isActive={
-                    activeVoiceId === message.id
-                  }
-                  onActivate={(messageId) => {
-                    setActiveVoiceId(messageId);
-                  }}
-                  onDeactivate={(messageId) => {
-                    setActiveVoiceId(
-                      (currentId) =>
-                        currentId === messageId
-                          ? null
-                          : currentId,
-                    );
-                  }}
-                />
+                <>
+                  <VoiceMessage
+                    message={message}
+                    isMine={isMine}
+                    isActive={
+                      activeVoiceId === message.id
+                    }
+                    onActivate={(messageId) => {
+                      setActiveVoiceId(messageId);
+                    }}
+                    onDeactivate={(messageId) => {
+                      setActiveVoiceId(
+                        (currentId) =>
+                          currentId === messageId
+                            ? null
+                            : currentId,
+                      );
+                    }}
+                  />
+                  {message.voice_processing_status === "pending" ||
+                  message.voice_processing_status === "processing" ? (
+                    <p className="message-text">PhoWhisper đang xử lý voice…</p>
+                  ) : null}
+                  {message.voice_processing_status === "error" ? (
+                    <p className="form-error">
+                      {message.voice_error ?? "Không xử lý được voice."}
+                    </p>
+                  ) : null}
+                  {message.voice_summary ? (
+                    <p className="message-text">
+                      <strong>Tóm tắt:</strong> {message.voice_summary}
+                    </p>
+                  ) : null}
+                  {message.content ? (
+                    <details>
+                      <summary>Bản ghi PhoWhisper</summary>
+                      <p className="message-text">{message.content}</p>
+                    </details>
+                  ) : null}
+                </>
               ) : (
                 <>
                   <p className="message-text">
