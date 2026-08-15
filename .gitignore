@@ -35,7 +35,7 @@ data/
 *.sqlite3
 
 # Diarization / ONNX models (download via scripts)
-models/
+
 
 # Logs
 logs/
@@ -70,3 +70,5 @@ yarn-error.log*
 CURSOR.md
 cursor.md
 .cursor/rules/karpathy-guidelines.mdc
+
+/models/
