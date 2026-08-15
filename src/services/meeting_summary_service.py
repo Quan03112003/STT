@@ -1,0 +1,321 @@
+"""Nối transcript họp LiveKit → multi-agent tóm tắt có sẵn (`run_meeting_pipeline`).
+
+Không sửa curator/analyst/critic/highlighter. Đọc `transcript_segments` theo meeting_id,
+sort start_ms, chạy pipeline một lần, ghi JSON cạnh file ghi âm.
+
+POST chỉ xếp hàng + chạy nền; GET poll `progress_stage` / `progress_pct` giống job file MP3.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+import uuid
+from pathlib import Path
+
+from sqlalchemy.orm import Session
+
+from src.agents.formatting import parse_transcript, to_meeting_format
+from src.agents.meeting_graph import run_meeting_pipeline
+from src.agents.nodes.fact_extractor import extract_facts
+from src.core.exceptions import BadRequestError
+from src.core.logging import get_logger
+from src.db.models import User
+from src.db.session import SessionLocal
+from src.models.meeting_summary import LiveMeetingSummaryResponse
+from src.services import meeting_service, meeting_transcript_service
+
+logger = get_logger(__name__)
+
+SUMMARY_ROOT = Path("data/meeting_recordings")
+
+# on_step báo khi node VỪA XONG — nhãn là bước kế tiếp (cùng cách audio_pipeline_service).
+_SAU_NODE = {
+    "curator": (68, "Tóm tắt nội dung (Analyst)"),
+    "analyst": (78, "Kiểm chứng bằng chứng (Critic)"),
+    "critic": (88, "Chọn đoạn nổi bật (Highlighter)"),
+    "highlighter": (93, "Trích sự kiện"),
+    "fact_extractor": (93, "Trích sự kiện"),
+}
+
+_jobs_lock = threading.Lock()
+_jobs: set[str] = set()
+
+
+def _summary_path(meeting_id: uuid.UUID) -> Path:
+    return SUMMARY_ROOT / str(meeting_id) / "summary.json"
+
+
+def _to_response(
+    meeting_id: uuid.UUID,
+    title: str,
+    *,
+    status: str,
+    segment_count: int = 0,
+    start_ms: int = 0,
+    end_ms: int = 0,
+    payload: dict | None = None,
+) -> LiveMeetingSummaryResponse:
+    data = payload or {}
+    summary = data.get("summary") if isinstance(data.get("summary"), dict) else {}
+    overview = summary.get("overview") or data.get("overview")
+    items = summary.get("items") or data.get("items") or []
+    done = status == "done"
+    return LiveMeetingSummaryResponse(
+        meeting_id=meeting_id,
+        title=title,
+        status=status,
+        segment_count=segment_count,
+        start_ms=start_ms,
+        end_ms=end_ms,
+        overview=overview,
+        items=list(items),
+        highlights=list(data.get("highlights") or []),
+        facts=list(data.get("facts") or []),
+        fact_warnings=list(data.get("fact_warnings") or []),
+        pipeline_error=data.get("pipeline_error"),
+        progress_stage=data.get("progress_stage"),
+        progress_pct=int(data.get("progress_pct") if data.get("progress_pct") is not None else (100 if done else 0)),
+    )
+
+
+def _save(out: LiveMeetingSummaryResponse) -> None:
+    path = _summary_path(out.meeting_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(out.model_dump_json(indent=2), encoding="utf-8")
+
+
+def _write_progress(
+    meeting_id: uuid.UUID,
+    title: str,
+    *,
+    status: str,
+    segment_count: int,
+    start_ms: int,
+    end_ms: int,
+    progress_stage: str,
+    progress_pct: int,
+    payload: dict | None = None,
+) -> LiveMeetingSummaryResponse:
+    data = dict(payload or {})
+    data["progress_stage"] = progress_stage
+    data["progress_pct"] = max(0, min(100, progress_pct))
+    out = _to_response(
+        meeting_id,
+        title,
+        status=status,
+        segment_count=segment_count,
+        start_ms=start_ms,
+        end_ms=end_ms,
+        payload=data,
+    )
+    _save(out)
+    return out
+
+
+def get_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMeetingSummaryResponse:
+    meeting = meeting_service._load_meeting(db, meeting_id)
+    meeting_transcript_service._require_meeting_member(meeting, user)
+    rows = meeting_transcript_service._load_segments(db, meeting_id)
+    start_ms = rows[0].start_ms if rows else 0
+    end_ms = rows[-1].end_ms if rows else 0
+    path = _summary_path(meeting_id)
+    if path.is_file():
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        return _to_response(
+            meeting.id,
+            meeting.title,
+            status=raw.get("status") or "done",
+            segment_count=raw.get("segment_count") or len(rows),
+            start_ms=raw.get("start_ms") or start_ms,
+            end_ms=raw.get("end_ms") or end_ms,
+            payload=raw,
+        )
+    return _to_response(
+        meeting.id,
+        meeting.title,
+        status="ready" if rows else "empty",
+        segment_count=len(rows),
+        start_ms=start_ms,
+        end_ms=end_ms,
+    )
+
+
+def start_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMeetingSummaryResponse:
+    """Xếp hàng tóm tắt (trả ngay) — worker ghép start_ms rồi gọi multi-agent sẵn có."""
+    current = get_meeting_summary(db, user, meeting_id)
+    if current.status == "processing":
+        return current
+    if current.status == "done" and current.overview:
+        return current
+    if current.segment_count <= 0:
+        raise BadRequestError(
+            "Chưa có transcript. Kết thúc họp, đợi STT từng người xong, rồi bấm tóm tắt."
+        )
+
+    key = str(meeting_id)
+    with _jobs_lock:
+        if key in _jobs:
+            return get_meeting_summary(db, user, meeting_id)
+        _jobs.add(key)
+
+    _write_progress(
+        meeting_id,
+        current.title,
+        status="processing",
+        segment_count=current.segment_count,
+        start_ms=current.start_ms,
+        end_ms=current.end_ms,
+        progress_stage="Đang chờ trong hàng đợi tóm tắt",
+        progress_pct=50,
+    )
+    threading.Thread(
+        target=_run_summary_job,
+        args=(user.id, meeting_id),
+        daemon=True,
+    ).start()
+    return get_meeting_summary(db, user, meeting_id)
+
+
+def _run_summary_job(user_id: uuid.UUID, meeting_id: uuid.UUID) -> None:
+    db = SessionLocal()
+    try:
+        user = db.get(User, user_id)
+        if user is None:
+            raise BadRequestError("Không tìm thấy người dùng để tóm tắt")
+        summarize_meeting(db, user, meeting_id)
+    except Exception as exc:
+        logger.exception("Meeting summary job failed meeting=%s", meeting_id)
+        path = _summary_path(meeting_id)
+        raw: dict = {}
+        if path.is_file():
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        _write_progress(
+            meeting_id,
+            str(raw.get("title") or "Cuộc họp"),
+            status="error",
+            segment_count=int(raw.get("segment_count") or 0),
+            start_ms=int(raw.get("start_ms") or 0),
+            end_ms=int(raw.get("end_ms") or 0),
+            progress_stage="Tóm tắt lỗi",
+            progress_pct=int(raw.get("progress_pct") or 0),
+            payload={**raw, "pipeline_error": str(exc)},
+        )
+    finally:
+        with _jobs_lock:
+            _jobs.discard(str(meeting_id))
+        db.close()
+
+
+def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMeetingSummaryResponse:
+    """Gộp mọi speaker theo start_ms → chạy multi-agent → lưu summary.json."""
+    meeting = meeting_service._load_meeting(db, meeting_id)
+    meeting_transcript_service._require_meeting_member(meeting, user)
+    rows = meeting_transcript_service._load_segments(db, meeting_id)
+    if not rows:
+        raise BadRequestError(
+            "Chưa có transcript. Kết thúc họp, đợi STT từng người xong, rồi bấm tóm tắt."
+        )
+
+    _write_progress(
+        meeting.id,
+        meeting.title,
+        status="processing",
+        segment_count=len(rows),
+        start_ms=rows[0].start_ms,
+        end_ms=rows[-1].end_ms,
+        progress_stage="Đang ghép transcript theo start_ms / end_ms",
+        progress_pct=42,
+    )
+
+    items = [
+        {
+            "text": (row.text_cleaned or row.text_raw or "").strip(),
+            "start": row.start_ms / 1000,
+            "duration": max(0, row.end_ms - row.start_ms) / 1000,
+            "speaker_label": row.speaker_label,
+            "speaker_user_id": str(row.speaker_user_id) if row.speaker_user_id else None,
+        }
+        for row in rows
+        if (row.text_cleaned or row.text_raw or "").strip()
+    ]
+    if not items:
+        raise BadRequestError("Transcript không có câu nói nào để tóm tắt")
+
+    duration = meeting_service._duration_sec(meeting)
+    if duration <= 0:
+        duration = max(1, (rows[-1].end_ms + 999) // 1000)
+
+    meeting_json = to_meeting_format(
+        items,
+        title=meeting.title,
+        meeting_id=str(meeting.id),
+        total_duration_sec=duration,
+    )
+    transcript = parse_transcript(meeting_json, default_title=meeting.title)
+
+    _write_progress(
+        meeting.id,
+        meeting.title,
+        status="processing",
+        segment_count=len(items),
+        start_ms=rows[0].start_ms,
+        end_ms=rows[-1].end_ms,
+        progress_stage="Làm sạch transcript (Curator)",
+        progress_pct=58,
+    )
+
+    def _on_step(ten_node: str, _anh: dict) -> None:
+        pct, stage = _SAU_NODE.get(ten_node, (70, ten_node))
+        _write_progress(
+            meeting.id,
+            meeting.title,
+            status="processing",
+            segment_count=len(items),
+            start_ms=rows[0].start_ms,
+            end_ms=rows[-1].end_ms,
+            progress_stage=stage,
+            progress_pct=pct,
+        )
+
+    async def _chay() -> dict:
+        payload = await run_meeting_pipeline(transcript, on_step=_on_step)
+        if not payload.get("facts"):
+            _write_progress(
+                meeting.id,
+                meeting.title,
+                status="processing",
+                segment_count=len(items),
+                start_ms=rows[0].start_ms,
+                end_ms=rows[-1].end_ms,
+                progress_stage="Trích sự kiện",
+                progress_pct=93,
+            )
+            facts, warnings = await extract_facts(transcript.segments, transcript.blocks)
+            payload["facts"] = [fact.model_dump(mode="json") for fact in facts]
+            payload["fact_warnings"] = list(payload.get("fact_warnings") or []) + list(warnings)
+        return payload
+
+    logger.info(
+        "Summarize meeting=%s segments=%s range=%s-%sms",
+        meeting_id,
+        len(items),
+        rows[0].start_ms,
+        rows[-1].end_ms,
+    )
+    payload = asyncio.run(_chay())
+    status = "error" if payload.get("pipeline_error") else "done"
+    payload["progress_stage"] = "Hoàn tất" if status == "done" else "Tóm tắt lỗi"
+    payload["progress_pct"] = 100 if status == "done" else 95
+    out = _to_response(
+        meeting.id,
+        meeting.title,
+        status=status,
+        segment_count=len(items),
+        start_ms=rows[0].start_ms,
+        end_ms=rows[-1].end_ms,
+        payload=payload,
+    )
+    _save(out)
+    return out

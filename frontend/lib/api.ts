@@ -18,6 +18,7 @@ import type {
 import type { DashboardOverview } from "@/types/dashboard";
 import type {
   LiveKitToken,
+  LiveMeetingSummary,
   MeetingDetail,
   MeetingMessage,
   MeetingInvite,
@@ -641,4 +642,8 @@ sendVoiceMessage: async (
   },
   listSpeakerRecordings: async (id: string) =>
     apiFetch<MeetingSpeakerRecording[]>(`/api/v1/meetings/${id}/speakers`),
+  getMeetingSummary: async (id: string) =>
+    apiFetch<LiveMeetingSummary>(`/api/v1/meetings/${id}/summary`),
+  runMeetingSummary: async (id: string) =>
+    apiFetch<LiveMeetingSummary>(`/api/v1/meetings/${id}/summary`, { method: "POST" }),
 };

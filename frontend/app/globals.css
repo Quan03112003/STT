@@ -2141,6 +2141,11 @@
   box-shadow:var(--shadow-sm);
 }
 .zoom-spin{animation:zoom-spin 1s linear infinite}
+.zoom-progress-wrap{margin-top:.85rem;text-align:left}
+.zoom-progress-meta{display:flex;justify-content:space-between;gap:.75rem;font-size:.8rem;font-weight:700;margin-bottom:.4rem}
+.zoom-progress-meta span{color:var(--zoom-muted);font-weight:650}
+.zoom-progress-track{height:8px;border-radius:999px;background:#eceaf5;overflow:hidden}
+.zoom-progress-fill{display:block;height:100%;border-radius:999px;background:linear-gradient(135deg,var(--primary),#8f7cf6);transition:width .35s ease}
 @keyframes zoom-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes zoom-speaker-pulse{0%,100%{box-shadow:0 0 0 2px rgba(103,87,232,.22)}50%{box-shadow:0 0 0 7px rgba(103,87,232,.06)}}
 

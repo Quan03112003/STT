@@ -99,6 +99,23 @@ export type MeetingTranscript = {
   blocks: MeetingTranscriptBlock[];
 };
 
+export type LiveMeetingSummary = {
+  meeting_id: string;
+  title: string;
+  status: string;
+  segment_count: number;
+  start_ms: number;
+  end_ms: number;
+  overview: string | null;
+  items: Array<{ topic?: string; content?: string; evidence?: unknown[] }>;
+  highlights: Array<{ start_ms?: number; end_ms?: number; label?: string }>;
+  facts: Array<{ type?: string; content?: string; needs_review?: boolean }>;
+  fact_warnings: string[];
+  pipeline_error: string | null;
+  progress_stage?: string | null;
+  progress_pct?: number;
+};
+
 export type MeetingInvite = {
   id: string;
   meeting_id: string;

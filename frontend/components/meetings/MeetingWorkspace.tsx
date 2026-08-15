@@ -6,7 +6,7 @@ import { Icon } from "@/components/ui/Icon";
 import { useCurrentUser } from "@/hooks/useAuth";
 import { api, ApiError, API_BASE_URL } from "@/lib/api";
 import { authStore } from "@/lib/authStore";
-import type { MeetingDetail, MeetingSummary } from "@/types/meeting";
+import type { LiveMeetingSummary, MeetingDetail, MeetingSummary } from "@/types/meeting";
 import { useLiveKitRoom } from "./useLiveKitRoom";
 
 function initials(name: string) {
@@ -73,7 +73,10 @@ async function downloadRecording(meetingId: string, title: string) {
 export function MeetingWorkspace() {
   const user = useCurrentUser();
   const searchParams = useSearchParams();
-  const [phase, setPhase] = useState<"lobby" | "prejoin" | "meeting">("lobby");
+  const [phase, setPhase] = useState<"lobby" | "prejoin" | "meeting" | "summarizing" | "summary">("lobby");
+  const [lastSummary, setLastSummary] = useState<LiveMeetingSummary | null>(null);
+  const [endingHint, setEndingHint] = useState<string | null>(null);
+  const [summaryPct, setSummaryPct] = useState(0);
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
   const [pendingMeeting, setPendingMeeting] = useState<MeetingDetail | null>(null);
   const [history, setHistory] = useState<MeetingSummary[]>([]);
@@ -774,23 +777,205 @@ export function MeetingWorkspace() {
     }
   }
 
-  /** Host kết thúc: lưu MP3 mic host + mix phòng; member cũng tự upload MP3 của họ. */
+  async function waitForTranscriptSegments(meetingId: string) {
+    for (let i = 0; i < 6; i += 1) {
+      try {
+        const transcript = await api.getMeetingTranscript(meetingId);
+        const count = transcript.blocks.reduce((sum, block) => sum + block.segments.length, 0);
+        if (count > 0) return count;
+      } catch {
+        /* STT có thể chưa xong */
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    return 0;
+  }
+
+  function setWait(stage: string, pct: number) {
+    setEndingHint(stage);
+    setSummaryPct(pct);
+  }
+
+  async function pollMeetingSummary(meetingId: string) {
+    let summary = await api.runMeetingSummary(meetingId);
+    setWait(summary.progress_stage || "Đang chờ trong hàng đợi tóm tắt", summary.progress_pct ?? 50);
+    for (let i = 0; i < 90; i += 1) {
+      if (summary.status === "done" || summary.status === "error") return summary;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      summary = await api.getMeetingSummary(meetingId);
+      setWait(summary.progress_stage || "Đang tóm tắt...", summary.progress_pct ?? summaryPct);
+    }
+    throw new Error("Tóm tắt quá lâu, thử lại từ lịch sử họp");
+  }
+
+  /** Host kết thúc: MP3 từng người + mix, STT, ghép start_ms, rồi multi-agent. */
   async function handleEndMeeting() {
     if (!meeting || !isHost || ending || leaving) return;
     const meetingId = meeting.id;
     setEnding(true);
     leftSessionRef.current = true;
     const mixBlob = await stopHostAudioBlob();
+    setWait("Đang lưu file MP3 từng người...", 8);
+    setPhase("summarizing");
     try {
+      setWait("Đang nhận dạng giọng nói (PhoWhisper)...", 22);
       await uploadMySpeakerMp3(meetingId);
+      setWait("Đang lưu bản ghi họp (MP3 host)...", 36);
       await api.endMeeting(meetingId, mixBlob);
+      stopRecorderOnly();
+      void disconnectLiveKitRef.current();
+      stopLocalMediaHard();
+      teardownMix();
+      setMeeting(null);
+      setPendingMeeting(null);
+      setElapsed(0);
+      setInCallIds(new Set());
+      setWait("Đang chờ transcript các thành viên...", 45);
+      const count = await waitForTranscriptSegments(meetingId);
+      if (count <= 0) {
+        setToast("Đã kết thúc họp nhưng chưa có transcript để tóm tắt");
+        exitToLobby();
+        return;
+      }
+      const summary = await pollMeetingSummary(meetingId);
+      if (summary.status === "error") {
+        setToast(summary.pipeline_error || "Tóm tắt lỗi");
+      }
+      setLastSummary(summary);
+      setPhase("summary");
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không kết thúc được cuộc họp");
-    } finally {
+      setToast(error instanceof ApiError ? error.message : "Không kết thúc / tóm tắt được cuộc họp");
       exitToLobby();
+    } finally {
       setEnding(false);
+      setEndingHint(null);
       void reloadHistory();
     }
+  }
+
+  async function openHistorySummary(meetingId: string) {
+    setWait("Đang kiểm tra bản tóm tắt...", 10);
+    setPhase("summarizing");
+    setBusy(true);
+    try {
+      let summary = await api.getMeetingSummary(meetingId);
+      if (summary.status === "empty") {
+        setToast("Cuộc họp này chưa có transcript");
+        setPhase("lobby");
+        return;
+      }
+      if (summary.status === "done" && summary.overview) {
+        setLastSummary(summary);
+        setPhase("summary");
+        return;
+      }
+      summary = await pollMeetingSummary(meetingId);
+      if (summary.status === "error") {
+        setToast(summary.pipeline_error || "Tóm tắt lỗi");
+      }
+      setLastSummary(summary);
+      setPhase("summary");
+    } catch (error) {
+      setToast(error instanceof ApiError ? error.message : "Không tải được tóm tắt");
+      setPhase("lobby");
+    } finally {
+      setBusy(false);
+      setEndingHint(null);
+    }
+  }
+
+  if (phase === "summarizing") {
+    return (
+      <div className="zoom-root">
+        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        <div className="zoom-lobby">
+          <div className="zoom-card" style={{ maxWidth: 520, margin: "2rem auto" }}>
+            <div className="zoom-card-head">
+              <div className="emoji"><Icon name="loader" size={36} className="zoom-spin"/></div>
+              <h1>Đang xử lý cuộc họp</h1>
+              <p>{endingHint || "Đang xếp hàng tóm tắt..."}</p>
+            </div>
+            <div className="zoom-card-body">
+              <div className="zoom-progress-wrap">
+                <div className="zoom-progress-meta">
+                  <span>Tiến trình</span>
+                  <b>{Math.max(0, Math.min(100, summaryPct))}%</b>
+                </div>
+                <div className="zoom-progress-track" role="progressbar" aria-valuenow={summaryPct} aria-valuemin={0} aria-valuemax={100}>
+                  <span className="zoom-progress-fill" style={{ width: `${Math.max(0, Math.min(100, summaryPct))}%` }} />
+                </div>
+              </div>
+              <p style={{ margin: "1rem 0 0", textAlign: "center", color: "var(--zoom-muted)" }}>
+                Đang xử lý ghi âm và tóm tắt. Vui lòng không đóng trang.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (phase === "summary" && lastSummary) {
+    return (
+      <div className="zoom-root">
+        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        <div className="zoom-lobby">
+          <div className="zoom-card" style={{ maxWidth: 720, margin: "2rem auto" }}>
+            <div className="zoom-card-head">
+              <div className="emoji">AI</div>
+              <h1>Tóm tắt cuộc họp</h1>
+              <p>{lastSummary.title} · {lastSummary.segment_count} đoạn · {lastSummary.start_ms}-{lastSummary.end_ms} ms</p>
+            </div>
+            <div className="zoom-card-body" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+              {lastSummary.pipeline_error && (
+                <p style={{ color: "var(--danger, #f23d4c)" }}>{lastSummary.pipeline_error}</p>
+              )}
+              <section>
+                <h2 style={{ fontSize: "1rem", marginBottom: ".4rem" }}>Tổng quan</h2>
+                <p>{lastSummary.overview || "Chưa có nội dung tóm tắt (họp quá ngắn hoặc chỉ xã giao)."}</p>
+              </section>
+              {lastSummary.items.length > 0 && (
+                <section>
+                  <h2 style={{ fontSize: "1rem", marginBottom: ".4rem" }}>Các ý chính</h2>
+                  <ul style={{ paddingLeft: "1.1rem", display: "grid", gap: ".5rem" }}>
+                    {lastSummary.items.map((item, index) => (
+                      <li key={`${item.topic || "y"}-${index}`}>
+                        {item.topic ? <b>{item.topic}: </b> : null}
+                        {item.content}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {lastSummary.facts.length > 0 && (
+                <section>
+                  <h2 style={{ fontSize: "1rem", marginBottom: ".4rem" }}>Sự kiện</h2>
+                  <ul style={{ paddingLeft: "1.1rem", display: "grid", gap: ".5rem" }}>
+                    {lastSummary.facts.map((fact, index) => (
+                      <li key={`${fact.type || "f"}-${index}`}>
+                        {fact.type ? <b>{fact.type}: </b> : null}
+                        {fact.content}
+                        {fact.needs_review ? " (cần duyệt)" : ""}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              <button
+                type="button"
+                className="zoom-primary"
+                onClick={() => {
+                  setLastSummary(null);
+                  setPhase("lobby");
+                }}
+              >
+                Về hàng chờ
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   // ── Hàng chờ kiểu Zoom: preview cam/mic rồi mới vào phòng ──
@@ -934,6 +1119,14 @@ export function MeetingWorkspace() {
                         <button
                           type="button"
                           className="zoom-link-btn"
+                          disabled={busy}
+                          onClick={() => void openHistorySummary(item.id)}
+                        >
+                          <Icon name="files" size={14}/> Tóm tắt
+                        </button>
+                        <button
+                          type="button"
+                          className="zoom-link-btn"
                           onClick={() => void downloadRecording(item.id, item.title).catch((e) => setToast(String(e.message)))}
                         >
                           <Icon name="download" size={14}/> Tải
@@ -987,7 +1180,7 @@ export function MeetingWorkspace() {
       {(ending || leaving) && (
         <div className="zoom-ending-overlay">
           <Icon name="loader" size={28} className="zoom-spin"/>
-          {ending ? "Đang kết thúc & lưu ghi âm..." : "Đang rời phòng..."}
+          {ending ? (endingHint || "Đang kết thúc & lưu ghi âm...") : "Đang rời phòng..."}
         </div>
       )}
 
