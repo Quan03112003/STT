@@ -90,8 +90,8 @@ Mỗi phần tử:
 - `speaker_label` = `"Host - {full_name}"` hoặc `"Member - {full_name}"`
 - `is_host` = `host_id == user_id`
 
-**Quy tắc:** pipeline **không** tạo speaker ngoài tập này.  
-Nếu diarization ra nhiều cụm giọng hơn số người → gộp / gắn “chưa xác định” trong nội bộ, **không** invent user mới.  
+**Quy tắc:** pipeline **không** tạo speaker ngoài tập này.
+Nếu diarization ra nhiều cụm giọng hơn số người → gộp / gắn “chưa xác định” trong nội bộ, **không** invent user mới.
 Nếu ít hơn số người → một số participant có thể không có segment (im lặng cả buổi) — vẫn nằm trong mảng `speakers` ở root.
 
 ### 3.2. Bước map SPEAKER_xx → user thật (khó nhất)
@@ -107,7 +107,7 @@ Các hướng map (tăng dần độ phức tạp):
 | C. Enrollment | Mỗi user có mẫu giọng khi vào phòng (vài giây) | Cao | Cần thu thêm audio per-user |
 | D. Tách track lúc họp | Ghi **từng peer** thay vì chỉ mix 1 MP3 | Rất cao | Đổi kiến trúc recording |
 
-**Đề xuất phase 1:** A + B (heuristic + cho sửa tay trên FE).  
+**Đề xuất phase 1:** A + B (heuristic + cho sửa tay trên FE).
 **Phase 2:** C hoặc D nếu cần độ chính xác demo/production.
 
 > Lưu ý: recording hiện tại là **mix 1 file** (host ghi local + remote). Map giọng từ mix khó hơn ghi từng track. JSON vẫn đúng mục tiêu; độ chính xác phụ thuộc cách map.
@@ -218,10 +218,10 @@ GET /api/v1/meetings/{id}/transcript/download
 
 Hai hướng (chọn 1 khi code):
 
-1. **Meeting-centric:** transcript JSON gắn trực tiếp `meeting_id` (đơn giản cho Zoom flow).  
+1. **Meeting-centric:** transcript JSON gắn trực tiếp `meeting_id` (đơn giản cho Zoom flow).
 2. **Audio-job-centric:** tạo `audio_jobs` từ recording họp, tái sử dụng bảng `transcript_segments` (đúng `database.md` hơn; cần migration thêm speaker).
 
-Khuyến nghị dài hạn: **(2)** để một pipeline dùng chung cho upload MP3 lẫn ghi âm họp.  
+Khuyến nghị dài hạn: **(2)** để một pipeline dùng chung cho upload MP3 lẫn ghi âm họp.
 MVP ngắn: **(1)** trả JSON nhanh, sau đó migrate sang (2).
 
 ---

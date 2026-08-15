@@ -42,7 +42,7 @@
     2. **Trích dẫn cấp 2 (nghe được):** sinh URL `...#t=271,289` để trình duyệt phát đúng đoạn.
     3. **Cắt audio highlight:** `ffmpeg` đọc mốc thời gian để cắt file gốc.
 
-> ⚠️ **Cảnh báo thực tế:** hàm `transcribe_audio()` trong [`src/services/transcription.py`](../../src/services/transcription.py) hiện đang nối các segment của `faster-whisper` thành một chuỗi text và **vứt bỏ `.start`/`.end`**. Đây là việc phải sửa đầu tiên trong lộ trình — xem [Bước 1](../architecture/07-lo-trinh-trien-khai.md).
+> ⚠️ **Cảnh báo thực tế:** hàm `transcribe_audio()` trong [`src/services/transcription.py`](../../src/services/transcription.py) hiện đang nối các segment của `faster-whisper` thành một chuỗi text và **vứt bỏ `.start`/`.end`**. Đây là việc phải sửa đầu tiên trong lộ trình — xem [Bước 1](../architecture/detail/07-lo-trinh-trien-khai.md).
 
 ---
 

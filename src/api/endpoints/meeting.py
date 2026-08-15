@@ -20,10 +20,12 @@ from src.models.meeting import (
     JoinMeetingRequest,
     LiveKitTokenResponse,
     MeetingMessageResponse,
+    MeetingInviteResponse,
     MeetingResponse,
     MeetingSpeakerRecordingItem,
     MeetingSummaryResponse,
     MeetingTranscriptResponse,
+    SendMeetingInviteRequest,
     SendMeetingMessageRequest,
     UpdateMeetingMediaRequest,
 )
@@ -122,6 +124,31 @@ def create_meeting(payload: CreateMeetingRequest, db: DbSession, user: CurrentUs
 )
 def join_meeting(payload: JoinMeetingRequest, db: DbSession, user: CurrentUser) -> MeetingResponse:
     return meeting_service.join_meeting(db, user, payload.room_name, payload.password)
+
+
+@router.post(
+    "/{meeting_id}/invite",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Gửi lời mời trong ứng dụng theo email tài khoản",
+    responses={400: {"model": ErrorResponse}, 403: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
+)
+def send_invitation(
+    meeting_id: uuid.UUID,
+    payload: SendMeetingInviteRequest,
+    db: DbSession,
+    user: CurrentUser,
+) -> None:
+    meeting_service.create_meeting_invitation(db, user, meeting_id, str(payload.email))
+
+
+@router.get("/invites", response_model=list[MeetingInviteResponse], summary="Lời mời họp của tôi")
+def list_my_invitations(db: DbSession, user: CurrentUser) -> list[MeetingInviteResponse]:
+    return meeting_service.list_my_meeting_invitations(db, user)
+
+
+@router.post("/invites/{invite_id}/accept", response_model=MeetingResponse, summary="Chấp nhận lời mời họp")
+def accept_invitation(invite_id: uuid.UUID, db: DbSession, user: CurrentUser) -> MeetingResponse:
+    return meeting_service.accept_meeting_invitation(db, user, invite_id)
 
 
 @router.get(

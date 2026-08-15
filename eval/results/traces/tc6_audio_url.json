@@ -1,0 +1,5 @@
+{
+  "url": "https://<r2-account-id>.r2.cloudflarestorage.com/aivin-storage/audio/<user_id>/<job_id>/meeting_test.mp3?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=<redacted>&X-Amz-Date=20260814T153430Z&X-Amz-Expires=3600&X-Amz-SignedHeaders=host&X-Amz-Signature=<redacted>",
+  "expires_in": 3600,
+  "_note": "URL thật đã bị REDACT (R2 access key id + chữ ký) trước khi commit — chữ ký này vốn đã hết hạn (1h) từ lúc chạy test nên không còn dùng được, nhưng account id/key id vẫn là thông tin không nên public. Xác nhận thật đã chạy: GET kèm 'Range: bytes=0-2000' trên URL gốc (chưa redact) trả về 206 Partial Content, Content-Type: audio/mpeg, Accept-Ranges: bytes — xem báo cáo TC6."
+}

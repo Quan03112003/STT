@@ -1,6 +1,6 @@
 # Hướng dẫn cài Meeting + LiveKit (nhánh `quanhm`)
 
-Sau khi `git pull` nhánh `quanhm`, làm đủ các bước dưới đây trước khi chạy phòng họp.  
+Sau khi `git pull` nhánh `quanhm`, làm đủ các bước dưới đây trước khi chạy phòng họp.
 Thiếu deps hoặc env thì backend vẫn có thể boot, nhưng **vào phòng / ghi âm sẽ lỗi**.
 
 ---
@@ -76,7 +76,7 @@ Port `8000` đôi khi bị chiếm — có thể dùng `8001`:
 uvicorn src.main:app --reload --port 8001
 ```
 
-Swagger: http://127.0.0.1:8001/docs  
+Swagger: http://127.0.0.1:8001/docs
 App title đúng: **AI20K Agent**.
 
 ---

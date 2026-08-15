@@ -189,13 +189,17 @@ export function useVoiceJob() {
 
 
   const runTranscribe = useCallback(
-    (jobId: string) =>
-      chay(jobId, api.startTranscribe, () => {
-        // Chạy lại STT thì backend xoá cả transcript lẫn tóm tắt cũ (citations
-        // sẽ trỏ vào đoạn không còn tồn tại) — màn hình phải xoá theo cho khớp.
-        setTranscript(null);
-        setSummary(null);
-      }),
+    (jobId: string, numSpeakers?: number | null) =>
+      chay(
+        jobId,
+        (id) => api.startTranscribe(id, numSpeakers),
+        () => {
+          // Chạy lại STT thì backend xoá cả transcript lẫn tóm tắt cũ (citations
+          // sẽ trỏ vào đoạn không còn tồn tại) — màn hình phải xoá theo cho khớp.
+          setTranscript(null);
+          setSummary(null);
+        },
+      ),
     [chay],
   );
 

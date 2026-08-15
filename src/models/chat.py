@@ -12,6 +12,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
 
+from src.models.voice import CitationItem
+
 
 class ChatRequest(BaseModel):
     message: str = Field(
@@ -20,11 +22,44 @@ class ChatRequest(BaseModel):
         max_length=5000,
         description="Tin nhắn từ user",
     )
+    conversation_id: uuid.UUID | None = Field(
+        default=None,
+        description="Phạm vi hội thoại để lọc fact (ACL). Trống = toàn bộ fact user được xem.",
+    )
+    job_id: uuid.UUID | None = Field(
+        default=None,
+        description=(
+            "Chat theo file (voice job) — CHỈ dùng fact trích từ đúng file này, bỏ qua "
+            "conversation_id nếu cả hai cùng gửi. Trống = không giới hạn theo file."
+        ),
+    )
+
+
+class FactHit(BaseModel):
+    id: uuid.UUID = Field(..., description="ID dòng facts")
+    type: str = Field(..., description="decision | commitment | open_question | risk | info")
+    content: str = Field(..., description="Nội dung sự kiện")
+    audio_job_id: uuid.UUID | None = Field(
+        default=None,
+        description=(
+            "ID file MP3 gốc chứa fact này (source_id khi source_type=audio_job) — FE dùng "
+            "để gọi GET /voice/jobs/{id}/audio-url rồi phát đúng đoạn theo citations bên dưới. "
+            "None khi fact đến từ nguồn khác (tin nhắn...), chưa có audio để nghe lại."
+        ),
+    )
+    citations: list[CitationItem] = Field(
+        default_factory=list,
+        description="Bằng chứng gốc (quote + mốc thời gian) — có thể nhiều đoạn cho 1 fact.",
+    )
 
 
 class ChatResponse(BaseModel):
     response: str = Field(..., description="Phản hồi từ agent")
     analysis: str = Field(default="", description="Phân tích nội bộ")
+    citations: list[FactHit] = Field(
+        default_factory=list,
+        description="Fact dùng để trả lời, đúng thứ tự [F1], [F2], ...",
+    )
 
 
 class ConversationParticipantResponse(BaseModel):

@@ -1,207 +1,238 @@
-# 🤖 AI20K Agent Template
+# P-034 — Meeting & Messaging AI Platform
 
-Template chính thức cho học viên **VinUni AI20K Build Phase** — cung cấp sẵn cấu trúc dự án, code mẫu, và hướng dẫn kỹ thuật chi tiết để xây dựng AI Agent đạt điểm cao (35+/50).
+Nền tảng họp & nhắn tin nội bộ có AI hỗ trợ, **thuần tiếng Việt**. Người dùng đưa vào âm thanh
+(file ghi âm, tin nhắn thoại, cuộc họp trực tuyến), hệ thống trả lại bản tóm tắt **mà mọi ý đều
+chỉ ra được nguồn** (bấm nghe lại đúng đoạn người ta nói), đồng thời tích luỹ dần một bộ nhớ tổ
+chức dạng sự kiện để trả lời câu hỏi qua chatbot.
 
-> 📖 **Technical Guidebook:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
+> Kiến trúc chi tiết + sơ đồ: [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) ·
+> Quyết định phạm vi/hạ tầng đã chốt: [`.claude/CLAUDE.md`](.claude/CLAUDE.md)
 
-## 🎯 Template này dùng để làm gì?
+---
 
-Khi tham gia AI20K Build Phase, mỗi đội cần xây dựng một AI Agent hoàn chỉnh — từ kiến trúc, code, test, đến deploy. Thay vì bắt đầu từ con số không, template này cung cấp:
+## 1. Vấn đề
 
-- **Cấu trúc thư mục chuẩn** — đã được thiết kế theo best practices (separation of concerns)
-- **Code mẫu** cho các phần cốt lõi: LangGraph agent, FastAPI API, config, schemas
-- **Docker + CI/CD sẵn** — Dockerfile multi-stage, GitHub Actions workflow
-- **Hướng dẫn kỹ thuật 10 chương** — từ clone template đến nộp bài Demo Day
-- **Checklist 10 deliverables** — đảm bảo không bỏ sót yêu cầu BTC
-- **AI Usage Logging tự động** — Pre-configured hooks cho Claude Code, Cursor, Codex, Gemini CLI, Antigravity, và GitHub Copilot
+Sau mỗi cuộc họp hoặc luồng chat dài, thông tin quan trọng (ai chốt gì, hạn nào, rủi ro nào)
+chìm trong hàng chục phút audio hoặc hàng trăm tin nhắn — không ai đọc lại từ đầu, và khi cần
+tra cứu thì không nhớ chính xác ai đã nói câu đó, lúc nào.
 
-## ⚡ Quick Start
+Các công cụ tóm tắt AI phổ biến giải quyết nửa vấn đề: tóm tắt được, nhưng **không chỉ ra được
+nguồn** — người đọc phải tin AI 100%, và không thể tự kiểm tra khi nghi ngờ AI đọc sai hoặc bịa.
 
-### Bước 1: Fork hoặc Clone
+## 2. Giải pháp
+
+4 module trong Phase 1, chia sẻ chung một **bộ nhớ tổ chức** (bảng `facts` + `citations`):
+
+| Module | Làm gì |
+|---|---|
+| **Tóm tắt cuộc họp từ MP3** | Upload file → STT (PhoWhisper) → tách người nói → LLM tóm tắt + trích **sự kiện có cấu trúc** (quyết định / cam kết / câu hỏi mở / rủi ro), mỗi sự kiện kèm câu trích dẫn nguyên văn + mốc thời gian để nghe lại |
+| **Nhắn tin** | Chat cá nhân/nhóm, text + voice, mỗi nhóm có AI riêng theo ngữ cảnh hội thoại của nhóm đó |
+| **Chatbot hỏi-đáp** | Hỏi theo từng file hoặc theo nhóm — trả lời **chỉ dựa trên fact đã trích được**, kèm nút "Nghe lại" phát đúng đoạn audio gốc cho từng nguồn `[F1][F2]...` |
+| **Lập kế hoạch AI** | Đề xuất việc cần làm dựa trên fact đã tích luỹ từ họp + tin nhắn, người dùng duyệt/sửa trước khi áp dụng |
+
+Bốn ý tưởng nền chi phối toàn bộ thiết kế (chi tiết: [`ARCHITECTURE.md` §3](docs/architecture/ARCHITECTURE.md)):
+timestamp không bao giờ mất · bộ nhớ là *sự kiện* chứ không phải đoạn văn · không có bằng
+chứng thì không được nói · luồng ghi (chậm, chạy nền) tách bạch khỏi luồng đọc (< 3 giây).
+
+**Ngoài phạm vi ban đầu, đã build thêm:** nhận diện người nói **xuyên nhiều file** bằng vân
+giọng (voiceprint 512-d) — đặt tên "Anh Tiến" một lần, lần sau AI tự nhận ra đúng người ở file
+khác, không tạo `Person` trùng. Xem [sơ đồ 04](docs/architecture/diagrams/04-voiceprint-matching.mmd).
+
+## 3. Tech Stack
+
+| Lớp | Công nghệ | Vì sao |
+|---|---|---|
+| Backend | FastAPI (async) | |
+| Frontend | Next.js (App Router) | |
+| Database | PostgreSQL (Neon) + `pgvector` + `tsvector` | Hybrid search (full-text OR + vector cosine) |
+| Queue / pub-sub | Redis + RQ | Job STT/tóm tắt chạy nền, tách khỏi tiến trình web (`BackgroundTasks` cũ làm job chết khi restart) |
+| Realtime | FastAPI WebSocket + Redis pub/sub | Chat, tiến trình xử lý, live meeting note |
+| STT | PhoWhisper (fine-tune ViMD) qua Modal (GPU serverless) | Không giới hạn 25MB/request như Whisper API; Render không có GPU |
+| Diarization + voiceprint | sherpa-onnx (CPU, chạy trong RQ worker) | Nhẹ, không cần GPU cho bước này |
+| LLM | DeepSeek (`deepseek-chat`, OpenAI-compatible) | Đổi provider bằng `.env`, xem [§6](#6-biến-môi-trường-quan-trọng) |
+| Embedding tiếng Việt | `AITeamVN/Vietnamese_Embedding` (1024-d) qua Modal (CPU serverless) | Tránh cài `torch`+`sentence-transformers` (~2GB) vào image Render |
+| Multi-agent | LangGraph (`Curator → Analyst ∥ Fact Extractor → Critic → Highlighter`) | Xem [sơ đồ 05](docs/architecture/diagrams/05-meeting-agent-graph.mmd) |
+| Object storage | Cloudflare R2 | Miễn phí egress — audio bị nghe lại nhiều lần |
+| Auth | JWT (access trong body, refresh trong httpOnly cookie) + Google OAuth2 | |
+| Meeting (WebRTC) | LiveKit Cloud | |
+| Deploy | Render (backend + frontend + worker) | |
+
+## 4. Bắt đầu nhanh
+
+### Yêu cầu
+
+Python 3.11+, Node 18+, Docker (cho Redis local — hoặc trỏ `DATABASE_URL`/Redis vào dịch vụ
+online có sẵn), tài khoản Neon (Postgres) và Modal (STT + embedding).
+
+### Backend
 
 ```bash
-# Clone template
-git clone https://github.com/AI20K-Build-Cohort-2/starter-code-template.git team-YOUR_TEAM_NAME
-cd team-YOUR_TEAM_NAME
-
-# Xóa git history cũ và khởi tạo lại
-rm -rf .git
-git init
-git add .
-git commit -m "feat: khởi tạo dự án từ template"
-```
-
-### Bước 2: Setup môi trường
-
-```bash
-# Tạo virtual environment
 python3.11 -m venv .venv
 source .venv/bin/activate
+pip install -r requirements.txt
 
-# Cài dependencies
-pip install -e ".[dev]"
-
-# Cấu hình API keys
 cp .env.example .env
-# Mở .env và thêm OPENAI_API_KEY của bạn
-# Đồng thời cập nhật AI_LOG_API_KEY bằng key riêng từ link mời của BTC
-# (giá trị trong .env.example chỉ là placeholder)
+# Mở .env, điền tối thiểu: DATABASE_URL, OPENAI_API_KEY (DeepSeek), JWT_SECRET_KEY
+# Xem chi tiết từng biến ở §6 bên dưới
+
+make migrate       # alembic upgrade head — tạo toàn bộ bảng
+make db-seed       # 2 tài khoản demo: admin@p034.vn / user@p034.vn (mật khẩu: matkhau12345)
+make run           # http://localhost:8000 — Swagger UI ở /docs
 ```
 
-### Bước 3: Cài AI Logging Hooks
+### Frontend (terminal khác)
 
 ```bash
-# Linux / macOS / Git Bash
-bash scripts/setup_hooks.sh
-
-# Windows PowerShell
-# powershell -ExecutionPolicy Bypass -File scripts\setup_hooks.ps1
+cd frontend
+npm install
+cp .env.local.example .env.local   # mặc định đã trỏ đúng http://localhost:8000
+npm run dev                        # http://localhost:3000
 ```
 
-Hooks tự động log mọi AI prompt khi dùng Claude Code, Cursor, Codex, Gemini CLI, Antigravity, hoặc GitHub Copilot. Không cần thao tác thủ công.
-
-### Bước 4: Chạy server
+### Chạy cả hai cùng lúc
 
 ```bash
-# Chạy FastAPI backend
-uvicorn src.main:app --reload --port 8000
-
-# Mở Swagger UI
-# http://localhost:8000/docs
+./dev.sh
 ```
 
-### Bước 5: Đọc hướng dẫn
+Tự bật Redis (`docker compose up -d redis`), chạy `uvicorn --reload`, chạy RQ worker
+(**không** `--reload` — job STT dài 15-20 phút, reload giữa chừng sẽ giết job), và `npm run dev`
+song song. `Ctrl+C` tắt cả ba.
 
-📖 Mở **[Technical Guidebook](https://phoenix.note.transformerlabs.ai/technical-book)** và làm theo từng chương.
+> Không có Redis thì backend vẫn chạy được, nhưng nút "Tóm tắt" / STT sẽ báo lỗi ngay khi bấm.
 
-## 📁 Cấu trúc dự án
+### Deploy bằng Modal (STT + embedding)
 
-```
-├── src/
-│   ├── agents/           # 🧠 LangGraph Agent
-│   │   ├── graph.py      #    State graph (nodes + edges)
-│   │   ├── state.py      #    State schema (TypedDict)
-│   │   ├── nodes/        #    Node functions
-│   │   └── tools/        #    Agent tools (@tool)
-│   ├── api/              # 🌐 FastAPI Backend
-│   │   ├── routes.py     #    Router tổng (gom các router con)
-│   │   └── endpoints/    #    Mỗi domain 1 file (chat.py, health.py...)
-│   ├── models/           # 📋 Pydantic schemas
-│   ├── services/         # 🔧 Business logic (LLM, etc.)
-│   ├── core/             # 🧱 Logging + exception handling
-│   ├── config.py         # ⚙️ Pydantic Settings
-│   └── main.py           # 🚀 App entry point
-├── frontend/             # ⚛️ Next.js App Router (app/, components/, hooks/, lib/)
-├── tests/                # 🧪 pytest suite
-│   ├── test_agents/      #    Agent/graph tests
-│   ├── test_api/         #    API endpoint tests
-│   └── test_services/    #    Service layer tests
-├── scripts/              # 🔌 AI Logging Hooks
-│   ├── log_hook.py       #    Auto-log cho Claude/Cursor/Codex/Gemini/Copilot
-│   ├── log_antigravity.py#    Antigravity IDE prompt scanner
-│   ├── log_manual.py     #    Manual log cho ChatGPT / web tools
-│   ├── submit_log.py     #    Submit logs on git push
-│   └── setup_hooks.sh    #    One-time hook installer
-├── .claude/ .codex/ .cursor/ .gemini/  # Per-tool hook configs
-├── .agents/              # Antigravity rules + workflows
-├── .ai-log/              # 📊 AI usage logs (auto-generated)
-├── docs/
-│   ├── guide/            # 📖 Technical Guidebook (10 chapters)
-│   └── architecture_diagram.md
-├── eval/                 # 📊 Evaluation results
-├── presentation/         # 🎤 Demo Day slides
-├── .github/workflows/    # ⚡ CI/CD (GitHub Actions)
-├── .github/hooks/        # 🪝 Copilot hook config
-├── HUONG_DAN_CAU_TRUC_DU_AN.md # 📐 Quy ước đặt tên & vị trí file (đọc trước khi code)
-├── HUONG_DAN_LUONG_CODE.md     # 🔁 Luồng chạy của 1 request
-├── Dockerfile            # 🐳 Multi-stage build
-├── docker-compose.yml    # 🐙 Full stack orchestration
-└── README_boilerplate.md # 📝 README template cho đội của bạn
-```
-
-## 📚 Technical Guidebook — 10 Chương
-
-| Chương | Nội dung | Thời gian |
-|---------|----------|-----------|
-| 1 | Lời mở đầu — Mục tiêu, cách sử dụng | 15 phút |
-| 2 | Khởi tạo dự án — Clone, setup, git workflow | 4 giờ |
-| 3 | Thiết kế kiến trúc — 3-tier, diagrams, ADR | 6 giờ |
-| 4 | **LangGraph Agent** — State, nodes, edges, tools, RAG | 8 giờ |
-| 5 | FastAPI — Routes, validation, error handling, streaming | 6 giờ |
-| 6 | Giao diện — Next.js + Streamlit quickstart | 6 giờ |
-| 7 | DevOps — Docker, CI/CD, deploy, logging | 6 giờ |
-| 8 | Kiểm thử — Unit test, integration test, RAGAS | 4 giờ |
-| 9 | Demo Day — 10 deliverables, checklist, tips | 2 giờ |
-| 10 | Tài nguyên — Khóa học, docs, BMAD method | tham khảo |
-
-📖 **Đọc online:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
-
-## 📋 10 Deliverables cho Demo Day
-
-| # | Deliverable | File vị trí | Template có sẵn |
-|---|-------------|-------------|:---:|
-| 1 | Source Code | `src/` | ✅ |
-| 2 | README.md | `README_boilerplate.md` → copy thành `README.md` | ✅ |
-| 3 | Architecture Diagram | `docs/architecture_diagram.md` | ✅ |
-| 4 | AI Logs | LangSmith (3 env vars) + Auto AI Usage Logging | ✅ |
-| 5 | Live URL | Deploy lên Render/Vercel | ⚡ CI/CD sẵn |
-| 6 | Video Demo | `presentation/` | 📝 |
-| 7 | Pitch Deck | `presentation/` | 📝 |
-| 8 | Development Journal | `JOURNAL.md` | ✅ |
-| 9 | Worklog | `WORKLOG.md` | ✅ |
-| 10 | Evaluation Evidence | `eval/` | 📝 |
-
-## 🛠 Tech Stack
-
-| Layer | Technology | Version |
-|-------|-----------|---------|
-| AI Agent | LangGraph + LangChain | Latest |
-| Backend | FastAPI + Uvicorn | 0.100+ |
-| LLM | OpenAI GPT-4o-mini | API |
-| Frontend | Next.js / Streamlit | 14+ / 1.30+ |
-| Database | SQLite (dev) / PostgreSQL (prod) | — |
-| DevOps | Docker + GitHub Actions | — |
-| Testing | pytest + pytest-asyncio | 8+ |
-
-## 📊 AI Usage Logging
-
-Template đã tích hợp sẵn auto-logging hooks cho 6 AI tools:
-
-| Tool | Cơ chế | Config |
-|------|--------|--------|
-| Claude Code | `.claude/settings.json` hooks | Tự động |
-| Cursor | `.cursor/hooks.json` | Tự động |
-| OpenAI Codex CLI | `.codex/hooks.json` | Tự động |
-| Gemini CLI | `.gemini/settings.json` | Tự động |
-| GitHub Copilot | `.github/hooks/hooks.json` | Tự động |
-| Antigravity IDE | Pre-push scan transcript | Tự động trên `git push` |
-
-Tất cả prompts và tool calls được log vào `.ai-log/session.jsonl` và tự động submit lên grading server mỗi khi `git push`.
-
-**ChatGPT / web tools khác** — log thủ công:
 ```bash
-bash scripts/_pyrun.sh scripts/log_manual.py --tool chatgpt --prompt "What you asked"
+pip install modal
+modal token new --profile <ten-profile>
+modal profile activate <ten-profile>
+modal deploy modal_app.py      # STT — app "p034-stt-gpu"
+modal deploy modal_embed.py    # Embedding — app "p034-embed"
 ```
 
-> ⚠️ Chạy `bash scripts/setup_hooks.sh` một lần sau khi clone để cài pre-push hook.
+## 5. Cấu trúc dự án
 
-## 📖 Đọc Technical Guidebook
+```
+src/
+├── agents/          # LangGraph: graph.py (Curator→Analyst∥FactExtractor→Critic→Highlighter)
+│   ├── nodes/        #  từng agent: curator, analyst, critic, highlighter, fact_extractor
+│   └── PIPELINE.md   #  chi tiết hợp đồng dữ liệu giữa các node
+├── api/endpoints/    # 1 domain = 1 file: auth, chat, voice, facts, persons, meeting, dashboard
+├── services/         # business logic — audio_pipeline_service, retrieval, voiceprint_service...
+├── db/models/        # SQLAlchemy ORM
+├── models/           # Pydantic request/response schemas
+├── core/              # logging, exception handling, security
+├── config.py         # Pydantic Settings — mọi biến môi trường khai báo ở đây
+└── main.py           # FastAPI app entry point
 
-**Online (khuyến nghị):** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
+frontend/              # Next.js App Router (app/, components/, hooks/, lib/, types/)
+alembic/versions/       # migration lịch sử — nguồn sự thật về schema thật (không phải database.md)
+scripts/                # rq_worker.py, seed_demo.py, init_db.py, backfill_fact_embeddings.py...
+tests/                  # pytest — mirror cấu trúc src/ (test_agents/, test_api/, test_services/)
+docs/architecture/       # 01-12,18 = roadmap viết trước khi build; diagrams/ = sơ đồ as-built
+docs/database/           # 1 file / bảng — mô tả cột thật
+modal_app.py             # Modal app: PhoWhisper STT (GPU)
+modal_embed.py           # Modal app: Vietnamese_Embedding (CPU)
+```
 
-Đăng nhập bằng GitHub (cùng account đã được BTC mời vào org `AI20K-Build-Cohort-2`)
-→ chọn tab **Technical Book** ở sidebar trái → đọc 10 chương + topic sections,
-có table of contents bên phải, hỗ trợ light/dark/cyberpunk theme.
+Quy ước đặt tên/vị trí file: [`HUONG_DAN_CAU_TRUC_DU_AN.md`](HUONG_DAN_CAU_TRUC_DU_AN.md).
+Luồng chạy 1 request từ FE đến DB: [`HUONG_DAN_LUONG_CODE.md`](HUONG_DAN_LUONG_CODE.md).
 
-**Offline:** mọi chương đều ở thư mục `docs/guide/` trong template này — mở bằng
-bất kỳ markdown viewer/editor nào (VS Code, Obsidian, GitHub UI, …).
+## 6. Biến môi trường quan trọng
 
-## 🔗 Liên kết
+Danh sách đầy đủ + comment giải thích từng dòng: [`.env.example`](.env.example). Tối thiểu cần
+điền để chạy được:
 
-- 📖 **Technical Guidebook:** [phoenix.note.transformerlabs.ai/technical-book](https://phoenix.note.transformerlabs.ai/technical-book)
-- 🏫 **AI20K Program:** VinUni AI20K Build Phase
-- 👨‍🏫 **Mentor:** Đặng Hải Lộc
+| Biến | Ý nghĩa | Ghi chú |
+|---|---|---|
+| `DATABASE_URL` | Postgres (Neon khuyến nghị) | Cần `?sslmode=require` với Neon. SQLite chạy được nhưng **không hỗ trợ `pgvector`** |
+| `OPENAI_API_KEY` + `OPENAI_BASE_URL` | Key + endpoint LLM | Mặc định trỏ DeepSeek (`https://api.deepseek.com`), đổi `LLM_PROVIDER`/`OPENAI_BASE_URL` để dùng OpenAI/Gemini/Ollama gốc |
+| `JWT_SECRET_KEY` | Ký JWT | Sinh key mới: `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Bắt buộc đổi khi `APP_ENV=production` — app từ chối khởi động nếu không |
+| `EMBEDDING_BACKEND` | `modal` \| `local` | `modal` = gọi Modal app `p034-embed` (khuyến nghị production); `local` = nạp model 2GB ngay trong worker; thiếu cả hai → RAG tự rớt về full-text-only, không crash |
+| `MODAL_EMBED_APP_NAME`, `MODAL_ENVIRONMENT` | Định danh app Modal cho embedding | Chỉ cần khi `EMBEDDING_BACKEND=modal` |
+| `DIARIZATION_SEGMENTATION_MODEL`, `DIARIZATION_EMBEDDING_MODEL` | Model sherpa-onnx local | Tải bằng `scripts/download_diarization_models.ps1` |
+| R2 (`.env.example` mục storage) | Bucket lưu audio gốc/highlight | Presigned URL, bucket phải để **private** |
+| `GOOGLE_CLIENT_ID`/`SECRET`/`REDIRECT_URI` | Google OAuth2 | Chỉ cần nếu bật đăng nhập Google |
+| `LIVEKIT_URL`/`API_KEY`/`API_SECRET` | Meeting realtime (WebRTC) | Chỉ cần khi dùng module Meeting |
 
-## 📄 License
+## 7. API mẫu
 
-MIT — Sử dụng tự do cho mục đích giáo dục.
+Base URL: `http://localhost:8000/api/v1`. Xem đầy đủ + thử trực tiếp ở Swagger: `/docs`.
+
+```bash
+# Đăng ký
+curl -X POST http://localhost:8000/api/v1/auth/register \
+  -H "Content-Type: application/json" \
+  -d '{"email":"demo@p034.vn","password":"matkhau12345","full_name":"Demo User"}'
+
+# Đăng nhập — access token trong body, refresh token vào httpOnly cookie
+curl -X POST http://localhost:8000/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@p034.vn","password":"matkhau12345"}'
+# → { "access_token": "...", "user": {...} }
+
+TOKEN="<access_token ở trên>"
+
+# Upload MP3 → tạo job (201, trả ngay, chưa xử lý gì)
+curl -X POST http://localhost:8000/api/v1/voice/jobs \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "file=@meeting.mp3" -F "title=Họp sprint review"
+# → { "id": "<job_id>", "status": "pending", ... }
+
+# Đẩy vào hàng đợi RQ (202 ngay, chạy nền — không chờ xong trong request này)
+curl -X POST http://localhost:8000/api/v1/voice/jobs/{job_id}/transcribe \
+  -H "Authorization: Bearer $TOKEN"
+
+# Theo dõi tiến trình
+curl http://localhost:8000/api/v1/voice/jobs/{job_id} \
+  -H "Authorization: Bearer $TOKEN"
+# → { "status": "processing", "progress_stage": "nhận dạng giọng nói (3/8)" }
+
+# STT xong (status="transcribed") → gọi tiếp bước tóm tắt (cũng chạy nền, 202 ngay)
+curl -X POST http://localhost:8000/api/v1/voice/jobs/{job_id}/summarize \
+  -H "Authorization: Bearer $TOKEN"
+
+# Hỏi chatbot — CHỈ theo file này (job_id), độc lập với chat chung
+curl -X POST http://localhost:8000/api/v1/chat \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"message":"Cuộc họp chốt ngân sách bao nhiêu?","job_id":"<job_id>"}'
+# → { "response": "...", "citations": [{ "content":"...", "audio_job_id":"...",
+#     "citations":[{"quote":"...","start_ms":41200,"end_ms":44800}] }] }
+
+# Gộp 2 Person bị nhận diện giọng thành 2 người khác nhau (mic kém, đoạn quá ngắn)
+curl -X POST http://localhost:8000/api/v1/persons/merge \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"primary_person_id":"<giữ lại>","duplicate_person_id":"<gộp vào rồi xoá>"}'
+```
+
+## 8. Test & lint
+
+```bash
+make test        # pytest tests/ -v
+make lint         # ruff check
+make typecheck    # mypy src/
+cd frontend && npm run typecheck
+```
+
+Bằng chứng đánh giá thủ công: [`eval/results/report.md`](eval/results/report.md) — **còn là
+template rỗng, chưa điền** (deliverable #10, chưa làm).
+
+## 9. Team
+
+| | **Tiến** — tầng tiếng nói | **Hùng** — tầng hiểu |
+|---|---|---|
+| Phụ trách | STT (fine-tune PhoWhisper trên ViMD), diarization | FastAPI, LangGraph multi-agent, RAG, frontend |
+| Đo bằng | WER trên ViMD (`scripts/eval_wer.py`) | % claim có trích dẫn, recall truy hồi |
+| Ranh giới bàn giao | `transcript_segments.text_raw` + `start_ms`/`end_ms` | `text_cleaned`, `summary_items`, `facts`, `citations` |
+
+## 10. Tài liệu liên quan
+
+| Tài liệu | Nội dung |
+|---|---|
+| [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) | Kiến trúc as-built + sơ đồ tổng quan |
+| [`docs/architecture/diagrams/`](docs/architecture/diagrams/README.md) | 5 sơ đồ mermaid chi tiết (data flow ghi/đọc, voiceprint, node graph) |
+| [`docs/database/`](docs/database/README.md) | Mô tả từng bảng thật trong DB |
+| [`.claude/CLAUDE.md`](.claude/CLAUDE.md) | Phạm vi Phase 1, quyết định hạ tầng đã chốt |
+| [`HUONG_DAN_CAU_TRUC_DU_AN.md`](HUONG_DAN_CAU_TRUC_DU_AN.md) | Quy ước đặt tên/vị trí file |
+| [`HUONG_DAN_LUONG_CODE.md`](HUONG_DAN_LUONG_CODE.md) | Luồng chạy 1 request |

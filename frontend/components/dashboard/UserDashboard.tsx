@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 
 import { Icon } from "@/components/ui/Icon";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -193,6 +194,14 @@ export function UserDashboard() {
     reload,
   } = useDashboard();
 
+  // Chỉ format ngày/giờ sau mount — tránh lệch SSR (Node) vs client (browser locale/timezone).
+  const [todayLabel, setTodayLabel] = useState("");
+  const [greeting, setGreeting] = useState("Xin chào");
+  useEffect(() => {
+    setTodayLabel(formatToday());
+    setGreeting(getGreeting());
+  }, []);
+
 
   if (loading && !data) {
     return (
@@ -200,7 +209,7 @@ export function UserDashboard() {
         <section className="page-heading">
           <div>
             <span className="eyebrow">
-              {formatToday()}
+              {todayLabel}
             </span>
 
             <h1>
@@ -225,7 +234,7 @@ export function UserDashboard() {
         <section className="page-heading">
           <div>
             <span className="eyebrow">
-              {formatToday()}
+              {todayLabel}
             </span>
 
             <h1>
@@ -262,11 +271,11 @@ export function UserDashboard() {
       <section className="page-heading">
         <div>
           <span className="eyebrow">
-            {formatToday()}
+            {todayLabel}
           </span>
 
           <h1>
-            {getGreeting()},{" "}
+            {greeting},{" "}
             {data.user_name}{" "}
             <span>👋</span>
           </h1>

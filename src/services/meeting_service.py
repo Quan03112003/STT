@@ -9,16 +9,17 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import or_, select
+from sqlalchemy import Uuid, column, delete, func, insert, or_, select, table
 from sqlalchemy.orm import Session, selectinload
 
-from src.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
+from src.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from src.core.logging import get_logger
 from src.core.security import hash_password, verify_password
 from src.db.enums import MeetingStatus
 from src.db.models import Meeting, MeetingMessage, MeetingParticipant, User
 from src.models.meeting import (
     MeetingMessageResponse,
+    MeetingInviteResponse,
     MeetingParticipantResponse,
     MeetingResponse,
     MeetingSummaryResponse,
@@ -26,6 +27,18 @@ from src.models.meeting import (
 
 logger = get_logger(__name__)
 RECORDINGS_DIR = Path("data/meeting_recordings")
+# `persons` thuộc schema database hiện hữu nhưng chưa có ORM model trong source.
+# Dùng TableClause read-only để map person_id từ user_id mà không tạo migration table mới.
+_persons = table("persons", column("id", Uuid()), column("user_id", Uuid()))
+_meeting_invites = table(
+    "meeting_invites",
+    column("id", Uuid()),
+    column("meeting_id", Uuid()),
+    column("email"),
+    column("invited_by", Uuid()),
+    column("person_id", Uuid()),
+    column("created_at"),
+)
 
 
 def _ffmpeg_exe() -> str | None:
@@ -102,6 +115,118 @@ def _recording_url(meeting: Meeting) -> str | None:
     if not meeting.recording_object_key:
         return None
     return f"/api/v1/meetings/{meeting.id}/recording"
+
+
+def _person_id_for_user(db: Session, user_id: uuid.UUID) -> uuid.UUID:
+    """Lấy legacy `persons.id` tương ứng với tài khoản đăng nhập."""
+    person_id = db.scalar(
+        select(_persons.c.id).where(_persons.c.user_id == user_id).limit(1)
+    )
+    if person_id is None:
+        raise BadRequestError("Tài khoản chưa có hồ sơ person để tham gia cuộc họp")
+    return person_id
+
+
+def create_meeting_invitation(
+    db: Session,
+    host: User,
+    meeting_id: uuid.UUID,
+    recipient_email: str,
+) -> None:
+    """Tạo thư mời trong ứng dụng cho user đã đăng ký; chỉ host được gửi."""
+    meeting = _load_meeting(db, meeting_id)
+    if meeting.host_id != host.id:
+        raise ForbiddenError("Chỉ chủ phòng mới có thể mời người tham gia")
+    if meeting.status == MeetingStatus.ENDED:
+        raise BadRequestError("Cuộc họp đã kết thúc")
+
+    email = recipient_email.strip().lower()
+    recipient = db.scalar(select(User).where(func.lower(User.email) == email, User.is_active.is_(True)))
+    if recipient is None:
+        raise NotFoundError("Không tìm thấy tài khoản đang hoạt động với email này")
+    if recipient.id == host.id:
+        raise BadRequestError("Bạn đã ở trong cuộc họp này")
+
+    try:
+        db.execute(
+            insert(_meeting_invites).values(
+                id=uuid.uuid4(),
+                meeting_id=meeting.id,
+                email=recipient.email.lower(),
+                invited_by=host.id,
+                person_id=_person_id_for_user(db, recipient.id),
+            )
+        )
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        if "uq_meeting_invites_meeting_email" in str(exc):
+            raise ConflictError("Người dùng này đã nhận lời mời cho cuộc họp") from exc
+        raise
+
+
+def list_my_meeting_invitations(db: Session, user: User) -> list[MeetingInviteResponse]:
+    """Danh sách lời mời còn hiệu lực để hiển thị tại chuông thông báo."""
+    rows = db.execute(
+        select(
+            _meeting_invites.c.id,
+            _meeting_invites.c.meeting_id,
+            _meeting_invites.c.invited_by,
+            _meeting_invites.c.created_at,
+        )
+        .where(func.lower(_meeting_invites.c.email) == user.email.lower())
+        .order_by(_meeting_invites.c.created_at.desc())
+    ).all()
+    invitations: list[MeetingInviteResponse] = []
+    for invite_id, meeting_id, invited_by, created_at in rows:
+        meeting = db.get(Meeting, meeting_id)
+        if meeting is None or meeting.status == MeetingStatus.ENDED:
+            continue
+        inviter = db.get(User, invited_by) if invited_by is not None else None
+        invitations.append(
+            MeetingInviteResponse(
+                id=invite_id,
+                meeting_id=meeting.id,
+                meeting_title=meeting.title,
+                room_name=meeting.room_name,
+                invited_by_name=inviter.full_name if inviter is not None else "Một thành viên",
+                created_at=created_at,
+            )
+        )
+    return invitations
+
+
+def accept_meeting_invitation(db: Session, user: User, invite_id: uuid.UUID) -> MeetingResponse:
+    """Chấp nhận mời, ghi participant và xoá notification để không hiện lại."""
+    invite = db.execute(
+        select(_meeting_invites.c.meeting_id)
+        .where(_meeting_invites.c.id == invite_id, func.lower(_meeting_invites.c.email) == user.email.lower())
+    ).first()
+    if invite is None:
+        raise NotFoundError("Lời mời không tồn tại hoặc không thuộc về bạn")
+
+    meeting = _load_meeting(db, invite.meeting_id)
+    if meeting.status == MeetingStatus.ENDED:
+        raise BadRequestError("Cuộc họp đã kết thúc")
+    participant = next((p for p in meeting.participants if p.user_id == user.id), None)
+    if participant is None:
+        db.add(
+            MeetingParticipant(
+                meeting_id=meeting.id,
+                person_id=_person_id_for_user(db, user.id),
+                user_id=user.id,
+                joined_at=_now(),
+                is_muted=False,
+                is_camera_off=False,
+            )
+        )
+    else:
+        participant.left_at = None
+        participant.joined_at = _now()
+
+    db.execute(delete(_meeting_invites).where(_meeting_invites.c.id == invite_id))
+    db.commit()
+    return _to_meeting_response(db, _load_meeting(db, meeting.id))
 
 
 def _load_meeting(db: Session, meeting_id: uuid.UUID) -> Meeting:
@@ -195,6 +320,7 @@ def create_meeting(db: Session, host: User, title: str | None, password: str | N
 
     participant = MeetingParticipant(
         meeting_id=meeting.id,
+        person_id=_person_id_for_user(db, host.id),
         user_id=host.id,
         joined_at=started,
         is_muted=False,
@@ -249,14 +375,16 @@ def join_meeting(db: Session, user: User, room_name: str, password: str | None) 
         raise NotFoundError("Phòng không tồn tại")
     if meeting.status == MeetingStatus.ENDED:
         raise BadRequestError("Cuộc họp đã kết thúc")
-    if meeting.password_hash and not verify_password(password or "", meeting.password_hash):
+    existing = next((p for p in meeting.participants if p.user_id == user.id), None)
+    # Người đã là participant (kể cả vừa chấp nhận lời mời in-app) không phải nhập lại password.
+    if meeting.password_hash and existing is None and not verify_password(password or "", meeting.password_hash):
         raise ForbiddenError("Sai mật khẩu phòng họp")
 
-    existing = next((p for p in meeting.participants if p.user_id == user.id), None)
     if existing is None:
         db.add(
             MeetingParticipant(
                 meeting_id=meeting.id,
+                person_id=_person_id_for_user(db, user.id),
                 user_id=user.id,
                 joined_at=_now(),
                 is_muted=False,

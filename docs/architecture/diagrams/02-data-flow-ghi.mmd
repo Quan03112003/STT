@@ -1,0 +1,32 @@
+%% Luồng GHI: upload MP3 -> transcript -> facts có trích dẫn + embedding.
+%% Chạy trong RQ worker, ngân sách thời gian thoải mái (vài phút chấp nhận được).
+sequenceDiagram
+    participant U as User
+    participant API as FastAPI
+    participant R2 as Cloudflare R2
+    participant RQ as Redis Queue
+    participant W as RQ Worker
+    participant STT as Modal · PhoWhisper (GPU)
+    participant DZ as diarization.py (CPU)
+    participant VP as VoiceprintMatcher
+    participant LG as meeting_graph (LangGraph)
+    participant LLM as DeepSeek API
+    participant EMB as Modal · Vietnamese_Embedding
+    participant PG as PostgreSQL (Neon)
+
+    U->>API: POST /voice/jobs (mp3)
+    API->>R2: lưu source.mp3
+    API->>RQ: enqueue transcribe_job
+    RQ->>W: transcribe_job(job_id)
+    W->>STT: audio -> text_raw + start_ms/end_ms
+    W->>DZ: phân đoạn + cluster người nói -> SPEAKER_0x
+    W->>PG: ghi transcript_segments
+    Note over VP: Khi thư ký gõ tên thật cho SPEAKER_0x
+    DZ->>VP: trích voiceprint 512-d (speaker_embedding.py)
+    VP->>PG: cosine-match Person hoặc tạo mới,<br/>set transcript_segments.speaker_person_id
+    RQ->>W: summarize_job(job_id)
+    W->>LG: Curator -> [Analyst ∥ Fact Extractor] -> Critic -> Highlighter
+    LG->>LLM: tóm tắt + trích fact (mỗi câu phải có evidence)
+    LG->>PG: ghi summary_items, facts, citations (quote+start_ms+end_ms)
+    LG->>EMB: embed nội dung từng fact
+    EMB->>PG: facts.embedding (1024-d) + facts.tsv

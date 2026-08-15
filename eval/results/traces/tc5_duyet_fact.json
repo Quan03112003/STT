@@ -1,0 +1,14 @@
+{
+    "id": "bc55af3e-1b6f-4603-8f53-a068c2492ab1",
+    "type": "commitment",
+    "content": "B\u1ea3n demo ph\u1ea3i ho\u00e0n th\u00e0nh tr\u01b0\u1edbc ng\u00e0y 20/8 \u0111\u1ec3 k\u1ecbp tr\u00ecnh kh\u00e1ch h\u00e0ng.",
+    "due_date": "2026-08-20",
+    "confidence": 1.0,
+    "needs_review": false,
+    "review_fields": [],
+    "owner_user_id": null,
+    "source_type": "audio_job",
+    "source_id": "37fa565d-d91c-4a65-92f5-eb622a821815",
+    "conversation_id": null,
+    "created_at": "2026-08-14T15:29:39.415676Z"
+}

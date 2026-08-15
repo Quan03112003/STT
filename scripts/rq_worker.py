@@ -29,6 +29,14 @@ import argparse
 import sys
 import os
 import threading
+
+# Windows console (cp1252) không in được tiếng Việt — ép UTF-8 kẻo print sập worker lúc start.
+if hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -48,6 +56,12 @@ DIM, RESET, GREEN, YELLOW, RED = "\033[2m", "\033[0m", "\033[32m", "\033[33m", "
 # và `job_status_service._worker_con_song()` phát hiện ra ngay.
 NHIP_GIAY = 30
 SONG_THEM_GIAY = 90
+
+# RQ scheduler spawn process con — trên Windows hay crash
+# `TypeError: cannot pickle '_thread.lock' object` rồi worker chết ngay sau "Listening",
+# job nằm queue mãi → FE khoá nút vì status=processing. Tắt scheduler trên win32;
+# lần chạy đầu vẫn OK, chỉ mất cơ chế Retry hẹn giờ.
+DUNG_SCHEDULER = sys.platform != "win32"
 
 
 class WorkerCoNhipTim(SimpleWorker):
@@ -115,15 +129,18 @@ def main() -> int:
     print(
         f"{GREEN}Worker sẵn sàng{RESET} · queue={TEN_QUEUE} · redis={settings.redis_url}\n"
         f"{DIM}LLM: {describe_llm()} · timeout mỗi job: {settings.rq_job_timeout}s "
-        f"· retry: {settings.rq_max_retry} lần{RESET}\n"
+        f"· retry: {settings.rq_max_retry} lần"
+        f" · scheduler: {'bật' if DUNG_SCHEDULER else 'tắt (Windows)'}{RESET}\n"
         f"{DIM}Ctrl+C để dừng (job đang chạy sẽ được chạy nốt).{RESET}"
     )
+    if not DUNG_SCHEDULER:
+        print(
+            f"{YELLOW}Cảnh báo: scheduler RQ tắt trên Windows — job chạy lần đầu vẫn OK, "
+            f"nhưng Retry hẹn giờ sẽ không tự kích hoạt.{RESET}"
+        )
 
     worker = WorkerCoNhipTim([get_queue()], connection=get_redis())
-    worker.work(
-    burst=args.burst,
-    with_scheduler=os.name != "nt",
-    )
+    worker.work(burst=args.burst, with_scheduler=DUNG_SCHEDULER)
     return 0
 
 

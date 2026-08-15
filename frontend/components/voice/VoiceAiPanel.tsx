@@ -8,6 +8,7 @@ import {
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { FileJobChat } from "@/components/voice/FileJobChat";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
 import { api } from "@/lib/api";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
@@ -234,6 +235,12 @@ export function VoiceAiPanel({
   ] = useState<string | null>(
     null,
   );
+
+  /** Chuỗi rỗng = null (tự nhận dạng). Chỉ gửi số khi user nhập 1–20. */
+  const [
+    numSpeakersInput,
+    setNumSpeakersInput,
+  ] = useState("");
 
 
   /* =======================================================
@@ -480,6 +487,10 @@ export function VoiceAiPanel({
         `voice-ai voice-ai-v2 ${
           moRongKetQua
             ? "voice-ai-workspace-expanded"
+            : ""
+        } ${
+          job && !moRongKetQua
+            ? "has-file-chat"
             : ""
         }`
       }
@@ -1037,50 +1048,125 @@ export function VoiceAiPanel({
               "
             >
 
-              <Button
-                onClick={() =>
-                  void runTranscribe(
-                    job.id,
-                  )
-                }
-                disabled={busy}
-              >
-                <Icon
-                  name={
-                    job.has_transcript
-                      ? "retry"
-                      : "mic"
+              <div className="voice-speakers-bar">
+                <div className="voice-speakers-main">
+                  <div className="voice-speakers-copy">
+                    <label htmlFor="voice-num-speakers">
+                      Số người nói
+                      <em>không bắt buộc</em>
+                    </label>
+                    <p>
+                      Để trống để tự nhận dạng. Điền đúng số người
+                      sẽ chính xác hơn.
+                    </p>
+                  </div>
+
+                  <div className="voice-speakers-control">
+                    <button
+                      type="button"
+                      className="voice-speakers-step"
+                      aria-label="Giảm số người nói"
+                      disabled={busy || !numSpeakersInput}
+                      onClick={() => {
+                        const cur = Number.parseInt(numSpeakersInput, 10);
+                        if (!Number.isFinite(cur) || cur <= 1) {
+                          setNumSpeakersInput("");
+                          return;
+                        }
+                        setNumSpeakersInput(String(cur - 1));
+                      }}
+                    >
+                      −
+                    </button>
+                    <input
+                      id="voice-num-speakers"
+                      type="number"
+                      min={1}
+                      max={20}
+                      inputMode="numeric"
+                      placeholder="Auto"
+                      disabled={busy}
+                      value={numSpeakersInput}
+                      onChange={(e) => {
+                        setNumSpeakersInput(e.target.value);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="voice-speakers-step"
+                      aria-label="Tăng số người nói"
+                      disabled={busy}
+                      onClick={() => {
+                        const cur = Number.parseInt(numSpeakersInput, 10);
+                        const next = Number.isFinite(cur) ? cur + 1 : 1;
+                        setNumSpeakersInput(String(Math.min(20, next)));
+                      }}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="voice-ai-action-buttons">
+                <Button
+                  onClick={() => {
+                    const raw = numSpeakersInput.trim();
+                    let n: number | null = null;
+                    if (raw !== "") {
+                      const parsed = Number.parseInt(raw, 10);
+                      if (
+                        !Number.isFinite(parsed)
+                        || parsed < 1
+                        || parsed > 20
+                      ) {
+                        window.alert(
+                          "Số người nói phải từ 1 đến 20, hoặc để trống.",
+                        );
+                        return;
+                      }
+                      n = parsed;
+                    }
+                    void runTranscribe(job.id, n);
+                  }}
+                  disabled={busy}
+                >
+                  <Icon
+                    name={
+                      job.has_transcript
+                        ? "retry"
+                        : "mic"
+                    }
+                    size={17}
+                  />
+
+                  {job.has_transcript
+                    ? "Nhận dạng lại"
+                    : "Chuyển thành văn bản"}
+                </Button>
+
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    void runSummarize(
+                      job.id,
+                    )
                   }
-                  size={17}
-                />
+                  disabled={
+                    busy
+                    || !job.has_transcript
+                  }
+                >
+                  <Icon
+                    name="sparkles"
+                    size={17}
+                  />
 
-                {job.has_transcript
-                  ? "Nhận dạng lại"
-                  : "Chuyển thành văn bản"}
-              </Button>
-
-
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  void runSummarize(
-                    job.id,
-                  )
-                }
-                disabled={
-                  busy
-                  || !job.has_transcript
-                }
-              >
-                <Icon
-                  name="sparkles"
-                  size={17}
-                />
-
-                {job.has_summary
-                  ? "Tóm tắt lại"
-                  : "Tóm tắt bằng AI"}
-              </Button>
+                  {job.has_summary
+                    ? "Tóm tắt lại"
+                    : "Tóm tắt bằng AI"}
+                </Button>
+              </div>
 
             </div>
 
@@ -1539,6 +1625,19 @@ export function VoiceAiPanel({
         )}
 
       </div>
+
+
+      {/* ===================================================
+          CHAT THEO FILE
+      =================================================== */}
+
+      {job && !moRongKetQua && (
+        <FileJobChat
+          jobId={job.id}
+          jobTitle={job.title}
+          ready={job.has_summary}
+        />
+      )}
 
     </section>
   );

@@ -42,6 +42,8 @@ alembic>=1.14.0
 psycopg2-binary>=2.9.0
 # pgvector: kiểu cột vector(1024) cho bảng `facts` (RAG)
 pgvector>=0.3.0
+# Embedding tiếng Việt self-host (AITeamVN/Vietnamese_Embedding, 1024-d). Thiếu thì RAG chạy full-text.
+sentence-transformers>=3.0.0
 
 # Auth (JWT + hash mật khẩu + Google OAuth2)
 pyjwt>=2.10.0
@@ -72,3 +74,5 @@ pytest>=8.0.0
 jiwer>=3.0.0
 pytest-asyncio>=0.24.0
 httpx>=0.28.0
+# LiveKit (mint AccessToken cho phòng họp SFU)
+livekit-api>=0.8.0

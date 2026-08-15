@@ -1,5 +1,4 @@
 """Module Meeting — `meetings`, `meeting_participants`, `meeting_notes`, `meeting_messages`."""
-"""Module Meeting — `meetings`, `meeting_participants`, `meeting_notes`, `meeting_messages`."""
 
 import uuid
 from datetime import datetime
@@ -18,7 +17,7 @@ class Meeting(CreatedAtMixin, Base):
     host_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     room_name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
-  
+
     status: Mapped[MeetingStatus] = mapped_column(
         pg_enum(MeetingStatus, "meeting_status"), nullable=False, default=MeetingStatus.SCHEDULED
     )
@@ -35,14 +34,16 @@ class Meeting(CreatedAtMixin, Base):
     messages: Mapped[list["MeetingMessage"]] = relationship(
         back_populates="meeting", cascade="all, delete-orphan", order_by="MeetingMessage.created_at"
     )
-
-
-
 class MeetingParticipant(Base):
     __tablename__ = "meeting_participants"
 
     meeting_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("meetings.id", ondelete="CASCADE"), primary_key=True)
-    user_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # Production schema legacy dùng `persons` làm danh tính participant. `user_id`
+    # vẫn được lưu để các API Meeting hiện tại làm việc trực tiếp với tài khoản đăng nhập.
+    # Không khai báo ForeignKey ORM vì `persons` là bảng legacy ngoài metadata
+    # hiện tại; PostgreSQL vẫn tự thực thi FK `meeting_participants.person_id`.
+    person_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     joined_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     left_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # server_default phải khớp migration b2c8e4f91a03, nếu không `alembic check` báo lệch mãi
@@ -79,7 +80,3 @@ class MeetingMessage(CreatedAtMixin, Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
 
     meeting: Mapped["Meeting"] = relationship(back_populates="messages")
-
-
-
-    

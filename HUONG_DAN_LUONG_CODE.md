@@ -83,7 +83,7 @@ Tôi đã kiểm tra chéo (grep) và phát hiện: **`get_llm()` trong `service
 | `tests/` | pytest, mirror cấu trúc `src/` (`test_agents/`, `test_api/`) — không chạy khi app chạy, chỉ chạy khi test. |
 | `scripts/` | Hook tự động log việc dùng AI (Claude/Cursor/Codex/Gemini...) khi code — yêu cầu bắt buộc của chương trình AI20K, không liên quan logic app. |
 | `docs/guide/` | 10 chương hướng dẫn kỹ thuật (giáo trình), không phải code chạy. |
-| `docs/architecture_diagram.md`, `ARCHITECTURE.md` | Tài liệu kiến trúc cần điền (hiện là template rỗng — bạn nên cập nhật sau khi code xong). |
+| `ARCHITECTURE.md`, `docs/architecture/diagrams/` | Tài liệu kiến trúc as-built — đã điền, cập nhật khi kiến trúc đổi thật (không phải template rỗng nữa). |
 | `eval/` | Nơi để bằng chứng đánh giá (evaluation) cho Demo Day. |
 | `presentation/` | Slide + video demo. |
 | `.claude/ .cursor/ .codex/ .gemini/ .agents/` | Config hook cho các AI coding tool — phục vụ auto-logging, không phải logic app. |

@@ -42,15 +42,6 @@ class TranscriptSegment:
 
 
 @dataclass
-class TranscriptionSegment:
-    """Một câu Whisper có mốc thời gian (ms) — map vào transcript_segments."""
-
-    start_ms: int
-    end_ms: int
-    text: str
-
-
-@dataclass
 class TimedWord:
     """Một từ kèm timestamp (dùng gán speaker sau diarize)."""
 
@@ -75,6 +66,14 @@ class TranscriptionResult:
         return [s.to_dict() for s in self.segments]
 
 
+@dataclass
+class TranscriptionSegment:
+    """Một câu Whisper có mốc thời gian — map vào `transcript_segments`."""
+
+    start_ms: int
+    end_ms: int
+    text: str
+
 def _ensure_cuda_dlls() -> None:
     """Cho CTranslate2 tìm thấy cuBLAS/cuDNN đi kèm torch (không cần cài CUDA riêng)."""
     import os
@@ -95,7 +94,7 @@ _whisper_force_cpu = False
 
 
 def release_whisper_model() -> None:
-    """Giải phóng model Whisper đã cache."""
+    """Giải phóng model Whisper đã cache và VRAM nếu có."""
     import gc
 
     get_whisper_model.cache_clear()
@@ -111,11 +110,17 @@ def release_whisper_model() -> None:
 
 @lru_cache
 def get_whisper_model() -> WhisperModel:
-    """Load Whisper model một lần; GPU lỗi (thiếu cuBLAS/torch) → CPU."""
+    """Load Whisper model một lần; GPU lỗi thì tự rơi về CPU int8."""
     global _whisper_force_cpu
+
     settings = get_settings()
     want_cuda = settings.whisper_device == "cuda" and not _whisper_force_cpu
-    cpu_threads = int(settings.whisper_cpu_threads)
+    cpu_threads = int(getattr(settings, "whisper_cpu_threads", 0) or 0)
+
+    kwargs = {}
+    if cpu_threads > 0:
+        kwargs["cpu_threads"] = cpu_threads
+
     if want_cuda:
         _ensure_cuda_dlls()
         try:
@@ -123,32 +128,26 @@ def get_whisper_model() -> WhisperModel:
                 settings.whisper_model_size,
                 device="cuda",
                 compute_type=settings.whisper_compute_type,
-                cpu_threads=cpu_threads,
+                **kwargs,
             )
         except Exception as e:
             print(f"GPU không dùng được ({e}); chuyển sang CPU int8...")
             _whisper_force_cpu = True
-            return WhisperModel(
-                settings.whisper_model_size,
-                device="cpu",
-                compute_type="int8",
-                cpu_threads=cpu_threads,
-            )
+
     return WhisperModel(
         settings.whisper_model_size,
         device="cpu" if _whisper_force_cpu else settings.whisper_device,
         compute_type="int8" if _whisper_force_cpu else settings.whisper_compute_type,
-        cpu_threads=cpu_threads,
+        **kwargs,
     )
 
 
 def _transcribe_or_cpu_fallback(model: WhisperModel, audio, **kwargs):
-    """transcribe() và materialize segments; CUDA runtime lỗi → reload CPU."""
+    """Transcribe và materialize generator; CUDA runtime lỗi → thử lại bằng CPU."""
     global _whisper_force_cpu
 
     def _run(m: WhisperModel):
         segments, info = m.transcribe(audio, **kwargs)
-        # Lỗi cuBLAS xảy ra khi iterate generator, không phải lúc gọi transcribe()
         return list(segments), info
 
     try:
@@ -157,11 +156,11 @@ def _transcribe_or_cpu_fallback(model: WhisperModel, audio, **kwargs):
         msg = str(e).lower()
         if _whisper_force_cpu or not any(x in msg for x in ("cublas", "cudnn", "cuda")):
             raise
+
         print(f"Whisper CUDA runtime lỗi ({e}); chuyển sang CPU int8...")
         _whisper_force_cpu = True
         get_whisper_model.cache_clear()
         return _run(get_whisper_model())
-
 
 def estimate_noise_floor_db(audio: np.ndarray) -> float:
     """Ước lượng nền ồn: RMS của 10% frame nhỏ nhất (các khoảng không có tiếng nói)."""
@@ -271,18 +270,12 @@ def _build_initial_prompt() -> str:
     return base
 
 
-def transcribe_audio(
+def transcribe_audio_with_segments(
     audio_path: str,
     language: str | None = None,
     denoise: str | bool | None = None,
-) -> TranscriptionResult:
-    """Chuyển file audio (mp3/wav/m4a/...) thành text.
-
-    Args:
-        audio_path: đường dẫn file audio.
-        language: mã ngôn ngữ (vd "vi", "en"). None = lấy theo config.
-        denoise: "auto" | "on"/True | "off"/False. None = lấy theo config.
-    """
+) -> tuple[TranscriptionResult, list[TranscriptionSegment]]:
+    """STT + danh sách đoạn có start_ms/end_ms phục vụ meeting transcript."""
     settings = get_settings()
     if language is None:
         language = settings.whisper_language or None
@@ -300,7 +293,7 @@ def transcribe_audio(
         audio, apply_denoise = clean_audio(audio, force=(denoise == "on"))
 
     model = get_whisper_model()
-    segments, info = _transcribe_or_cpu_fallback(
+    raw_segments, info = _transcribe_or_cpu_fallback(
         model,
         audio,
         language=language,
@@ -308,39 +301,46 @@ def transcribe_audio(
         vad_parameters={"min_silence_duration_ms": 400},
         beam_size=settings.whisper_beam_size,
         temperature=0.0,
-        condition_on_previous_text=False,  # nhanh hơn, giảm lỗi lan theo đoạn trước
+        condition_on_previous_text=False,
         no_speech_threshold=0.5,
         word_timestamps=True,
         initial_prompt=_build_initial_prompt(),
     )
-    seg_list = _collect_segments(segments, audio_duration=duration)
+
+    seg_list = _collect_segments(raw_segments, audio_duration=duration)
     text = " ".join(s.text for s in seg_list).strip()
-    return TranscriptionResult(
-        text=text,
-        language=info.language,
-        duration=duration,
-        denoised=apply_denoise,
-        segments=seg_list,
-    )
 
-
-def transcribe_audio_with_segments(
-    audio_path: str,
-    language: str | None = None,
-    denoise: str | bool | None = None,
-) -> tuple[TranscriptionResult, list[TranscriptionSegment]]:
-    """STT + danh sách đoạn có `start_ms`/`end_ms` (phục vụ meeting transcript)."""
-    res = transcribe_audio(audio_path, language=language, denoise=denoise)
     timed = [
         TranscriptionSegment(
             start_ms=max(0, int(round(s.start * 1000))),
             end_ms=max(0, int(round((s.start + s.duration) * 1000))),
             text=s.text,
         )
-        for s in res.segments
+        for s in seg_list
     ]
-    return res, timed
 
+    result = TranscriptionResult(
+        text=text,
+        language=info.language,
+        duration=duration,
+        denoised=apply_denoise,
+        segments=seg_list,
+    )
+    return result, timed
+
+
+def transcribe_audio(
+    audio_path: str,
+    language: str | None = None,
+    denoise: str | bool | None = None,
+) -> TranscriptionResult:
+    """Chuyển file audio (mp3/wav/m4a/...) thành text."""
+    result, _ = transcribe_audio_with_segments(
+        audio_path,
+        language=language,
+        denoise=denoise,
+    )
+    return result
 
 def collect_timed_words(segments) -> list[TimedWord]:
     """Lấy word-level timestamps từ output faster-whisper."""

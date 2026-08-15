@@ -34,6 +34,8 @@ from src.models.voice import (
     CitationItem,
     HighlightItem,
     JobSummaryResponse,
+    PersonCandidateItem,
+    SpeakerAssignmentResult,
     SummaryItemResponse,
     TranscriptEditRequest,
     TranscriptResponse,
@@ -131,6 +133,7 @@ def _to_response(
         has_summary=has_summary,
         progress_stt=job.progress_stt,
         progress_diarize=job.progress_diarize,
+        num_speakers=job.num_speakers,
     )
 
 
@@ -402,11 +405,12 @@ def update_transcript(
     Hai việc độc lập, cùng chạy trong một request:
       1. Sửa nội dung — ghi vào `text_cleaned`, KHÔNG đụng `text_raw` (bản PhoWhisper gốc
          phải giữ nguyên làm nguồn đối chiếu, xoá là mất luôn bằng chứng transcript thật).
-      2. Đổi tên người nói — nhãn thô (`SPEAKER_01`) chỉ tồn tại trong phạm vi MỘT file
-         audio (do sherpa tự đánh số cụm giọng), nên đổi tên là ghi đè LUÔN vào
-         `speaker_label` cho mọi đoạn cùng job mang đúng nhãn đó — không phải một bảng
-         ánh xạ riêng, vì Phase 1 chưa có việc "nhận lại người cũ ở file khác" (đó là §2
-         trong docs/architecture/11-han-che-va-huong-mo-rong.md, chưa làm).
+      2. Đổi tên người nói — LUÔN ghi đè `speaker_label` cho mọi đoạn cùng job mang đúng
+         nhãn thô đó (hiển thị không phụ thuộc bước dưới). Đồng thời THỬ nối vân giọng
+         (`voiceprint_service.VoiceprintMatcher`) để nhớ danh tính XUYÊN FILE — trích embedding
+         từ chính đoạn audio vừa đặt tên, so với person đã biết CỦA USER NÀY, tự gán nếu đủ
+         giống hoặc tạo person mới. Nối vân giọng có thể thất bại (thiếu model, lỗi tải R2,
+         đoạn quá ngắn) — khi đó CHỈ đổi tên hiển thị như trước, không chặn request.
     """
     job = _lay_job_cua_toi(db, user_id, job_id)
 
@@ -430,21 +434,145 @@ def update_transcript(
                 .values(text_cleaned=noi_dung or None)
             )
 
-    for nhan_tho, ten_that in edit.speaker_names.items():
-        ten = ten_that.strip()
-        if not nhan_tho.strip() or not ten:
-            continue
-        db.execute(
-            update(TranscriptSegment)
-            .where(
-                TranscriptSegment.job_id == job.id,
-                TranscriptSegment.speaker_label == nhan_tho,
-            )
-            .values(speaker_label=ten)
-        )
+    speaker_assignments = (
+        _dat_ten_nguoi_noi(db, user_id, job, edit.speaker_names) if edit.speaker_names else []
+    )
 
     db.commit()
-    return get_transcript(db, user_id, job_id)
+    ket_qua = get_transcript(db, user_id, job_id)
+    ket_qua.speaker_assignments = speaker_assignments
+    return ket_qua
+
+
+def _dat_ten_nguoi_noi(
+    db: Session, user_id: uuid.UUID, job: AudioJob, speaker_names: dict[str, str]
+) -> list[SpeakerAssignmentResult]:
+    """Đổi `speaker_label` cho mọi nhãn hợp lệ + thử nối vân giọng cho từng nhãn.
+
+    Tải/giải mã audio gốc ĐÚNG MỘT LẦN cho cả request (có thể đặt nhiều tên trong 1 lần PUT),
+    dùng lại cho mọi nhãn — tránh tải lại R2 mỗi vòng lặp.
+    """
+    ten_hop_le = {
+        nhan.strip(): ten.strip()
+        for nhan, ten in speaker_names.items()
+        if nhan.strip() and ten.strip()
+    }
+    if not ten_hop_le:
+        return []
+
+    pcm = _thu_tai_pcm_goc(job)
+    ket_qua: list[SpeakerAssignmentResult] = []
+
+    for nhan_tho, ten in ten_hop_le.items():
+        segs = list(
+            db.scalars(
+                select(TranscriptSegment).where(
+                    TranscriptSegment.job_id == job.id,
+                    TranscriptSegment.speaker_label == nhan_tho,
+                )
+            )
+        )
+        if not segs:
+            continue
+
+        gan = _thu_noi_van_giong(db, user_id, pcm, segs, ten) if pcm is not None else None
+
+        gia_tri_cap_nhat = {"speaker_label": ten}
+        if gan is not None:
+            gia_tri_cap_nhat["speaker_person_id"] = gan.person.id
+
+        db.execute(
+            update(TranscriptSegment)
+            .where(TranscriptSegment.job_id == job.id, TranscriptSegment.speaker_label == nhan_tho)
+            .values(**gia_tri_cap_nhat)
+        )
+
+        if gan is not None:
+            ket_qua.append(
+                SpeakerAssignmentResult(
+                    speaker_label=nhan_tho,
+                    assigned_person_id=gan.person.id,
+                    assigned_name=gan.person.full_name,
+                    auto_assigned=gan.auto_assigned,
+                    candidates=[
+                        PersonCandidateItem(
+                            person_id=c.person_id, full_name=c.full_name, similarity=c.similarity
+                        )
+                        for c in gan.candidates
+                    ],
+                )
+            )
+
+    return ket_qua
+
+
+def _thu_tai_pcm_goc(job: AudioJob):
+    """Tải + giải mã audio gốc về PCM 16kHz mono — `None` nếu bất kỳ bước nào thất bại.
+
+    Import muộn (trong hàm), cùng lý do `audio_pipeline_service._chay_stt`: `faster_whisper`
+    kéo theo torch/numpy, không nạp lúc `endpoints/voice.py` import module này.
+    """
+    from src.services.speaker_embedding import mo_hinh_san_sang
+
+    if not mo_hinh_san_sang():
+        return None
+
+    import os
+    import tempfile
+
+    from faster_whisper.audio import decode_audio
+
+    tmp_path: str | None = None
+    try:
+        raw = get_storage_service().download_file(job.source_object_key)
+        suffix = Path(job.source_object_key).suffix or ".mp3"
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
+            f.write(raw)
+            tmp_path = f.name
+        return decode_audio(tmp_path, sampling_rate=16000)
+    except Exception:
+        logger.warning(
+            "Không tải/giải mã được audio gốc để nối vân giọng job_id=%s — chỉ đổi tên hiển thị",
+            job.id,
+            exc_info=True,
+        )
+        return None
+    finally:
+        if tmp_path:
+            os.unlink(tmp_path)
+
+
+def _thu_noi_van_giong(
+    db: Session, user_id: uuid.UUID, pcm, segs: list[TranscriptSegment], ten: str
+):
+    """Ghép PCM của các đoạn cùng nhãn, trích embedding, gọi `VoiceprintMatcher.gan_nhan`.
+
+    Trả `None` nếu bất kỳ bước nào lỗi (model thiếu, đoạn quá ngắn, DB ghi embedding lỗi...) —
+    lỗi kỹ thuật ở đây KHÔNG được chặn việc đổi tên hiển thị, chỉ mất phần "nhớ danh tính
+    xuyên file". `VoiceprintMatcher` tự `flush()` (để có `person.id` ngay) — nếu flush đó lỗi,
+    session sẽ rơi vào trạng thái "pending rollback" và làm hỏng LUÔN các UPDATE nội dung
+    text hợp lệ khác trong cùng request nếu không cô lập. Bọc trong SAVEPOINT
+    (`begin_nested`) để một lỗi ở đây chỉ cuốn theo đúng phần việc của nó.
+    """
+    try:
+        import numpy as np
+
+        from src.services.speaker_embedding import SpeakerEmbeddingExtractor
+        from src.services.voiceprint_service import VoiceprintMatcher
+
+        sample_rate = 16000
+        cac_doan = [
+            pcm[int(s.start_ms / 1000 * sample_rate) : int(s.end_ms / 1000 * sample_rate)]
+            for s in segs
+        ]
+        ghep = np.concatenate(cac_doan) if cac_doan else np.array([], dtype=np.float32)
+
+        embedding = SpeakerEmbeddingExtractor().trich_embedding(ghep, sample_rate)
+        with db.begin_nested():
+            return VoiceprintMatcher(db, user_id).gan_nhan(embedding=embedding, ten_nguoi_dung_go=ten)
+    except Exception:
+        logger.warning("Trích vân giọng thất bại — chỉ đổi tên hiển thị", exc_info=True)
+        return None
 
 
 def get_playback_url(
@@ -498,6 +626,25 @@ def get_summary(
             .order_by(Citation.start_ms)
         ).all()
 
+        # Lời nói gốc của các đoạn được trích — lấy một lượt, cùng lý do tránh N+1 ở trên.
+        # `citations.source_id` trỏ sang `transcript_segments` khi source_type =
+        # TRANSCRIPT_SEGMENT; loại khác (nếu sau này có) thì bỏ qua, để text_raw = None.
+        id_doan = {
+            r.source_id
+            for r in rows
+            if r.source_type == CitationSourceType.TRANSCRIPT_SEGMENT and r.source_id
+        }
+        goc_theo_doan: dict[uuid.UUID, str | None] = {}
+        if id_doan:
+            goc_theo_doan = {
+                sid: raw
+                for sid, raw in db.execute(
+                    select(TranscriptSegment.id, TranscriptSegment.text_raw).where(
+                        TranscriptSegment.id.in_(id_doan)
+                    )
+                ).all()
+            }
+
         for row in rows:
             trich_dan.setdefault(
                 row.claim_id,
@@ -505,6 +652,7 @@ def get_summary(
             ).append(
                 CitationItem(
                     quote=row.quote,
+                    text_raw=goc_theo_doan.get(row.source_id),
                     start_ms=row.start_ms,
                     end_ms=row.end_ms,
                 )

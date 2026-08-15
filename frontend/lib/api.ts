@@ -1,15 +1,12 @@
 import { authStore } from "@/lib/authStore";
 import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/types/auth";
 import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
-import type { AdminUser, ManagedFile, ProcessingJob } from "@/types/admin";
 import type {
-  LiveKitToken,
-  MeetingDetail,
-  MeetingMessage,
-  MeetingSpeakerRecording,
-  MeetingSummary,
-  MeetingTranscript,
-} from "@/types/meeting";
+  AdminDashboardData,
+  AdminUser,
+  ManagedFile,
+  ProcessingJob,
+} from "@/types/admin";
 import type {
   AudioJob,
   AudioPlaybackUrl,
@@ -18,9 +15,17 @@ import type {
   TranscriptEditRequest,
   TranscriptionResult,
 } from "@/types/voice";
+import type { DashboardOverview } from "@/types/dashboard";
 import type {
-  DashboardOverview,
-} from "@/types/dashboard";
+  LiveKitToken,
+  MeetingDetail,
+  MeetingMessage,
+  MeetingInvite,
+  MeetingSpeakerRecording,
+  MeetingSummary,
+  MeetingTranscript,
+} from "@/types/meeting";
+
 export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 /**
@@ -229,8 +234,19 @@ export const api = {
    * Hai hàm `start*` chỉ ĐẶT LỆNH — backend trả 202 ngay rồi chạy nền,
    * không chờ STT/LLM xong. Phải poll `getVoiceJob` để biết lúc nào xong.
    */
-  startTranscribe: async (jobId: string) =>
-    apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}/transcribe`, { method: "POST" }),
+  startTranscribe: async (
+    jobId: string,
+    numSpeakers?: number | null,
+  ) => {
+    const q =
+      numSpeakers != null && Number.isFinite(numSpeakers)
+        ? `?num_speakers=${Math.trunc(numSpeakers)}`
+        : "";
+    return apiFetch<AudioJob>(
+      `/api/v1/voice/jobs/${jobId}/transcribe${q}`,
+      { method: "POST" },
+    );
+  },
 
   getVoiceTranscript: async (jobId: string) =>
     apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/transcript`),
@@ -321,9 +337,17 @@ sendVoiceMessage: async (
    */
   googleLoginUrl: () => `${API_BASE_URL}/api/v1/auth/google/login`,
 
-  sendChat: async (message: string) => USE_MOCK
-    ? (await wait(650), { response: `Tôi đã nhận được: “${message}”. Tôi có thể tóm tắt, rút ra việc cần làm hoặc tạo kế hoạch từ nội dung này.`, analysis: "mock" })
-    : apiFetch<ChatResponse>("/api/v1/chat", { method: "POST", body: JSON.stringify({ message }) }),
+  // KHÔNG gate theo USE_MOCK: /api/v1/chat là endpoint thật, hỗ trợ cả chat chung lẫn
+  // chat theo file (job_id) — không giống getContacts/admin/* vẫn thật sự chưa có backend.
+  sendChat: async (message: string, opts?: { jobId?: string; conversationId?: string }): Promise<ChatResponse> =>
+    apiFetch<ChatResponse>("/api/v1/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        message,
+        ...(opts?.jobId ? { job_id: opts.jobId } : {}),
+        ...(opts?.conversationId ? { conversation_id: opts.conversationId } : {}),
+      }),
+    }),
 
   transcribeFile: async (file: File) => {
     if (USE_MOCK) {
@@ -343,19 +367,225 @@ sendVoiceMessage: async (
     return apiFetch<TranscriptionResult>("/api/v1/voice/transcribe", { method: "POST", body: form });
   },
 
-  getUsers: async () => USE_MOCK ? (await wait(250), structuredClone(mockUsers)) : apiFetch<AdminUser[]>("/api/v1/admin/users"),
-  createUser: async (payload: Pick<AdminUser, "fullName" | "email" | "role"> & { password: string }) => USE_MOCK
-    ? (await wait(350), { id: `USR-${Date.now()}`, status: "ACTIVE", fileCount: 0, createdAt: new Date().toLocaleDateString("vi-VN"), ...payload } as AdminUser)
-    : apiFetch<AdminUser>("/api/v1/admin/users", { method: "POST", body: JSON.stringify({ full_name: payload.fullName, email: payload.email, role: payload.role, password: payload.password }) }),
-  updateUserStatus: async (id: string, status: AdminUser["status"]) => USE_MOCK ? (await wait(250), undefined) : apiFetch<void>(`/api/v1/admin/users/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
-  deleteUser: async (id: string) => USE_MOCK ? (await wait(250), undefined) : apiFetch<void>(`/api/v1/admin/users/${id}`, { method: "DELETE" }),
+  getAdminDashboard: async (): Promise<AdminDashboardData> => {
+    const row = await apiFetch<{
+      total_users: number;
+      total_files: number;
+      processing_jobs: number;
+      total_storage_bytes: number;
+      success_jobs: number;
+      failed_jobs: number;
+      pending_jobs: number;
+      average_processing_sec: number;
+      uploads_7d: Array<{ date: string; count: number }>;
+      recent_activity: Array<{
+        id: string;
+        file_name: string;
+        owner_email: string;
+        status: "success" | "processing" | "failed" | "cancelled";
+        created_at: string;
+      }>;
+    }>("/api/v1/admin/dashboard");
 
-  getFiles: async () => USE_MOCK ? (await wait(250), structuredClone(mockFiles)) : apiFetch<ManagedFile[]>("/api/v1/admin/files"),
-  deleteFile: async (id: string) => USE_MOCK ? (await wait(250), undefined) : apiFetch<void>(`/api/v1/admin/files/${id}`, { method: "DELETE" }),
+    return {
+      totalUsers: row.total_users,
+      totalFiles: row.total_files,
+      processingJobs: row.processing_jobs,
+      totalStorageBytes: row.total_storage_bytes,
+      successJobs: row.success_jobs,
+      failedJobs: row.failed_jobs,
+      pendingJobs: row.pending_jobs,
+      averageProcessingSec: row.average_processing_sec,
+      uploads7d: row.uploads_7d,
+      recentActivity: row.recent_activity.map((item) => ({
+        id: item.id,
+        fileName: item.file_name,
+        ownerEmail: item.owner_email,
+        status: item.status,
+        createdAt: item.created_at,
+      })),
+    };
+  },
 
-  getJobs: async () => USE_MOCK ? (await wait(250), structuredClone(mockJobs)) : apiFetch<ProcessingJob[]>("/api/v1/admin/jobs"),
-  retryJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/retry`, { method: "POST" }),
-  cancelJob: async (id: string) => USE_MOCK ? (await wait(350), undefined) : apiFetch<void>(`/api/v1/admin/jobs/${id}/cancel`, { method: "POST" }),
+  getUsers: async (): Promise<AdminUser[]> => {
+    const rows = await apiFetch<Array<{
+      id: string;
+      full_name: string;
+      email: string;
+      role: "admin" | "user";
+      is_active: boolean;
+      file_count: number;
+      created_at: string;
+    }>>("/api/v1/admin/users");
+
+    return rows.map((row) => ({
+      id: row.id,
+      fullName: row.full_name,
+      email: row.email,
+      role: row.role === "admin" ? "ADMIN" : "USER",
+      status: row.is_active ? "ACTIVE" : "BLOCKED",
+      fileCount: row.file_count,
+      createdAt: new Date(row.created_at).toLocaleDateString("vi-VN"),
+    }));
+  },
+
+  createUser: async (
+    payload: Pick<AdminUser, "fullName" | "email" | "role"> & {
+      password: string;
+    },
+  ): Promise<AdminUser> => {
+    const row = await apiFetch<{
+      id: string;
+      full_name: string;
+      email: string;
+      role: "admin" | "user";
+      is_active: boolean;
+      file_count: number;
+      created_at: string;
+    }>("/api/v1/admin/users", {
+      method: "POST",
+      body: JSON.stringify({
+        full_name: payload.fullName,
+        email: payload.email,
+        password: payload.password,
+        role: payload.role.toLowerCase(),
+      }),
+    });
+
+    return {
+      id: row.id,
+      fullName: row.full_name,
+      email: row.email,
+      role: row.role === "admin" ? "ADMIN" : "USER",
+      status: row.is_active ? "ACTIVE" : "BLOCKED",
+      fileCount: row.file_count,
+      createdAt: new Date(row.created_at).toLocaleDateString("vi-VN"),
+    };
+  },
+
+  updateUserStatus: async (
+    id: string,
+    status: AdminUser["status"],
+  ): Promise<void> => {
+    await apiFetch(`/api/v1/admin/users/${id}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({
+        is_active: status === "ACTIVE",
+      }),
+    });
+  },
+
+  deleteUser: async (id: string): Promise<void> =>
+    apiFetch<void>(`/api/v1/admin/users/${id}`, {
+      method: "DELETE",
+    }),
+
+  getFiles: async (): Promise<ManagedFile[]> => {
+    const rows = await apiFetch<Array<{
+      id: string;
+      name: string;
+      owner: string;
+      owner_email: string;
+      file_type: "Audio" | "Video";
+      file_size_bytes: number | null;
+      duration_sec: number | null;
+      created_at: string;
+      status: "success" | "processing" | "failed" | "cancelled";
+      summary?: string | null;
+      transcript?: string | null;
+      error?: string | null;
+    }>>("/api/v1/admin/files");
+
+    const bytes = (value: number | null) => {
+      if (!value) return "—";
+      const units = ["B", "KB", "MB", "GB"];
+      let current = value;
+      let index = 0;
+      while (current >= 1024 && index < units.length - 1) {
+        current /= 1024;
+        index += 1;
+      }
+      return `${current >= 10 ? current.toFixed(0) : current.toFixed(1)} ${units[index]}`;
+    };
+
+    const duration = (seconds: number | null) => {
+      if (seconds === null || seconds === undefined) return "—";
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor((seconds % 3600) / 60);
+      const s = seconds % 60;
+      return h
+        ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+        : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    };
+
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      owner: row.owner,
+      ownerEmail: row.owner_email,
+      type: row.file_type,
+      size: bytes(row.file_size_bytes),
+      duration: duration(row.duration_sec),
+      uploadedAt: new Date(row.created_at).toLocaleString("vi-VN"),
+      status: row.status,
+      summary: row.summary ?? undefined,
+      transcript: row.transcript ?? undefined,
+      error: row.error ?? undefined,
+    }));
+  },
+
+  deleteFile: async (id: string): Promise<void> =>
+    apiFetch<void>(`/api/v1/admin/files/${id}`, {
+      method: "DELETE",
+    }),
+
+  getJobs: async (): Promise<ProcessingJob[]> => {
+    const rows = await apiFetch<Array<{
+      id: string;
+      file_name: string;
+      step: string;
+      progress: number;
+      elapsed_sec: number;
+      status: "success" | "processing" | "failed" | "cancelled";
+      error?: string | null;
+      progress_stt?: number | null;
+      progress_diarize?: number | null;
+      rq_job_id?: string | null;
+    }>>("/api/v1/admin/jobs");
+
+    const elapsed = (seconds: number) => {
+      const h = Math.floor(seconds / 3600);
+      const m = Math.floor((seconds % 3600) / 60);
+      const s = seconds % 60;
+      return h
+        ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+        : `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+    };
+
+    return rows.map((row) => ({
+      id: row.id,
+      fileName: row.file_name,
+      step: row.step,
+      progress: row.progress,
+      elapsed: elapsed(row.elapsed_sec),
+      status: row.status,
+      error: row.error ?? undefined,
+      progressStt: row.progress_stt,
+      progressDiarize: row.progress_diarize,
+      rqJobId: row.rq_job_id,
+    }));
+  },
+
+  retryJob: async (id: string): Promise<void> =>
+    apiFetch<void>(`/api/v1/admin/jobs/${id}/retry`, {
+      method: "POST",
+    }),
+
+  cancelJob: async (id: string): Promise<void> =>
+    apiFetch<void>(`/api/v1/admin/jobs/${id}/cancel`, {
+      method: "POST",
+    }),
+
   listMeetings: async (params?: { q?: string; recordings_only?: boolean }) => {
     const query = new URLSearchParams();
     if (params?.q?.trim()) query.set("q", params.q.trim());
@@ -367,6 +597,11 @@ sendVoiceMessage: async (
     apiFetch<MeetingDetail>("/api/v1/meetings", { method: "POST", body: JSON.stringify(payload) }),
   joinMeeting: async (payload: { room_name: string; password?: string }) =>
     apiFetch<MeetingDetail>("/api/v1/meetings/join", { method: "POST", body: JSON.stringify(payload) }),
+  sendMeetingInvite: async (id: string, email: string) =>
+    apiFetch<void>(`/api/v1/meetings/${id}/invite`, { method: "POST", body: JSON.stringify({ email }) }),
+  getMeetingInvites: async () => apiFetch<MeetingInvite[]>("/api/v1/meetings/invites"),
+  acceptMeetingInvite: async (inviteId: string) =>
+    apiFetch<MeetingDetail>(`/api/v1/meetings/invites/${inviteId}/accept`, { method: "POST" }),
   getMeeting: async (id: string) => apiFetch<MeetingDetail>(`/api/v1/meetings/${id}`),
   sendMeetingMessage: async (id: string, content: string) =>
     apiFetch<MeetingMessage>(`/api/v1/meetings/${id}/messages`, { method: "POST", body: JSON.stringify({ content }) }),
