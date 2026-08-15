@@ -8,6 +8,7 @@ import {
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { FileJobChat } from "@/components/voice/FileJobChat";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
 import { api } from "@/lib/api";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
@@ -235,6 +236,12 @@ export function VoiceAiPanel({
     null,
   );
 
+  /** Chuỗi rỗng = null (tự nhận dạng). Chỉ gửi số khi user nhập 1–20. */
+  const [
+    numSpeakersInput,
+    setNumSpeakersInput,
+  ] = useState("");
+
 
   /* =======================================================
      CURRENT JOB
@@ -269,19 +276,56 @@ export function VoiceAiPanel({
     null,
   );
 
+  /* Danh sách file có thể thu gọn độc lập ở chế độ bình thường. */
+  const [
+    fileSidebarCollapsed,
+    setFileSidebarCollapsed,
+  ] = useState(false);
+
+  /* Chat chỉ xuất hiện khi người dùng bấm icon chatbot. */
+  const [
+    chatOpen,
+    setChatOpen,
+  ] = useState(false);
+
 
   /*
-   * false:
-   * File list bên trái + kết quả dạng cũ.
+   * false: hiển thị danh sách file.
+   * true: chỉ ẩn hoàn toàn danh sách file để tăng không gian.
    *
-   * true:
-   * Ẩn file list
-   * Transcript | Summary chia 2 cột.
+   * Lưu ý: trạng thái này KHÔNG thay đổi phần xử lý,
+   * transcript, summary hay chatbot.
    */
   const [
     moRongKetQua,
     setMoRongKetQua,
   ] = useState(false);
+
+
+  /* =======================================================
+     FILE SIDEBAR STATE
+  ======================================================= */
+
+  useEffect(() => {
+    try {
+      setFileSidebarCollapsed(
+        window.localStorage.getItem("vinavoice-file-sidebar-collapsed") === "true",
+      );
+    } catch {
+      // localStorage không khả dụng cũng không ảnh hưởng chức năng chính.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "vinavoice-file-sidebar-collapsed",
+        String(fileSidebarCollapsed),
+      );
+    } catch {
+      // Bỏ qua lỗi localStorage.
+    }
+  }, [fileSidebarCollapsed]);
 
 
   /* =======================================================
@@ -325,6 +369,9 @@ export function VoiceAiPanel({
           setDangSuaTranscript(
             false,
           );
+
+          setChatOpen(false);
+          setMoRongKetQua(false);
         }
 
         setJobs(
@@ -452,6 +499,11 @@ export function VoiceAiPanel({
   ]);
 
 
+  useEffect(() => {
+    setChatOpen(false);
+  }, [job?.id]);
+
+
   /* =======================================================
      STEP STATUS
   ======================================================= */
@@ -481,6 +533,10 @@ export function VoiceAiPanel({
           moRongKetQua
             ? "voice-ai-workspace-expanded"
             : ""
+        } ${
+          fileSidebarCollapsed && !moRongKetQua
+            ? "voice-file-sidebar-collapsed"
+            : ""
         }`
       }
     >
@@ -491,248 +547,157 @@ export function VoiceAiPanel({
 
       {!moRongKetQua && (
         <aside
-          className="
-            panel
-            voice-ai-list
-            voice-library
-          "
+          className={`panel voice-ai-list voice-library ${
+            fileSidebarCollapsed ? "collapsed" : ""
+          }`}
         >
+          {fileSidebarCollapsed ? (
+            <div className="voice-library-collapsed">
+              <button
+                type="button"
+                className="voice-library-expand-button"
+                onClick={() => setFileSidebarCollapsed(false)}
+                title="Mở danh sách file"
+                aria-label="Mở danh sách file"
+              >
+                <Icon name="arrow-right" size={18} />
+              </button>
 
-          <div className="voice-library-header">
-
-            <div>
-              <span className="eyebrow">
-                FILE ĐÃ TẢI LÊN
-              </span>
-
-              <h3>
-                Chọn file để xử lý
-              </h3>
-
-              <p>
-                Chọn một file trong
-                danh sách để chuyển
-                thành văn bản và tóm tắt.
-              </p>
-            </div>
-
-
-            <button
-              type="button"
-              className="voice-ai-refresh"
-              onClick={() =>
-                void napDanhSach()
-              }
-              title="Tải lại danh sách"
-            >
-              <Icon
-                name="retry"
-                size={15}
-              />
-            </button>
-
-          </div>
-
-
-          {loading && (
-            <div className="voice-library-loading">
-
-              <span className="voice-ai-spinner" />
-
-              <small>
-                Đang tải danh sách...
-              </small>
-
-            </div>
-          )}
-
-
-          {listError && (
-            <p className="voice-ai-error">
-              {listError}
-            </p>
-          )}
-
-
-          {!loading
-            && !jobs.length
-            && (
-              <div className="voice-library-empty">
-
-                <span>
-                  <Icon
-                    name="audio"
-                    size={22}
-                  />
-                </span>
-
-                <b>
-                  Chưa có file
-                </b>
-
-                <small>
-                  Hãy tải một file
-                  ở phần phía trên.
-                </small>
-
+              <div className="voice-library-collapsed-icon" title="File đã tải lên">
+                <Icon name="audio" size={19} />
               </div>
-            )}
 
+              <span className="voice-library-collapsed-count">{jobs.length}</span>
 
-          <ul className="voice-ai-items">
+              {job && (
+                <button
+                  type="button"
+                  className="voice-library-current-file"
+                  title={job.title}
+                  onClick={() => setFileSidebarCollapsed(false)}
+                >
+                  <Icon name="files" size={17} />
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="voice-library-header">
+                <div>
+                  <span className="eyebrow">FILE ĐÃ TẢI LÊN</span>
+                  <h3>Chọn file để xử lý</h3>
+                  <p>
+                    Chọn một file trong danh sách để chuyển thành văn bản và tóm tắt.
+                  </p>
+                </div>
 
-            {jobs.map(
-              (item) => {
-
-                const active =
-                  item.id === job?.id;
-
-                return (
-                  <li
-                    key={item.id}
-                    className="voice-file-row"
+                <div className="voice-library-header-actions">
+                  <button
+                    type="button"
+                    className="voice-ai-refresh"
+                    onClick={() => void napDanhSach()}
+                    title="Tải lại danh sách"
                   >
+                    <Icon name="retry" size={15} />
+                  </button>
 
-                    <button
-                      type="button"
-                      className={
-                        `voice-ai-item voice-file-card ${
-                          active
-                            ? "active"
-                            : ""
-                        }`
-                      }
-                      onClick={() =>
-                        void select(item)
-                      }
-                    >
+                  <button
+                    type="button"
+                    className="voice-library-collapse-button"
+                    onClick={() => setFileSidebarCollapsed(true)}
+                    title="Thu gọn danh sách file"
+                    aria-label="Thu gọn danh sách file"
+                  >
+                    <Icon name="arrow-left" size={16} />
+                  </button>
+                </div>
+              </div>
 
-                      <span className="voice-ai-item-icon">
-                        <Icon
-                          name="audio"
-                          size={17}
-                        />
-                      </span>
+              {loading && (
+                <div className="voice-library-loading">
+                  <span className="voice-ai-spinner" />
+                  <small>Đang tải danh sách...</small>
+                </div>
+              )}
 
+              {listError && <p className="voice-ai-error">{listError}</p>}
 
-                      <span className="voice-ai-item-body">
+              {!loading && !jobs.length && (
+                <div className="voice-library-empty">
+                  <span><Icon name="audio" size={22} /></span>
+                  <b>Chưa có file</b>
+                  <small>Hãy tải một file ở phần phía trên.</small>
+                </div>
+              )}
 
-                        <b>
-                          {item.title}
-                        </b>
+              <ul className="voice-ai-items">
+                {jobs.map((item) => {
+                  const active = item.id === job?.id;
 
-                        <small>
-                          {
-                            NHAN_TRANG_THAI[
-                              item.status
-                            ]
-                          }
-
-                          {item.duration_sec
-                            ? ` · ${
-                              mmss(
-                                item.duration_sec
-                                * 1000,
-                              )
-                            }`
-                            : ""}
-                        </small>
-
-                      </span>
-
-
-                      <span className="voice-file-progress-icons">
-
-                        <span
-                          className={
-                            item.has_transcript
-                              ? "done"
-                              : ""
-                          }
-                          title={
-                            item.has_transcript
-                              ? "Đã có transcript"
-                              : "Chưa chuyển thành văn bản"
-                          }
-                        >
-                          {item.has_transcript ? (
-                            <Icon
-                              name="check"
-                              size={12}
-                            />
-                          ) : (
-                            "T"
-                          )}
+                  return (
+                    <li key={item.id} className="voice-file-row">
+                      <button
+                        type="button"
+                        className={`voice-ai-item voice-file-card ${active ? "active" : ""}`}
+                        onClick={() => void select(item)}
+                      >
+                        <span className="voice-ai-item-icon">
+                          <Icon name="audio" size={17} />
                         </span>
 
-
-                        <span
-                          className={
-                            item.has_summary
-                              ? "done"
-                              : ""
-                          }
-                          title={
-                            item.has_summary
-                              ? "Đã tóm tắt"
-                              : "Chưa tóm tắt AI"
-                          }
-                        >
-                          {item.has_summary ? (
-                            <Icon
-                              name="check"
-                              size={12}
-                            />
-                          ) : (
-                            "AI"
-                          )}
+                        <span className="voice-ai-item-body">
+                          <b>{item.title}</b>
+                          <small>
+                            {NHAN_TRANG_THAI[item.status]}
+                            {item.duration_sec ? ` · ${mmss(item.duration_sec * 1000)}` : ""}
+                          </small>
                         </span>
 
-                      </span>
+                        <span className="voice-file-progress-icons">
+                          <span
+                            className={item.has_transcript ? "done" : ""}
+                            title={
+                              item.has_transcript
+                                ? "Đã có transcript"
+                                : "Chưa chuyển thành văn bản"
+                            }
+                          >
+                            {item.has_transcript ? <Icon name="check" size={12} /> : "T"}
+                          </span>
 
-                    </button>
+                          <span
+                            className={item.has_summary ? "done" : ""}
+                            title={item.has_summary ? "Đã tóm tắt" : "Chưa tóm tắt AI"}
+                          >
+                            {item.has_summary ? <Icon name="check" size={12} /> : "AI"}
+                          </span>
+                        </span>
+                      </button>
 
-
-                    <button
-                      type="button"
-                      className="voice-file-delete"
-                      onClick={() =>
-                        void xoaFile(item)
-                      }
-                      disabled={
-                        deletingId
-                        === item.id
-                      }
-                      title={
-                        item.status
-                        === "processing"
-                          ? "Dừng xử lý và xóa file"
-                          : "Xóa file"
-                      }
-                      aria-label={
-                        `Xóa ${item.title}`
-                      }
-                    >
-                      {deletingId
-                        === item.id
-                        ? (
+                      <button
+                        type="button"
+                        className="voice-file-delete"
+                        onClick={() => void xoaFile(item)}
+                        disabled={deletingId === item.id}
+                        title={
+                          item.status === "processing"
+                            ? "Dừng xử lý và xóa file"
+                            : "Xóa file"
+                        }
+                        aria-label={`Xóa ${item.title}`}
+                      >
+                        {deletingId === item.id ? (
                           <span className="voice-ai-spinner" />
-                        )
-                        : (
-                          <Icon
-                            name="trash"
-                            size={14}
-                          />
+                        ) : (
+                          <Icon name="trash" size={14} />
                         )}
-                    </button>
-
-                  </li>
-                );
-              },
-            )}
-
-          </ul>
-
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
         </aside>
       )}
 
@@ -834,31 +799,22 @@ export function VoiceAiPanel({
                 <button
                   type="button"
                   className="voice-ai-expand-button"
-                  onClick={() =>
-                    setMoRongKetQua(
-                      (current) =>
-                        !current,
-                    )
-                  }
+                  onClick={() => setMoRongKetQua((current) => !current)}
                   title={
                     moRongKetQua
                       ? "Hiện lại danh sách file"
-                      : "Ẩn danh sách file và mở rộng kết quả"
+                      : "Ẩn danh sách file"
                   }
                 >
                   <span
                     className="voice-ai-expand-icon"
                     aria-hidden="true"
                   >
-                    {moRongKetQua
-                      ? "⊟"
-                      : "⛶"}
+                    {moRongKetQua ? "⊟" : "⛶"}
                   </span>
 
                   <span>
-                    {moRongKetQua
-                      ? "Thu gọn"
-                      : "Phóng to"}
+                    {moRongKetQua ? "Thu gọn" : "Phóng to"}
                   </span>
                 </button>
 
@@ -1037,50 +993,125 @@ export function VoiceAiPanel({
               "
             >
 
-              <Button
-                onClick={() =>
-                  void runTranscribe(
-                    job.id,
-                  )
-                }
-                disabled={busy}
-              >
-                <Icon
-                  name={
-                    job.has_transcript
-                      ? "retry"
-                      : "mic"
+              <div className="voice-speakers-bar">
+                <div className="voice-speakers-main">
+                  <div className="voice-speakers-copy">
+                    <label htmlFor="voice-num-speakers">
+                      Số người nói
+                      <em>không bắt buộc</em>
+                    </label>
+                    <p>
+                      Để trống để tự nhận dạng. Điền đúng số người
+                      sẽ chính xác hơn.
+                    </p>
+                  </div>
+
+                  <div className="voice-speakers-control">
+                    <button
+                      type="button"
+                      className="voice-speakers-step"
+                      aria-label="Giảm số người nói"
+                      disabled={busy || !numSpeakersInput}
+                      onClick={() => {
+                        const cur = Number.parseInt(numSpeakersInput, 10);
+                        if (!Number.isFinite(cur) || cur <= 1) {
+                          setNumSpeakersInput("");
+                          return;
+                        }
+                        setNumSpeakersInput(String(cur - 1));
+                      }}
+                    >
+                      −
+                    </button>
+                    <input
+                      id="voice-num-speakers"
+                      type="number"
+                      min={1}
+                      max={20}
+                      inputMode="numeric"
+                      placeholder="Auto"
+                      disabled={busy}
+                      value={numSpeakersInput}
+                      onChange={(e) => {
+                        setNumSpeakersInput(e.target.value);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="voice-speakers-step"
+                      aria-label="Tăng số người nói"
+                      disabled={busy}
+                      onClick={() => {
+                        const cur = Number.parseInt(numSpeakersInput, 10);
+                        const next = Number.isFinite(cur) ? cur + 1 : 1;
+                        setNumSpeakersInput(String(Math.min(20, next)));
+                      }}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="voice-ai-action-buttons">
+                <Button
+                  onClick={() => {
+                    const raw = numSpeakersInput.trim();
+                    let n: number | null = null;
+                    if (raw !== "") {
+                      const parsed = Number.parseInt(raw, 10);
+                      if (
+                        !Number.isFinite(parsed)
+                        || parsed < 1
+                        || parsed > 20
+                      ) {
+                        window.alert(
+                          "Số người nói phải từ 1 đến 20, hoặc để trống.",
+                        );
+                        return;
+                      }
+                      n = parsed;
+                    }
+                    void runTranscribe(job.id, n);
+                  }}
+                  disabled={busy}
+                >
+                  <Icon
+                    name={
+                      job.has_transcript
+                        ? "retry"
+                        : "mic"
+                    }
+                    size={17}
+                  />
+
+                  {job.has_transcript
+                    ? "Nhận dạng lại"
+                    : "Chuyển thành văn bản"}
+                </Button>
+
+                <Button
+                  variant="secondary"
+                  onClick={() =>
+                    void runSummarize(
+                      job.id,
+                    )
                   }
-                  size={17}
-                />
+                  disabled={
+                    busy
+                    || !job.has_transcript
+                  }
+                >
+                  <Icon
+                    name="sparkles"
+                    size={17}
+                  />
 
-                {job.has_transcript
-                  ? "Nhận dạng lại"
-                  : "Chuyển thành văn bản"}
-              </Button>
-
-
-              <Button
-                variant="secondary"
-                onClick={() =>
-                  void runSummarize(
-                    job.id,
-                  )
-                }
-                disabled={
-                  busy
-                  || !job.has_transcript
-                }
-              >
-                <Icon
-                  name="sparkles"
-                  size={17}
-                />
-
-                {job.has_summary
-                  ? "Tóm tắt lại"
-                  : "Tóm tắt bằng AI"}
-              </Button>
+                  {job.has_summary
+                    ? "Tóm tắt lại"
+                    : "Tóm tắt bằng AI"}
+                </Button>
+              </div>
 
             </div>
 
@@ -1143,19 +1174,19 @@ export function VoiceAiPanel({
             {/* =================================================
                 RESULT CONTENT
 
-                NORMAL:
+                Bình thường:
                 Transcript
                 Summary
 
-                EXPANDED:
-                Transcript | Summary
+                Khi mở chatbot:
+                Transcript | Summary | Chat
             ================================================= */}
 
             <div
               className={
                 `voice-ai-content-layout ${
-                  moRongKetQua
-                    ? "voice-ai-content-layout-expanded"
+                  chatOpen
+                    ? "voice-ai-content-layout-with-chat"
                     : ""
                 }`
               }
@@ -1533,12 +1564,54 @@ export function VoiceAiPanel({
 
               </div>
 
+              {chatOpen && (
+                <div className="voice-ai-content-column voice-ai-chat-column">
+                  <FileJobChat
+                    jobId={job.id}
+                    jobTitle={job.title}
+                    ready={job.has_summary}
+                    onClose={() => setChatOpen(false)}
+                  />
+                </div>
+              )}
+
             </div>
 
           </>
         )}
 
       </div>
+
+
+      {/* ===================================================
+          FLOATING CHATBOT
+      =================================================== */}
+
+      {job && (
+        <button
+          type="button"
+          className={`file-chat-floating-button ${chatOpen ? "active" : ""}`}
+          onClick={() => {
+            if (chatOpen) {
+              setChatOpen(false);
+              return;
+            }
+
+            setChatOpen(true);
+          }}
+          aria-label={chatOpen ? "Đóng chatbot" : "Hỏi AI về file này"}
+          title={chatOpen ? "Đóng chatbot" : "Hỏi AI về file này"}
+        >
+          {chatOpen ? (
+            <Icon name="close" size={20} />
+          ) : (
+            <>
+              <Icon name="sparkles" size={20} />
+              <span className="file-chat-floating-dot" />
+            </>
+          )}
+        </button>
+      )}
 
     </section>
   );
