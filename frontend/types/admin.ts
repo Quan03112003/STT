@@ -1,4 +1,8 @@
-export type ProcessingStatus = "success" | "processing" | "failed" | "cancelled";
+export type ProcessingStatus =
+  | "success"
+  | "processing"
+  | "failed"
+  | "cancelled";
 
 export interface AdminUser {
   id: string;
@@ -33,4 +37,33 @@ export interface ProcessingJob {
   elapsed: string;
   status: ProcessingStatus;
   error?: string;
+  progressStt?: number | null;
+  progressDiarize?: number | null;
+  rqJobId?: string | null;
+}
+
+export interface AdminUploadPoint {
+  date: string;
+  count: number;
+}
+
+export interface AdminRecentActivity {
+  id: string;
+  fileName: string;
+  ownerEmail: string;
+  status: ProcessingStatus;
+  createdAt: string;
+}
+
+export interface AdminDashboardData {
+  totalUsers: number;
+  totalFiles: number;
+  processingJobs: number;
+  totalStorageBytes: number;
+  successJobs: number;
+  failedJobs: number;
+  pendingJobs: number;
+  averageProcessingSec: number;
+  uploads7d: AdminUploadPoint[];
+  recentActivity: AdminRecentActivity[];
 }

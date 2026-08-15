@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import type { AdminUser } from "@/types/admin";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -21,7 +21,14 @@ export function UserManagement() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
 
-  useEffect(() => { api.getUsers().then(setUsers).finally(() => setLoading(false)); }, []);
+  useEffect(() => {
+    api.getUsers()
+      .then(setUsers)
+      .catch((error) => {
+        setMessage(error instanceof ApiError ? error.message : "Không tải được danh sách tài khoản.");
+      })
+      .finally(() => setLoading(false));
+  }, []);
 
   const filtered = useMemo(() => users.filter((user) => {
     const matchesText = `${user.fullName} ${user.email} ${user.id}`.toLowerCase().includes(query.toLowerCase());
