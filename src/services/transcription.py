@@ -3,6 +3,7 @@
 Pipeline: decode -> bandpass giọng nói -> khử nhạc nền/ồn -> VAD -> transcribe.
 """
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -39,18 +40,23 @@ MEETING_VAD_PARAMETERS = {
     "threshold": 0.45,
     "neg_threshold": 0.35,
     "min_speech_duration_ms": 200,
-    "min_silence_duration_ms": 500,
-    "speech_pad_ms": 250,
+    "min_silence_duration_ms": 700,
+    "speech_pad_ms": 500,
 }
 
 MEETING_INITIAL_PROMPT = (
-    "Biên bản cuộc họp tiếng Việt đa ngành, ghi nguyên văn tên người, chức danh, tổ chức, "
-    "địa danh, mã hồ sơ, tên sản phẩm, thuật ngữ chuyên ngành và chữ viết tắt. "
+    "Biên bản cuộc họp tiếng Việt đa ngành, có thể xen thuật ngữ tiếng Anh; "
+    "ghi nguyên văn tên người, tổ chức, địa danh, tên sản phẩm, chữ viết tắt và cách viết "
+    "Latin của thuật ngữ như REST API, database, machine learning, KPI. "
     "Cách ghi số: ngày 14/8/2026, lúc 9:30, 57,8 km, 29.586 tỷ đồng, 99%, "
     "gói J3-1, XL-NG51, quốc lộ 51."
 )
-MAX_GLOSSARY_TERMS = 24
-MAX_GLOSSARY_CHARS = 360
+# Benchmark test1: 4 hotwords giảm WER 14.71% -> 13.38%, nhưng 10 hotwords
+# làm WER tăng lên 15.44%. Giữ context ngắn để không bias mọi cửa sổ giải mã.
+MAX_GLOSSARY_TERMS = 6
+MAX_GLOSSARY_CHARS = 180
+AUTO_CONTEXT_SECONDS = 30.0
+AUTO_CONTEXT_MIN_AUDIO_SECONDS = 12.0
 
 
 @dataclass
@@ -359,10 +365,88 @@ def _build_hotwords(*, enabled: bool = True) -> str | None:
     return ", ".join(terms) if terms else None
 
 
+def sanitize_hotwords(value: str | None) -> str | None:
+    """Bound and deduplicate user-provided model hints before inference."""
+    if not value:
+        return None
+    terms: list[str] = []
+    seen: set[str] = set()
+    used_chars = 0
+    for raw in re.split(r"[,;\n]+", value):
+        term = " ".join(raw.strip().split())
+        key = term.casefold()
+        if not term or key in seen:
+            continue
+        extra = len(term) + (2 if terms else 0)
+        if len(terms) >= MAX_GLOSSARY_TERMS or used_chars + extra > MAX_GLOSSARY_CHARS:
+            break
+        terms.append(term)
+        seen.add(key)
+        used_chars += extra
+    return ", ".join(terms) if terms else None
+
+
+def _combined_hotwords(*, include_glossary: bool, runtime: str | None) -> str | None:
+    parts = [
+        value
+        for value in (
+            _build_hotwords(enabled=include_glossary),
+            sanitize_hotwords(runtime),
+        )
+        if value
+    ]
+    return sanitize_hotwords(", ".join(parts)) if parts else None
+
+
+def _infer_audio_hotwords(
+    model: WhisperModel,
+    audio: np.ndarray,
+    *,
+    language: str | None,
+    existing: str | None,
+) -> str | None:
+    """Nghe nhanh phần đầu audio để tự chọn ngữ cảnh, không dựa vào tên file."""
+    duration = len(audio) / SAMPLE_RATE
+    if duration < AUTO_CONTEXT_MIN_AUDIO_SECONDS:
+        return sanitize_hotwords(existing)
+
+    probe = audio[: int(AUTO_CONTEXT_SECONDS * SAMPLE_RATE)]
+    try:
+        segments, _ = _transcribe_or_cpu_fallback(
+            model,
+            probe,
+            language=language,
+            vad_filter=True,
+            vad_parameters=dict(MEETING_VAD_PARAMETERS),
+            beam_size=1,
+            temperature=0.0,
+            condition_on_previous_text=False,
+            no_speech_threshold=0.5,
+            word_timestamps=False,
+            initial_prompt=MEETING_INITIAL_PROMPT,
+            hotwords=sanitize_hotwords(existing),
+        )
+    except Exception as exc:
+        print(f"Không dò được ngữ cảnh audio ({exc}); tiếp tục STT bình thường...")
+        return sanitize_hotwords(existing)
+    probe_text = " ".join(
+        (getattr(segment, "text", "") or "").strip()
+        for segment in segments
+        if (getattr(segment, "text", "") or "").strip()
+    )
+    if not probe_text:
+        return sanitize_hotwords(existing)
+
+    from src.services.meeting_lexicon import resolve_meeting_hotwords
+
+    return resolve_meeting_hotwords(context_text=probe_text, explicit=existing)
+
+
 def transcribe_audio(
     audio_path: str,
     language: str | None = None,
     denoise: str | bool | None = None,
+    hotwords: str | None = None,
 ) -> TranscriptionResult:
     """Chuyển file audio (mp3/wav/m4a/...) thành text.
 
@@ -389,6 +473,13 @@ def transcribe_audio(
         audio, apply_denoise = clean_audio(audio, force=(denoise == "on"))
 
     model = get_whisper_model()
+    runtime_hotwords = _infer_audio_hotwords(
+        model,
+        audio,
+        language=language,
+        existing=hotwords,
+    )
+    model = get_whisper_model()
     segments, info = _transcribe_or_cpu_fallback(
         model,
         audio,
@@ -401,7 +492,7 @@ def transcribe_audio(
         no_speech_threshold=0.5,
         word_timestamps=True,
         initial_prompt=_build_initial_prompt(),
-        hotwords=_build_hotwords(),
+        hotwords=_combined_hotwords(include_glossary=True, runtime=runtime_hotwords),
     )
     seg_list = _collect_segments(segments, audio_duration=duration)
     text = " ".join(s.text for s in seg_list).strip()
@@ -451,6 +542,7 @@ def transcribe_pcm_words(
     *,
     vad_filter: bool = True,
     use_glossary_prompt: bool = True,
+    hotwords: str | None = None,
     beam_size: int | None = None,
     on_progress: Callable[[int], None] | None = None,
 ) -> tuple[list[TimedWord], str, float]:
@@ -474,6 +566,13 @@ def transcribe_pcm_words(
 
     prompt = _build_initial_prompt(include_glossary=use_glossary_prompt)
     model = get_whisper_model()
+    runtime_hotwords = _infer_audio_hotwords(
+        model,
+        pcm,
+        language=language,
+        existing=hotwords,
+    )
+    model = get_whisper_model()
     segments, _info = _transcribe_or_cpu_fallback(
         model,
         pcm,
@@ -487,7 +586,10 @@ def transcribe_pcm_words(
         compression_ratio_threshold=2.4,
         word_timestamps=True,
         initial_prompt=prompt,
-        hotwords=_build_hotwords(enabled=use_glossary_prompt),
+        hotwords=_combined_hotwords(
+            include_glossary=use_glossary_prompt,
+            runtime=runtime_hotwords,
+        ),
     )
     # exhaust generator once — đoạn chỉ thực sự được giải mã khi duyệt tới, nên vòng lặp
     # này cũng là chỗ duy nhất biết được đã xử lý tới đâu. `segment.end` là vị trí trên

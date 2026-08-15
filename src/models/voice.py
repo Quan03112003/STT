@@ -127,6 +127,12 @@ class AudioJobResponse(BaseModel):
         le=20,
     )
 
+    stt_hotwords: str | None = Field(
+        default=None,
+        description="Tên riêng, mã và thuật ngữ ưu tiên khi nhận dạng giọng nói.",
+        max_length=180,
+    )
+
 
 class TranscriptSegmentItem(BaseModel):
     """Một đoạn transcript có mốc thời gian, để FE tua đúng chỗ trong audio gốc."""

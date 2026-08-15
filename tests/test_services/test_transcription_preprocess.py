@@ -89,7 +89,11 @@ def test_transcribe_pcm_words_prepares_audio_without_changing_duration(monkeypat
     monkeypatch.setattr(transcription, "_transcribe_or_cpu_fallback", fake_transcribe)
     audio = _tone(amplitude=0.01, dc=0.2, seconds=2.0)
 
-    words, text, duration = transcription.transcribe_pcm_words(audio)
+    words, text, duration = transcription.transcribe_pcm_words(
+        audio,
+        use_glossary_prompt=False,
+        hotwords=" Bến Lức, VEC; J3-1\nVEC ",
+    )
 
     assert words == []
     assert text == ""
@@ -99,6 +103,54 @@ def test_transcribe_pcm_words_prepares_audio_without_changing_duration(monkeypat
     kwargs = captured["kwargs"]
     assert kwargs["vad_parameters"] == transcription.MEETING_VAD_PARAMETERS
     assert kwargs["initial_prompt"].startswith("Biên bản cuộc họp tiếng Việt")
+    assert kwargs["hotwords"] == "Bến Lức, VEC, J3-1"
+
+
+def test_hotwords_are_bounded_and_deduplicated() -> None:
+    value = ",".join(["VEC", " vec ", *[f"Mã-{i}" for i in range(40)]])
+
+    result = transcription.sanitize_hotwords(value)
+
+    assert result is not None
+    terms = result.split(", ")
+    assert terms.count("VEC") == 1
+    assert len(terms) == transcription.MAX_GLOSSARY_TERMS
+    assert len(result) <= transcription.MAX_GLOSSARY_CHARS
+
+
+def test_audio_context_probe_uses_beam_one_and_transcript_not_filename(monkeypatch) -> None:
+    calls: list[dict] = []
+    captured: dict[str, object] = {}
+
+    def fake_transcribe(_model, audio, **kwargs):
+        calls.append({"samples": len(audio), **kwargs})
+        segment = SimpleNamespace(text="Bàn tiến độ giải ngân vốn đầu tư công")
+        return [segment], SimpleNamespace(language="vi")
+
+    def fake_resolve(**kwargs):
+        captured.update(kwargs)
+        return "đầu tư công"
+
+    monkeypatch.setattr(transcription, "_transcribe_or_cpu_fallback", fake_transcribe)
+    import src.services.meeting_lexicon as meeting_lexicon
+
+    monkeypatch.setattr(meeting_lexicon, "resolve_meeting_hotwords", fake_resolve)
+    audio = np.zeros(int(transcription.SAMPLE_RATE * 60), dtype=np.float32)
+
+    result = transcription._infer_audio_hotwords(
+        object(), audio, language="vi", existing=None
+    )
+
+    assert result == "đầu tư công"
+    assert calls[0]["beam_size"] == 1
+    assert calls[0]["word_timestamps"] is False
+    assert calls[0]["samples"] == int(
+        transcription.SAMPLE_RATE * transcription.AUTO_CONTEXT_SECONDS
+    )
+    assert captured == {
+        "context_text": "Bàn tiến độ giải ngân vốn đầu tư công",
+        "explicit": None,
+    }
 
 
 def test_meeting_prompt_uses_bounded_deduplicated_domain_terms(monkeypatch) -> None:
@@ -112,6 +164,8 @@ def test_meeting_prompt_uses_bounded_deduplicated_domain_terms(monkeypatch) -> N
     hotwords = transcription._build_hotwords()
 
     assert "ghi nguyên văn" in prompt
+    assert "tiếng Anh" in prompt
+    assert "REST API" in prompt
     assert "14/8/2026" in prompt
     assert "57,8 km" in prompt
     assert "99%" in prompt

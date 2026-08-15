@@ -39,6 +39,9 @@ export interface AudioJob {
 
   /** Số người nói đã chọn khi nhận dạng; null = tự nhận dạng. */
   num_speakers: number | null;
+
+  /** Tên riêng, mã và thuật ngữ ưu tiên cho PhoWhisper. */
+  stt_hotwords: string | null;
 }
 
 

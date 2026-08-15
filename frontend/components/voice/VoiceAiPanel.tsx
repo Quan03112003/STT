@@ -199,6 +199,11 @@ export function VoiceAiPanel({
     setNumSpeakersInput,
   ] = useState("");
 
+  const [
+    hotwordsInput,
+    setHotwordsInput,
+  ] = useState("");
+
 
   const {
     job,
@@ -297,6 +302,11 @@ export function VoiceAiPanel({
     job,
     onJobChange,
   ]);
+
+
+  useEffect(() => {
+    setHotwordsInput(job?.stt_hotwords ?? "");
+  }, [job?.id, job?.stt_hotwords]);
 
 
   const step1Done =
@@ -819,6 +829,29 @@ export function VoiceAiPanel({
                 </div>
               </div>
 
+              <div className="voice-speakers-bar">
+                <div className="voice-speakers-copy">
+                  <label htmlFor="voice-hotwords">
+                    Tên riêng và thuật ngữ
+                    <em>tăng độ chính xác</em>
+                  </label>
+                  <p>
+                    Tối đa 6 cụm, ngăn cách bằng dấu phẩy. Ví dụ: Bến Lức, VEC,
+                    J3-1, XL-NG51. Chỉ nhập từ có khả năng xuất hiện trong audio.
+                  </p>
+                </div>
+                <textarea
+                  id="voice-hotwords"
+                  className="voice-hotwords-input"
+                  rows={2}
+                  maxLength={180}
+                  disabled={busy}
+                  value={hotwordsInput}
+                  placeholder="Tên người, công ty, địa danh, mã hồ sơ..."
+                  onChange={(event) => setHotwordsInput(event.target.value)}
+                />
+              </div>
+
               <div className="voice-ai-action-buttons">
                 <Button
                   onClick={() => {
@@ -838,7 +871,7 @@ export function VoiceAiPanel({
                       }
                       n = parsed;
                     }
-                    void runTranscribe(job.id, n);
+                    void runTranscribe(job.id, n, hotwordsInput);
                   }}
                   disabled={busy}
                 >

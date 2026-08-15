@@ -14,14 +14,62 @@ from collections.abc import Callable
 from pathlib import Path
 
 from src.config import get_settings
+from src.services.meeting_lexicon import correct_meeting_entities, resolve_meeting_hotwords
 from src.services.transcript_postprocess import clean_transcript_text
-from src.services.transcription import TimedWord
+from src.services.transcription import TimedWord, sanitize_hotwords
 
 logger = logging.getLogger(__name__)
 
 
 class ModalSTTError(RuntimeError):
     """Không gọi được STT/pipeline trên Modal."""
+
+
+def _clean_words_by_language(raw_words: list[dict], hotwords: str | None) -> str:
+    """Post-process contiguous language spans without damaging the other language."""
+    spans: list[tuple[str, list[str]]] = []
+    for word in raw_words:
+        text = str(word.get("text") or "").strip()
+        if not text:
+            continue
+        language = str(word.get("language") or "multi")
+        if spans and spans[-1][0] == language:
+            spans[-1][1].append(text)
+        else:
+            spans.append((language, [text]))
+
+    cleaned_spans = []
+    for language, tokens in spans:
+        text = " ".join(tokens)
+        if language == "vi":
+            text = correct_meeting_entities(text, hotwords)
+        text = clean_transcript_text(text, language=language)
+        if text:
+            cleaned_spans.append(text)
+    return " ".join(cleaned_spans).strip()
+
+
+def _detect_audio_hotwords(
+    worker, audio_bytes: bytes, existing: str | None
+) -> tuple[str | None, str, dict]:
+    """Probe audio, chọn ngôn ngữ và ngữ cảnh bằng corpus cục bộ."""
+    try:
+        probe = worker.probe_context.remote(
+            audio_bytes,
+            hotwords=sanitize_hotwords(existing) or "",
+        )
+    except Exception as exc:
+        logger.warning("Modal context probe thất bại, tiếp tục không auto-context: %s", exc)
+        return sanitize_hotwords(existing), "vi", {}
+    language = "en" if probe.get("language") == "en" else "vi"
+    if language == "en":
+        resolved = sanitize_hotwords(existing)
+    else:
+        resolved = resolve_meeting_hotwords(
+            context_text=str(probe.get("text") or ""),
+            explicit=existing,
+        )
+    return resolved, language, probe
 
 
 def _lay_lop_gpu():
@@ -44,17 +92,27 @@ def _lay_lop_gpu():
 def transcribe_file_modal(
     audio_path: str | Path,
     on_progress: Callable[[int], None] | None = None,
+    hotwords: str | None = None,
 ) -> tuple[list[TimedWord], str, float, dict]:
     """STT thuần trên Modal (không diarize)."""
     settings = get_settings()
     du_lieu = Path(audio_path).read_bytes()
     lop_gpu = _lay_lop_gpu()
-
+    worker = lop_gpu()
     t0 = time.perf_counter()
+    probe_t0 = time.perf_counter()
+    resolved_hotwords, probe_language, probe = _detect_audio_hotwords(
+        worker, du_lieu, hotwords
+    )
+    context_probe_s = time.perf_counter() - probe_t0
+
     kq = None
     try:
-        for buoc in lop_gpu().transcribe_stream.remote_gen(
-            du_lieu, beam_size=settings.whisper_beam_size
+        for buoc in worker.transcribe_stream.remote_gen(
+            du_lieu,
+            beam_size=settings.whisper_beam_size,
+            hotwords=sanitize_hotwords(resolved_hotwords) or "",
+            language=f"auto_{probe_language}",
         ):
             if buoc.get("loai") == "tien_do":
                 if on_progress:
@@ -68,9 +126,12 @@ def transcribe_file_modal(
     if kq is None:
         raise ModalSTTError("Modal không trả về kết quả cuối")
 
+    language = str(kq.get("language") or probe_language)
+
+    raw_words = list(kq["words"])
     words = [
         TimedWord(text=w["text"], start=float(w["start"]), end=float(w["end"]))
-        for w in kq["words"]
+        for w in raw_words
     ]
     so_do = {
         "t_gpu_s": kq["t_gpu_s"],
@@ -79,6 +140,13 @@ def transcribe_file_modal(
         "container_lanh": kq["container_lanh"],
         "gpu": kq["gpu"],
         "t_tong_client_s": t_mang,
+        "t_context_probe_s": context_probe_s,
+        "resolved_hotwords": resolved_hotwords or "",
+        "language": language,
+        "detected_language": probe.get("detected_language", ""),
+        "language_probability": probe.get("language_probability", 0.0),
+        "model": kq.get("model", probe.get("model", "")),
+        "language_regions": kq.get("language_regions", []),
         "t_mang_va_cho_s": t_mang
         - kq["t_gpu_s"]
         - kq["t_decode_s"]
@@ -90,7 +158,7 @@ def transcribe_file_modal(
         so_do["t_mang_va_cho_s"],
         so_do["container_lanh"],
     )
-    text = clean_transcript_text(" ".join(word.text for word in words))
+    text = _clean_words_by_language(raw_words, resolved_hotwords)
     return words, text, float(kq["audio_duration_s"]), so_do
 
 
@@ -99,6 +167,7 @@ def diarize_and_transcribe_modal(
     *,
     num_speakers: int | None = None,
     cluster_threshold: float | None = None,
+    hotwords: str | None = None,
     on_progress: Callable[[dict[str, int]], None] | None = None,
 ):
     """STT + diarization đầy đủ trên Modal."""
@@ -108,6 +177,13 @@ def diarize_and_transcribe_modal(
     settings = get_settings()
     du_lieu = Path(audio_path).read_bytes()
     lop_gpu = _lay_lop_gpu()
+    worker = lop_gpu()
+    t0 = time.perf_counter()
+    probe_t0 = time.perf_counter()
+    resolved_hotwords, probe_language, _probe = _detect_audio_hotwords(
+        worker, du_lieu, hotwords
+    )
+    context_probe_s = time.perf_counter() - probe_t0
 
     # None / không hợp lệ → -1 (auto trên Modal)
     n_spk = (
@@ -121,15 +197,16 @@ def diarize_and_transcribe_modal(
         else settings.diarization_cluster_threshold
     )
 
-    t0 = time.perf_counter()
     kq = None
     try:
-        for buoc in lop_gpu().pipeline_stream.remote_gen(
+        for buoc in worker.pipeline_stream.remote_gen(
             du_lieu,
             beam_size=settings.whisper_beam_size,
             num_speakers=n_spk,
             cluster_threshold=thr,
             merge_gap_s=settings.diarization_merge_gap_s,
+            hotwords=sanitize_hotwords(resolved_hotwords) or "",
+            language=f"auto_{probe_language}",
         ):
             if buoc.get("loai") == "tien_do":
                 if on_progress:
@@ -147,12 +224,18 @@ def diarize_and_transcribe_modal(
     if kq is None:
         raise ModalSTTError("Modal pipeline không trả về kết quả cuối")
 
+    language = str(kq.get("language") or probe_language)
+
     if on_progress:
         on_progress({"stt": 100, "diarize": 100})
 
     turns = []
     for raw_turn in kq.get("turns", []):
-        text = clean_transcript_text(raw_turn["text"])
+        turn_language = str(raw_turn.get("language") or language)
+        corrected = raw_turn["text"]
+        if turn_language == "vi":
+            corrected = correct_meeting_entities(corrected, resolved_hotwords)
+        text = clean_transcript_text(corrected, language=turn_language)
         if text:
             turns.append(
                 SpeakerTurn(
@@ -173,7 +256,9 @@ def diarize_and_transcribe_modal(
 
     wall_client = time.perf_counter() - t0
     logger.info(
-        "Modal pipeline: stt=%.1fs diarize=%.1fs wall_modal=%.1fs client=%.1fs lạnh=%s turns=%d",
+        "Modal pipeline: probe=%.1fs context=%r stt=%.1fs diarize=%.1fs wall_modal=%.1fs client=%.1fs lạnh=%s turns=%d",
+        context_probe_s,
+        resolved_hotwords,
         kq.get("stt_s", 0),
         kq.get("diarize_s", 0),
         kq.get("wall_s", 0),

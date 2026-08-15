@@ -148,6 +148,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
         r = diarize_and_transcribe(
             path,
             num_speakers=job.num_speakers,
+            hotwords=job.stt_hotwords,
             on_progress=ghi_tien_do_modal,
         )
         job.progress_stt = 100
@@ -179,7 +180,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
         logger.warning("Chưa có model diarization — chạy STT thuần, không tách người nói")
         job.progress_stage = "nhận dạng giọng nói (PhoWhisper)"
         db.commit()
-        kq = transcribe_audio(path)
+        kq = transcribe_audio(path, hotwords=job.stt_hotwords)
         return kq.segments_json(), kq.duration
 
     from src.services.diarize_stt import diarize_and_transcribe
@@ -200,6 +201,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
     r = diarize_and_transcribe(
         path,
         num_speakers=job.num_speakers,
+        hotwords=job.stt_hotwords,
         on_progress=ghi_tien_do,
     )
 

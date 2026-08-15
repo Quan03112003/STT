@@ -152,6 +152,7 @@ def _stt_words(
     audio: np.ndarray,
     audio_path: str | None = None,
     on_progress: Callable[[int], None] | None = None,
+    hotwords: str | None = None,
 ) -> tuple[list[TimedWord], float]:
     """STT ra danh sách từ kèm mốc thời gian. Chạy tại máy hay trên Modal tuỳ `stt_backend`.
 
@@ -168,7 +169,11 @@ def _stt_words(
             raise ValueError("backend 'modal' cần audio_path để gửi file gốc")
         from src.services.stt_modal import transcribe_file_modal
 
-        words, _full, _dur, _so_do = transcribe_file_modal(audio_path, on_progress=on_progress)
+        words, _full, _dur, _so_do = transcribe_file_modal(
+            audio_path,
+            on_progress=on_progress,
+            hotwords=hotwords,
+        )
         # `modal_app.py` cố ý chặn trần 99% trong lúc GPU còn chạy (100% chỉ nên có
         # nghĩa "kết quả đã về tay"). Nhánh local tự báo 100 sau khi transcribe_pcm_words
         # trả về (dòng dưới) — nhánh Modal BỊ THIẾU bước này, nên trước đây đứng mãi ở
@@ -181,6 +186,7 @@ def _stt_words(
         audio,
         vad_filter=settings.diarization_stt_vad,
         use_glossary_prompt=False,
+        hotwords=hotwords,
         on_progress=on_progress,
     )
     if on_progress:
@@ -213,6 +219,7 @@ def diarize_and_transcribe(
     *,
     num_speakers: int | None = None,
     cluster_threshold: float | None = None,
+    hotwords: str | None = None,
     on_progress: Callable[[dict[str, int]], None] | None = None,
 ) -> DiarizeSTTResult:
     """Diarize ∥ PhoWhisper → gán speaker theo word timestamps.
@@ -232,6 +239,7 @@ def diarize_and_transcribe(
             str(path),
             num_speakers=num_speakers,
             cluster_threshold=cluster_threshold,
+            hotwords=hotwords,
             on_progress=on_progress,
         )
 
@@ -279,7 +287,13 @@ def diarize_and_transcribe(
                 cluster_threshold=cluster_threshold,
                 on_progress=_dat("diarize"),
             )
-            fut_stt = pool.submit(_stt_words, audio, str(path), _dat("stt"))
+            fut_stt = pool.submit(
+                _stt_words,
+                audio,
+                str(path),
+                _dat("stt"),
+                hotwords,
+            )
 
             # Thay vì .result() chặn thẳng: chờ theo nhịp 2s để còn đẩy tiến độ ra ngoài.
             cho_xong = [fut_diar, fut_stt]
@@ -299,7 +313,7 @@ def diarize_and_transcribe(
             on_progress=_dat("diarize"),
         )
         _bao_ra_ngoai()
-        words, stt_s = _stt_words(audio, str(path), _dat("stt"))
+        words, stt_s = _stt_words(audio, str(path), _dat("stt"), hotwords)
         _bao_ra_ngoai()
     wall_s = time.perf_counter() - wall0
 

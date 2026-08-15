@@ -78,6 +78,15 @@ def test_modal_prompt_demonstrates_numeric_output_style() -> None:
     assert "9:30" in prompt
     assert "57,8 km" in prompt
     assert "99%" in prompt
+    assert "tiếng Anh" in prompt
+    assert "REST API" in prompt
+
+
+def test_modal_vad_keeps_half_second_context_around_speech() -> None:
+    params = modal_app.MEETING_VAD_PARAMETERS
+
+    assert params["min_silence_duration_ms"] == 700
+    assert params["speech_pad_ms"] == 500
 
 
 def test_modal_rejects_only_strong_hallucination_evidence() -> None:
@@ -112,3 +121,258 @@ def test_modal_rejects_impossibly_fast_word_burst() -> None:
     )()
 
     assert modal_app._segment_is_reliable(segment) is False
+
+
+def test_modal_passes_runtime_hotwords_to_phowhisper(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeModel:
+        def transcribe(self, _audio, **kwargs):
+            captured.update(kwargs)
+            return [], object()
+
+    worker_cls = modal_app.PhoWhisperGPU._get_user_cls()
+    worker = object.__new__(worker_cls)
+    worker.model_vi = FakeModel()
+    worker.model_en = FakeModel()
+    monkeypatch.setattr(modal_app, "prepare_audio_for_stt", lambda audio: audio)
+    monkeypatch.setattr(modal_app, "_speech_windows", lambda _audio: [])
+
+    words, duration, _elapsed, recovery, language, _regions = worker._chay_stt(
+        np.zeros(modal_app.SAMPLE_RATE, dtype=np.float32),
+        5,
+        "Bến Lức, VEC, J3-1",
+        None,
+    )
+
+    assert words == []
+    assert recovery == []
+    assert duration == pytest.approx(1.0)
+    assert language == "vi"
+    assert captured["hotwords"] == "Bến Lức, VEC, J3-1"
+
+
+def test_modal_context_probe_is_bounded_and_uses_beam_one(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeModel:
+        def transcribe(self, audio, **kwargs):
+            captured["samples"] = len(audio)
+            captured.update(kwargs)
+            info = type(
+                "Info", (), {"language": "vi", "language_probability": 0.98}
+            )()
+            return [type("Segment", (), {"text": " đầu tư công "})()], info
+
+    worker_cls = modal_app.PhoWhisperGPU._get_user_cls()
+    worker = object.__new__(worker_cls)
+    worker.model_en = FakeModel()
+    monkeypatch.setattr(modal_app, "prepare_audio_for_stt", lambda audio: audio)
+    audio = np.zeros(modal_app.SAMPLE_RATE * 60, dtype=np.float32)
+
+    result = worker._probe_context(audio, "VEC")
+
+    assert result["text"] == "đầu tư công"
+    assert result["language"] == "vi"
+    assert captured["samples"] == int(
+        modal_app.SAMPLE_RATE * modal_app.AUTO_CONTEXT_SECONDS
+    )
+    assert captured["beam_size"] == 1
+    assert captured["word_timestamps"] is False
+    assert captured["language"] is None
+    assert captured["hotwords"] is None
+
+
+def test_modal_routes_english_to_multilingual_model(monkeypatch) -> None:
+    calls: list[tuple[str, dict]] = []
+
+    class FakeModel:
+        def __init__(self, name: str):
+            self.name = name
+
+        def transcribe(self, _audio, **kwargs):
+            calls.append((self.name, kwargs))
+            return [], object()
+
+    worker_cls = modal_app.PhoWhisperGPU._get_user_cls()
+    worker = object.__new__(worker_cls)
+    worker.model_vi = FakeModel("vi")
+    worker.model_en = FakeModel("en")
+    monkeypatch.setattr(modal_app, "prepare_audio_for_stt", lambda audio: audio)
+    monkeypatch.setattr(modal_app, "_speech_windows", lambda _audio: [])
+
+    _words, _duration, _elapsed, _recovery, language, _regions = worker._chay_stt(
+        np.zeros(modal_app.SAMPLE_RATE, dtype=np.float32),
+        5,
+        "",
+        None,
+        language="en",
+    )
+
+    assert calls[0][0] == "en"
+    assert calls[0][1]["language"] == "en"
+    assert calls[0][1]["initial_prompt"] == modal_app.ENGLISH_MEETING_INITIAL_PROMPT
+    assert language == "en"
+
+
+def test_modal_auto_routes_language_changes_across_the_full_timeline(monkeypatch) -> None:
+    detections = iter([("vi", 0.99, []), ("en", 0.98, [])])
+
+    def word(text: str):
+        return type("Word", (), {"word": text, "start": 5.0, "end": 5.4})()
+
+    def segment(text: str):
+        return type(
+            "Segment",
+            (),
+            {
+                "start": 5.0,
+                "end": 5.4,
+                "words": [word(text)],
+                "no_speech_prob": 0.0,
+                "avg_logprob": -0.2,
+                "compression_ratio": 1.0,
+            },
+        )()
+
+    class FakeVietnameseModel:
+        def transcribe(self, _audio, **_kwargs):
+            return [segment("xin chào")], object()
+
+    class FakeMultilingualModel:
+        def detect_language(self, _audio, **_kwargs):
+            return next(detections)
+
+        def transcribe(self, _audio, **_kwargs):
+            return [segment("hello")], object()
+
+    worker_cls = modal_app.PhoWhisperGPU._get_user_cls()
+    worker = object.__new__(worker_cls)
+    worker.model_vi = FakeVietnameseModel()
+    worker.model_en = FakeMultilingualModel()
+    monkeypatch.setattr(modal_app, "prepare_audio_for_stt", lambda audio: audio)
+    monkeypatch.setattr(modal_app, "_speech_windows", lambda _audio: [(0.0, 30.0)])
+    monkeypatch.setattr(modal_app, "_find_recovery_intervals", lambda *_args: [])
+
+    words, duration, _elapsed, _recovery, language, regions = worker._chay_stt(
+        np.zeros(modal_app.SAMPLE_RATE * 30, dtype=np.float32),
+        5,
+        "",
+        None,
+        language="auto",
+    )
+
+    assert language == "mixed"
+    assert [region["language"] for region in regions] == ["vi", "en"]
+    assert [item["text"] for item in words] == ["xin chào", "hello"]
+    assert words[0]["start"] == pytest.approx(5.0)
+    assert words[1]["start"] == pytest.approx(19.2)
+    assert duration == pytest.approx(30.0)
+
+
+def test_modal_language_detector_failure_uses_auditable_probe_fallback(
+    monkeypatch,
+) -> None:
+    class FailingModel:
+        def detect_language(self, _audio, **_kwargs):
+            raise RuntimeError("detector unavailable")
+
+    worker_cls = modal_app.PhoWhisperGPU._get_user_cls()
+    worker = object.__new__(worker_cls)
+    worker.model_en = FailingModel()
+    monkeypatch.setattr(modal_app, "_speech_windows", lambda _audio: [(0.0, 15.0)])
+
+    regions = worker._detect_language_regions(
+        np.zeros(modal_app.SAMPLE_RATE * 15, dtype=np.float32),
+        fallback_language="vi",
+    )
+
+    assert regions[0]["language"] == "vi"
+    assert "detector unavailable" in regions[0]["blocks"][0]["detection_error"]
+
+
+def test_modal_diarization_turns_split_when_language_changes() -> None:
+    words = [
+        {"text": "xin chào", "start": 0.0, "end": 0.5, "language": "vi"},
+        {"text": "hello", "start": 0.6, "end": 1.0, "language": "en"},
+    ]
+    diarization = [{"speaker": "SPEAKER_00", "start": 0.0, "end": 2.0}]
+
+    turns = modal_app._assign_turns(words, diarization, merge_gap_s=0.8)
+
+    assert [turn["language"] for turn in turns] == ["vi", "en"]
+    assert [turn["text"] for turn in turns] == ["xin chào", "hello"]
+
+
+def test_modal_recovers_speech_gap_without_vad_and_merges_timestamps(monkeypatch) -> None:
+    calls: list[dict] = []
+
+    def word(text: str, start: float, end: float):
+        return type("Word", (), {"word": text, "start": start, "end": end})()
+
+    def segment(start: float, end: float, words, avg_logprob: float = -0.2):
+        return type(
+            "Segment",
+            (),
+            {
+                "start": start,
+                "end": end,
+                "words": words,
+                "no_speech_prob": 0.0,
+                "avg_logprob": avg_logprob,
+                "compression_ratio": 1.0,
+            },
+        )()
+
+    class FakeModel:
+        def transcribe(self, _audio, **kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                return [
+                    segment(0.0, 0.5, [word("trước", 0.1, 0.4)]),
+                    segment(2.5, 3.0, [word("sau", 2.6, 2.9)]),
+                ], object()
+            return [
+                segment(
+                    0.0,
+                    2.0,
+                    [word("29.586", 1.0, 1.4), word("tỷ", 1.45, 1.7)],
+                    avg_logprob=-1.6,
+                )
+            ], object()
+
+    worker_cls = modal_app.PhoWhisperGPU._get_user_cls()
+    worker = object.__new__(worker_cls)
+    worker.model_vi = FakeModel()
+    worker.model_en = FakeModel()
+    monkeypatch.setattr(modal_app, "prepare_audio_for_stt", lambda audio: audio)
+    monkeypatch.setattr(modal_app, "_speech_windows", lambda _audio: [(0.0, 3.0)])
+
+    words, duration, _elapsed, recovery, language, _regions = worker._chay_stt(
+        np.zeros(modal_app.SAMPLE_RATE * 3, dtype=np.float32),
+        5,
+        "VEC",
+        None,
+    )
+
+    assert [item["text"] for item in words] == ["trước", "29.586", "tỷ", "sau"]
+    assert [item["start"] for item in words] == sorted(item["start"] for item in words)
+    assert duration == pytest.approx(3.0)
+    assert language == "vi"
+    assert calls[1]["vad_filter"] is False
+    assert calls[1]["beam_size"] == modal_app.RECOVERY_BEAM_SIZE
+    assert calls[1]["hotwords"] == "VEC"
+    assert recovery[0]["replaced"] is True
+    assert recovery[0]["accepted"] == "29.586 tỷ"
+
+
+def test_modal_marks_implausibly_long_word_for_recovery() -> None:
+    words = [
+        {"text": "hơn", "start": 105.88, "end": 106.14},
+        {"text": "mươi", "start": 106.52, "end": 111.72},
+        {"text": "hai", "start": 111.72, "end": 112.02},
+    ]
+
+    intervals = modal_app._find_recovery_intervals(words, [], [], 192.49)
+
+    assert intervals == [(105.02, 113.22)]

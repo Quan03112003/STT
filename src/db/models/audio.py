@@ -111,6 +111,10 @@ class AudioJob(CreatedAtMixin, Base):
     # NULL = để sherpa tự ước lượng; 1–20 = ép FastClustering.num_clusters.
     num_speakers: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Danh sách tên riêng/mã/thuật ngữ do user cung cấp để bias PhoWhisper.
+    # Giới hạn 180 ký tự / 6 cụm ở API và thêm lần nữa trước khi gửi tới model.
+    stt_hotwords: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     segments: Mapped[list["TranscriptSegment"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",

@@ -1929,6 +1929,26 @@
   background:#f7f4ff;
 }
 
+.voice-hotwords-input{
+  width:100%;
+  min-height:64px;
+  margin-top:.7rem;
+  padding:.65rem .75rem;
+  resize:vertical;
+  border:1px solid #ddd7ef;
+  border-radius:10px;
+  background:#faf9ff;
+  color:#2c2838;
+  font:inherit;
+  font-size:.8rem;
+  line-height:1.45;
+}
+
+.voice-hotwords-input:focus{
+  outline:2px solid #d9d0f5;
+  border-color:#8f7bd5;
+}
+
 .voice-ai-action-buttons{
   display:flex;
   flex-wrap:wrap;

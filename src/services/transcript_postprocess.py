@@ -7,6 +7,8 @@ high-confidence edits so the raw transcript remains auditable.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
+from difflib import SequenceMatcher
 from typing import Any
 
 _DIGITS = {
@@ -30,6 +32,67 @@ _NUMBER_WORDS = tuple(_DIGITS) + ("mười", "mươi", "trăm", "nghìn", "ngàn
 _NUMBER_ALT = "|".join(sorted((re.escape(x) for x in _NUMBER_WORDS), key=len, reverse=True))
 _NUMBER_PHRASE = rf"(?:{_NUMBER_ALT})(?:[\s-]+(?:{_NUMBER_ALT}))*"
 _NUMBER_RE = re.compile(rf"(?<!\w)({_NUMBER_PHRASE})(?!\w)", re.IGNORECASE)
+
+_DEFAULT_TECHNICAL_CODES = ("J3-1", "XL-NG51")
+_CODE_SYMBOLS = {
+    "gạch ngang": "-",
+    "gạch dưới": "_",
+    "gạch chéo": "/",
+    "mở ngoặc tròn": "(",
+    "mở ngoặc": "(",
+    "đóng ngoặc tròn": ")",
+    "đóng ngoặc": ")",
+    "đến": "-",
+}
+_CODE_LETTER_READINGS = {
+    "bê": "B",
+    "xê": "C",
+    "dê": "D",
+    "ép": "F",
+    "gờ": "G",
+    "hát": "H",
+    "giây": "J",
+    "ca": "K",
+    "lờ": "L",
+    "mờ": "M",
+    "nờ": "N",
+    "pê": "P",
+    "quy": "Q",
+    "rờ": "R",
+    "ét": "S",
+    "tê": "T",
+    "vê": "V",
+    "ích": "X",
+    "dét": "Z",
+}
+_CODE_SYMBOL_ALT = "|".join(
+    sorted((re.escape(value) for value in _CODE_SYMBOLS), key=len, reverse=True)
+)
+_CODE_LETTER_READING_ALT = "|".join(
+    sorted(
+        (re.escape(value) for value in _CODE_LETTER_READINGS),
+        key=len,
+        reverse=True,
+    )
+)
+# Lower-case compact groups below are common PhoWhisper renderings of the two
+# project codes. Other codes are still accepted when letters are spelled one by
+# one ("a b 12") or already rendered as an upper-case group ("AB12").
+_CODE_LETTER_TOKEN = (
+    r"(?:\b(?:xl|ng|xngg?)\b|(?-i:\b[A-Z]{2,6}\b)|"
+    r"(?<!\w)[A-Za-z](?!\w))"
+)
+_CODE_ATOM = (
+    rf"(?:{_CODE_SYMBOL_ALT}|{_CODE_LETTER_READING_ALT}|{_CODE_LETTER_TOKEN}|"
+    rf"\d+|{_NUMBER_ALT}|[-_/()])"
+)
+_CODE_CONTEXT_RE = re.compile(
+    rf"(?P<prefix>\b(?:gói(?:\s+thầu)?|mã(?:\s+(?:hồ\s+sơ|dự\s+án|sản\s+phẩm))?|"
+    rf"ký\s+hiệu|cầu\s+nhánh|hạng\s+mục)\s+)"
+    rf"(?P<body>{_CODE_ATOM}(?:\s*{_CODE_ATOM})*)",
+    re.IGNORECASE,
+)
+_CODE_TOKEN_RE = re.compile(_CODE_ATOM, re.IGNORECASE)
 
 _LATIN_TOKEN = re.compile(r"^[A-Za-z][A-Za-z'.-]*$")
 _EN_JUNK = re.compile(
@@ -158,6 +221,101 @@ def _replace_context_number(pattern: re.Pattern[str], text: str, formatter) -> s
     return pattern.sub(repl, text)
 
 
+def _technical_code_terms(expected_codes: str | Iterable[str] | None) -> tuple[str, ...]:
+    if expected_codes is None:
+        return _DEFAULT_TECHNICAL_CODES
+    if isinstance(expected_codes, str):
+        values = re.split(r"[,;\n]+", expected_codes)
+    else:
+        values = expected_codes
+    return tuple(value.strip() for value in values if value and value.strip())
+
+
+def _canonicalize_code_body(body: str) -> str:
+    parts: list[str] = []
+    number_words: list[str] = []
+
+    def flush_number() -> None:
+        if not number_words:
+            return
+        spoken = " ".join(number_words)
+        parts.append(_parse_number_phrase(spoken, allow_single=True) or spoken)
+        number_words.clear()
+
+    for match in _CODE_TOKEN_RE.finditer(body):
+        token = match.group(0).strip()
+        lowered = token.casefold()
+        if lowered in _NUMBER_WORDS:
+            number_words.append(lowered)
+            continue
+        flush_number()
+        if lowered in _CODE_SYMBOLS:
+            parts.append(_CODE_SYMBOLS[lowered])
+        elif lowered in _CODE_LETTER_READINGS:
+            parts.append(_CODE_LETTER_READINGS[lowered])
+        elif re.fullmatch(r"[A-Za-z]+", token):
+            parts.append(token.upper())
+        else:
+            parts.append(token)
+    flush_number()
+
+    code = "".join(parts)
+    # Decoder noise often repeats brackets around a code: ``(( N 1 ))``.
+    code = re.sub(r"\({2,}", "(", code)
+    code = re.sub(r"\){2,}", ")", code)
+    return code
+
+
+def _expected_code_match(code: str, expected_codes: tuple[str, ...]) -> str:
+    observed_digits = "".join(re.findall(r"\d", code))
+    observed_letters = "".join(re.findall(r"[A-Za-z]", code)).upper()
+    if not observed_digits:
+        return code
+
+    candidates: list[tuple[float, str]] = []
+    for expected in expected_codes:
+        expected_digits = "".join(re.findall(r"\d", expected))
+        expected_letters = "".join(re.findall(r"[A-Za-z]", expected)).upper()
+        if observed_digits != expected_digits or not expected_letters:
+            continue
+        if observed_letters == expected_letters:
+            score = 1.0
+        elif not observed_letters and len(expected_letters) == 1:
+            score = 0.8
+        else:
+            score = SequenceMatcher(None, observed_letters, expected_letters).ratio()
+        if score >= 0.72:
+            candidates.append((score, expected))
+
+    if not candidates:
+        return code
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    if len(candidates) > 1 and candidates[0][0] == candidates[1][0]:
+        return code
+    return candidates[0][1]
+
+
+def normalize_technical_codes(
+    text: str,
+    expected_codes: str | Iterable[str] | None = None,
+) -> str:
+    """Normalize spoken symbols and digits only in explicit code contexts.
+
+    ``expected_codes`` enables conservative recovery when ASR drops or repeats a
+    letter. The default contains the project codes used by the meeting prompt.
+    """
+    if not text:
+        return ""
+    expected = _technical_code_terms(expected_codes)
+
+    def replace(match: re.Match[str]) -> str:
+        code = _canonicalize_code_body(match.group("body"))
+        code = _expected_code_match(code, expected)
+        return f"{match.group('prefix')}{code}"
+
+    return _CODE_CONTEXT_RE.sub(replace, text)
+
+
 def normalize_vietnamese_numbers(text: str) -> str:
     """Convert high-confidence spoken Vietnamese numbers to meeting notation.
 
@@ -261,7 +419,37 @@ def normalize_vietnamese_numbers(text: str) -> str:
 
     out = quantity_pattern.sub(replace_quantity, out)
 
+    year_marker_pattern = re.compile(
+        rf"\bnăm\s+(?P<year>{_NUMBER_PHRASE})\b",
+        flags,
+    )
+
+    def replace_year_marker(match: re.Match[str]) -> str:
+        parsed = _parse_number_phrase(match.group("year"), allow_single=True)
+        if parsed is None or not parsed.isdigit() or not 1000 <= int(parsed) <= 2999:
+            return match.group(0)
+        return f"năm {parsed}"
+
+    out = year_marker_pattern.sub(replace_year_marker, out)
+
     def general_repl(match: re.Match[str]) -> str:
+        phrase_tokens = _tokens(match.group(1))
+        # ``năm`` is also the temporal unit "year". Outside explicit numeric
+        # contexts, preserving an ambiguous phrase is safer than turning
+        # "một năm" into 15.
+        if len(phrase_tokens) > 1 and phrase_tokens[-1] == "năm":
+            following = match.string[match.end() :]
+            preceding = match.string[: match.start()]
+            confident_fifteen = phrase_tokens == ["mười", "năm"] and (
+                re.search(r"\bngày\s*$", preceding, flags=flags)
+                or re.match(
+                    r"\s+(?:tuổi|người|lượt|chiếc|cái|đồng|phần\s+trăm)\b",
+                    following,
+                    flags=flags,
+                )
+            )
+            if not confident_fifteen:
+                return match.group(0)
         return _parse_number_phrase(match.group(1)) or match.group(0)
 
     out = _NUMBER_RE.sub(general_repl, out)
@@ -275,7 +463,7 @@ def normalize_vietnamese_numbers(text: str) -> str:
     )
     out = re.sub(r"\s+([,.;:!?%])", r"\1", out)
     out = re.sub(r"\s{2,}", " ", out)
-    return out.strip()
+    return normalize_technical_codes(out).strip()
 
 
 def segment_is_reliable(segment: Any) -> bool:
@@ -351,10 +539,15 @@ def _strip_english_junk(text: str) -> str:
     return re.sub(r"(?:\s+[A-Za-z][A-Za-z'.-]*){3,}\s*$", "", cleaned).strip(" .")
 
 
-def clean_transcript_text(text: str) -> str:
-    """Remove deterministic decoder junk, then normalize Vietnamese numbers."""
+def clean_transcript_text(text: str, *, language: str = "vi") -> str:
+    """Remove decoder junk without applying Vietnamese-only rules to English."""
     cleaned = (text or "").replace("\ufffd", "").strip()
     cleaned = _collapse_repeats(cleaned)
+    if language != "vi":
+        return re.sub(r"\s{2,}", " ", cleaned).strip()
+    # Protect spelled-out technical codes before the English-tail heuristic sees
+    # isolated ASCII letters ("x n g") and mistakes the whole span for junk.
+    cleaned = normalize_technical_codes(cleaned)
     for _ in range(5):
         previous = cleaned
         cleaned = re.sub(r"(?:\s+\bof\b\.?)+$", "", cleaned, flags=re.IGNORECASE)

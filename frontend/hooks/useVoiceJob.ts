@@ -189,10 +189,10 @@ export function useVoiceJob() {
 
 
   const runTranscribe = useCallback(
-    (jobId: string, numSpeakers?: number | null) =>
+    (jobId: string, numSpeakers?: number | null, hotwords?: string | null) =>
       chay(
         jobId,
-        (id) => api.startTranscribe(id, numSpeakers),
+        (id) => api.startTranscribe(id, numSpeakers, hotwords),
         () => {
           // Chạy lại STT thì backend xoá cả transcript lẫn tóm tắt cũ (citations
           // sẽ trỏ vào đoạn không còn tồn tại) — màn hình phải xoá theo cho khớp.

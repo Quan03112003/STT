@@ -4,9 +4,11 @@ import pytest
 
 from src.services.transcript_postprocess import (
     clean_transcript_text,
+    normalize_technical_codes,
     normalize_vietnamese_numbers,
     segment_is_reliable,
 )
+from src.services.stt_modal import _clean_words_by_language
 
 
 @pytest.mark.parametrize(
@@ -33,10 +35,77 @@ def test_does_not_change_ambiguous_single_number_word() -> None:
     assert normalize_vietnamese_numbers("năm nay dự án ổn định") == "năm nay dự án ổn định"
 
 
+@pytest.mark.parametrize(
+    ("spoken", "expected"),
+    [
+        ("hơn một năm đảm nhận", "hơn một năm đảm nhận"),
+        (
+            "sinh năm một nghìn chín trăm sáu mươi lăm",
+            "sinh năm 1965",
+        ),
+        (
+            "đầu năm hai nghìn không trăm hai mươi hai",
+            "đầu năm 2022",
+        ),
+        ("bệnh nhi mười năm tuổi", "bệnh nhi 15 tuổi"),
+        ("ngày mười năm", "ngày 15"),
+        ("mười năm công tác", "mười năm công tác"),
+    ],
+)
+def test_preserves_temporal_nam_and_normalizes_spoken_year(
+    spoken: str, expected: str
+) -> None:
+    assert normalize_vietnamese_numbers(spoken) == expected
+
+
 def test_clean_transcript_collapses_decoder_repetition_and_normalizes_numbers() -> None:
     text = "Kết quả chín mươi chín phần trăm. cảm ơn cảm ơn cảm ơn cảm ơn"
 
     assert clean_transcript_text(text) == "Kết quả 99%. cảm ơn"
+
+
+def test_clean_transcript_preserves_english_sentences() -> None:
+    text = "The project team reviewed the database migration and REST API rollout."
+
+    assert clean_transcript_text(text, language="en") == text
+    assert clean_transcript_text("Owners: A. B. C. D.", language="en") == "Owners: A. B. C. D."
+
+
+def test_mixed_transcript_postprocesses_each_language_span_independently() -> None:
+    words = [
+        {"text": "chín mươi chín phần trăm", "language": "vi"},
+        {"text": "The REST API is ready.", "language": "en"},
+    ]
+
+    assert _clean_words_by_language(words, None) == "99% The REST API is ready."
+
+
+@pytest.mark.parametrize(
+    ("spoken", "expected"),
+    [
+        ("gói thầu j ba đến một", "gói thầu J3-1"),
+        ("gói thầu ba đến một", "gói thầu J3-1"),
+        ("gói thầu x l gạch ngang n g năm mươi mốt", "gói thầu XL-NG51"),
+        ("gói x n g 51", "gói XL-NG51"),
+        ("gói xng g 51", "gói XL-NG51"),
+        ("gói XNG gờ 51", "gói XL-NG51"),
+        ("gói X nờ g 51", "gói XL-NG51"),
+        ("cầu nhánh n một", "cầu nhánh N1"),
+        ("cầu nhánh nờ một", "cầu nhánh N1"),
+        ("mã a gạch dưới b hai", "mã A_B2"),
+        ("ký hiệu mở ngoặc n một đóng ngoặc", "ký hiệu (N1)"),
+        ("mã (( n một ))", "mã (N1)"),
+    ],
+)
+def test_normalize_spoken_technical_codes(spoken: str, expected: str) -> None:
+    assert normalize_technical_codes(spoken) == expected
+    assert clean_transcript_text(spoken) == expected
+
+
+def test_does_not_convert_symbol_words_outside_a_code_context() -> None:
+    text = "từ ba đến một người và mở ngoặc để giải thích"
+
+    assert normalize_technical_codes(text) == text
 
 
 @pytest.mark.parametrize(

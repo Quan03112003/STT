@@ -44,6 +44,7 @@ from src.services.audio_pipeline_service import (
     summarize_job,
     transcribe_job,
 )
+from src.services.meeting_lexicon import resolve_meeting_hotwords
 
 router = APIRouter(
     prefix="/voice",
@@ -83,8 +84,7 @@ def _dat_vao_hang_doi(
         )
     except RedisError as exc:
         raise ExternalServiceError(
-            "Hàng đợi xử lý chưa sẵn sàng. Khởi động Redis bằng "
-            "`docker compose up -d redis` rồi thử lại."
+            "Hàng đợi xử lý chưa sẵn sàng. Khởi động Redis bằng `docker compose up -d redis` rồi thử lại."
         ) from exc
 
     job = db.get(AudioJob, job_id)
@@ -113,41 +113,29 @@ async def create_voice_job(
     title: str | None = Form(
         default=None,
         max_length=255,
-        description=(
-            "Tên hiển thị. Nếu bỏ trống "
-            "backend sẽ dùng tên file."
-        ),
+        description=("Tên hiển thị. Nếu bỏ trống backend sẽ dùng tên file."),
     ),
 ) -> AudioJobResponse:
     filename = file.filename or ""
 
     if not filename:
-        raise BadRequestError(
-            "Không xác định được tên file"
-        )
+        raise BadRequestError("Không xác định được tên file")
 
     # Chỉ đọc tối đa MAX + 1 byte để phát hiện
     # file quá dung lượng mà không đọc vô hạn.
-    file_data = await file.read(
-        MAX_FILE_SIZE + 1
-    )
+    file_data = await file.read(MAX_FILE_SIZE + 1)
 
     await file.close()
 
     if len(file_data) > MAX_FILE_SIZE:
-        raise BadRequestError(
-            "Dung lượng file không được vượt quá 100 MB"
-        )
+        raise BadRequestError("Dung lượng file không được vượt quá 100 MB")
 
     return voice_service.create_audio_job(
         db,
         user.id,
         file_data=file_data,
         filename=filename,
-        content_type=(
-            file.content_type
-            or "application/octet-stream"
-        ),
+        content_type=(file.content_type or "application/octet-stream"),
         title=title,
     )
 
@@ -200,9 +188,13 @@ def start_transcribe(
         default=None,
         ge=1,
         le=20,
+        description=("Số người nói trong file. Bỏ trống / null = tự nhận dạng."),
+    ),
+    hotwords: str | None = Query(
+        default=None,
+        max_length=180,
         description=(
-            "Số người nói trong file. "
-            "Bỏ trống / null = tự nhận dạng."
+            "Tối đa 6 tên riêng, mã dự án hoặc thuật ngữ, ngăn cách bằng dấu phẩy. Ví dụ: Bến Lức, VEC, J3-1, XL-NG51."
         ),
     ),
 ) -> AudioJobResponse:
@@ -213,13 +205,12 @@ def start_transcribe(
     )
 
     if job.status == AudioJobStatus.PROCESSING:
-        raise BadRequestError(
-            "File này đang được xử lý, vui lòng đợi"
-        )
+        raise BadRequestError("File này đang được xử lý, vui lòng đợi")
 
     # Lưu trước khi enqueue — worker đọc từ DB (RQ chỉ nhận job_id).
     orm = db.get(AudioJob, job_id)
     orm.num_speakers = num_speakers
+    orm.stt_hotwords = resolve_meeting_hotwords(title=orm.title, explicit=hotwords)
     db.commit()
 
     return _dat_vao_hang_doi(
@@ -300,16 +291,12 @@ def start_summarize(
     )
 
     if job.status == AudioJobStatus.PROCESSING:
-        raise BadRequestError(
-            "File này đang được xử lý, vui lòng đợi"
-        )
+        raise BadRequestError("File này đang được xử lý, vui lòng đợi")
 
     # Chặn ở đây thay vì để worker chạy rồi mới báo lỗi: bấm nhầm thứ tự là chuyện
     # thường, trả lỗi ngay trong response thì user sửa được liền.
     if not job.has_transcript:
-        raise BadRequestError(
-            "Cần chạy voice-to-text trước khi tóm tắt"
-        )
+        raise BadRequestError("Cần chạy voice-to-text trước khi tóm tắt")
 
     return _dat_vao_hang_doi(
         db,
