@@ -4,7 +4,7 @@
 > Làm tuần tự — mỗi bước đều cho ra thứ chạy được, không bước nào phải chờ bước sau mới thấy
 > kết quả.
 >
-> ⬅️ [06 — Lưu trữ & Schema](06-luu-tru-va-schema.md) · [Về mục lục](../../ARCHITECTURE.md) · ➡️ [08 — Chất lượng & Rủi ro](08-chat-luong-va-rui-ro.md)
+> ⬅️ [06 — Lưu trữ & Schema](06-luu-tru-va-schema.md) · [Về mục lục](../ARCHITECTURE.md) · ➡️ [08 — Chất lượng & Rủi ro](08-chat-luong-va-rui-ro.md)
 
 ---
 
@@ -39,7 +39,7 @@ graph LR
 
 **Mục tiêu**: không mất `start`/`end` từ faster-whisper.
 
-**Sửa** [`src/services/transcription.py:234`](../../src/services/transcription.py):
+**Sửa** [`src/services/transcription.py:234`](../../../src/services/transcription.py):
 
 ```python
 @dataclass
@@ -75,7 +75,7 @@ return TranscriptionResult(text=text, segments=seg_list, ...)
 
 **Mục tiêu**: state mang segment có mã số, không mang chuỗi text trần.
 
-**Sửa** [`src/agents/state.py`](../../src/agents/state.py):
+**Sửa** [`src/agents/state.py`](../../../src/agents/state.py):
 
 ```python
 class SegmentDict(TypedDict):
@@ -116,7 +116,7 @@ def as_numbered_transcript(segments) -> str:
 **Mục tiêu**: `correct_transcript_node` hiện đang cắt theo ký tự (`split_transcript`) — đổi
 sang chạy theo segment để `text_cleaned` map 1-1 với `text_raw`.
 
-**Sửa** [`voice_nodes.py`](../../src/agents/nodes/voice_nodes.py): gom 5–10 segment mỗi lần
+**Sửa** [`voice_nodes.py`](../../../src/agents/nodes/voice_nodes.py): gom 5–10 segment mỗi lần
 gọi (giữ ngữ cảnh), yêu cầu LLM trả về đúng số dòng, ghi vào `text_cleaned`.
 
 **Xong khi**: `len(cleaned) == len(raw)` và timestamp không xê dịch.

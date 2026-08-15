@@ -4,7 +4,7 @@
 >
 > **Trạng thái tài liệu:** phân tích, **chưa benchmark**. Chỉ mục [Số đo thật](#số-đo-thật) là số đã đo; mọi con số tăng tốc khác đều là *ước lượng chưa kiểm chứng* và được ghi rõ như vậy.
 >
-> Liên quan: [07 — Lộ trình triển khai](07-lo-trinh-trien-khai.md) · [03 — Trích dẫn nguồn](03-trich-dan-nguon.md) · [`.claude/claude.md`](../../.claude/claude.md)
+> Liên quan: [07 — Lộ trình triển khai](07-lo-trinh-trien-khai.md) · [03 — Trích dẫn nguồn](03-trich-dan-nguon.md) · [`.claude/claude.md`](../../../.claude/claude.md)
 
 ---
 
@@ -43,11 +43,11 @@ Vì vậy **thứ tự làm hợp lý không trùng thứ tự đánh số** —
 
 | Nơi | Nội dung |
 | :--- | :--- |
-| [`src/config.py:48-55`](../../src/config.py) | `PhoWhisper-medium-ct2`, `device=cpu`, `int8`, `beam_size=5`, `denoise=off` |
-| [`transcription.py:92,99,100`](../../src/services/transcription.py) | `WhisperModel(...)` gọi **không truyền `cpu_threads`** |
-| [`transcription.py:247-253`](../../src/services/transcription.py) | `vad_filter=True`, `beam_size=5`, `word_timestamps=True` |
-| [`transcription.py:347-353`](../../src/services/transcription.py) | **Bản thứ hai** của cùng bộ tham số, trong `transcribe_array()` (mic trực tiếp) |
-| [`transcription.py:267+`](../../src/services/transcription.py) | `_collect_segments()` — dùng `words` **chỉ để nắn `start`/`end`** |
+| [`src/config.py:48-55`](../../../src/config.py) | `PhoWhisper-medium-ct2`, `device=cpu`, `int8`, `beam_size=5`, `denoise=off` |
+| [`transcription.py:92,99,100`](../../../src/services/transcription.py) | `WhisperModel(...)` gọi **không truyền `cpu_threads`** |
+| [`transcription.py:247-253`](../../../src/services/transcription.py) | `vad_filter=True`, `beam_size=5`, `word_timestamps=True` |
+| [`transcription.py:347-353`](../../../src/services/transcription.py) | **Bản thứ hai** của cùng bộ tham số, trong `transcribe_array()` (mic trực tiếp) |
+| [`transcription.py:267+`](../../../src/services/transcription.py) | `_collect_segments()` — dùng `words` **chỉ để nắn `start`/`end`** |
 | `.claude/claude.md` §5.1 | Quy định chia file 10-15 phút → **chưa implement** |
 | `.claude/claude.md` §8 | "RQ hay Celery" → **vẫn đang mở** |
 
@@ -75,7 +75,7 @@ Vì vậy **thứ tự làm hợp lý không trùng thứ tự đánh số** —
 
 **Bằng chứng.** Tại thời điểm khảo sát có 2 job kẹt ở `processing` từ 05:12 và 10:28, trong khi tiến trình web mới khởi động lúc 17:55 và RSS chỉ 75 MB — tức model PhoWhisper **chưa từng được nạp** trong tiến trình đó. Không có gì đang chạy cả.
 
-**Đã vá tạm.** `danh_dau_job_mo_coi()` trong [`audio_pipeline_service.py`](../../src/services/audio_pipeline_service.py) — lúc server khởi động, mọi job còn `processing` chắc chắn là rác của lần trước (vì `BackgroundTasks` không sống qua restart), nên đánh dấu lỗi kèm lời nhắc bấm lại.
+**Đã vá tạm.** `danh_dau_job_mo_coi()` trong [`audio_pipeline_service.py`](../../../src/services/audio_pipeline_service.py) — lúc server khởi động, mọi job còn `processing` chắc chắn là rác của lần trước (vì `BackgroundTasks` không sống qua restart), nên đánh dấu lỗi kèm lời nhắc bấm lại.
 
 > Đây là **băng dán, không phải cách sửa**. Nó chỉ dọn xác sau khi việc đã hỏng. Cách sửa thật là hàng đợi riêng tiến trình — xem [§5](#5--chưa-có-hàng-đợi-thật-phát-hiện-thêm).
 
@@ -87,14 +87,14 @@ Vì vậy **thứ tự làm hợp lý không trùng thứ tự đánh số** —
 
 | # | Đòn bẩy | Vì sao chậm | Đánh đổi |
 | :-- | :--- | :--- | :--- |
-| 1 | **`cpu_threads` không được đặt** | `WhisperModel()` ([dòng 92, 99, 100](../../src/services/transcription.py)) không truyền tham số này, CTranslate2 tự chọn rất dè dặt. Đo được **~1 lõi/8** | **Không ảnh hưởng chất lượng.** Làm trước tiên |
+| 1 | **`cpu_threads` không được đặt** | `WhisperModel()` ([dòng 92, 99, 100](../../../src/services/transcription.py)) không truyền tham số này, CTranslate2 tự chọn rất dè dặt. Đo được **~1 lõi/8** | **Không ảnh hưởng chất lượng.** Làm trước tiên |
 | 2 | **`word_timestamps=True`** | Thêm một lượt căn chỉnh cross-attention cho từng đoạn | Không đổi nội dung chữ. Nhưng xem [§6](#6--độ-mịn-transcript-làm-hỏng-trích-dẫn-phát-hiện-thêm) trước khi tắt |
 | 3 | **`beam_size=5`** | Dò 5 nhánh thay vì 1 | Nhanh rõ, chính tả kém đi chút. Comment sẵn trong `config.py` đã ghi: *"beam 1 = nhanh nhất; 2 = cân bằng; 5 = chậm, chính xác hơn chút"* |
 | 4 | **Model `medium` (769M)** | To nhất trong các lựa chọn khả dĩ trên CPU | Nhanh nhất nếu đổi, **nhưng rủi ro chất lượng cao nhất** — đây là tiếng Việt có giọng địa phương, đúng lý do chọn PhoWhisper. `config.py` đã ghi sẵn lựa chọn thay thế: `diepho/PhoWhisper-small-ct2` |
 
 #### Đánh đổi chất lượng ở đây **đo được**, không phải cảm tính
 
-Dự án **đã có sẵn** [`scripts/eval_wer.py`](../../scripts/eval_wer.py) — đo WER trên dataset **ViMD**, tách theo vùng miền (`North` / `Central` / `South`), chính là tập mà `.claude/claude.md` §5.1 giao cho phần fine-tune PhoWhisper:
+Dự án **đã có sẵn** [`scripts/eval_wer.py`](../../../scripts/eval_wer.py) — đo WER trên dataset **ViMD**, tách theo vùng miền (`North` / `Central` / `South`), chính là tập mà `.claude/claude.md` §5.1 giao cho phần fine-tune PhoWhisper:
 
 ```bash
 python scripts/eval_wer.py --region Central --n 8
@@ -117,7 +117,7 @@ Nghĩa là với đòn bẩy #3 và #4 — hai cái duy nhất có rủi ro ch�
 
 **Yêu cầu nghiệp vụ:** *hệ thống nhận diện được giọng của người đã từng họp; nhãn tên và vai trò do Thư ký lưu lại, hệ thống dựa vào đó tự động định danh ở các cuộc họp sau.*
 
-**Đây là mở rộng scope thật, không phải thiếu sót.** [`docs/database/transcript_segments.md`](../database/transcript_segments.md) ghi rõ: với file MP3 upload thì `speaker_label` **luôn NULL**, vì một luồng audio đã trộn sẵn thì không tách được ai nói — Phase 1 cố ý không làm speaker diarization.
+**Đây là mở rộng scope thật, không phải thiếu sót.** [`docs/database/transcript_segments.md`](../../database/transcript_segments.md) ghi rõ: với file MP3 upload thì `speaker_label` **luôn NULL**, vì một luồng audio đã trộn sẵn thì không tách được ai nói — Phase 1 cố ý không làm speaker diarization.
 
 ### Hai bài toán khác nhau, hay bị nhầm là một
 
@@ -139,7 +139,7 @@ Làm được §2 phải có **cả hai**. Bỏ bước một thì không biết
 
 ### Cần làm mới
 
-- **Bảng lưu vân giọng.** Embedding speaker là **192 chiều**, khác hẳn `facts.embedding` **1024 chiều** của BGE-M3 (`EMBEDDING_DIM` tại [`ai_memory.py:30`](../../src/db/models/ai_memory.py)). Phải là bảng/cột riêng, **không dùng chung**.
+- **Bảng lưu vân giọng.** Embedding speaker là **192 chiều**, khác hẳn `facts.embedding` **1024 chiều** của BGE-M3 (`EMBEDDING_DIM` tại [`ai_memory.py:30`](../../../src/db/models/ai_memory.py)). Phải là bảng/cột riêng, **không dùng chung**.
 - **Vòng lặp Thư ký.** Thư ký sửa nhãn sai → chính bản sửa đó thành dữ liệu ghi danh lại cho lần sau. Đây là phần biến tính năng từ "đoán một lần" thành "càng dùng càng đúng", và cũng là phần dễ bị bỏ quên nhất.
 
 ### Rủi ro chính
@@ -158,9 +158,9 @@ Diarization **cũng chạy trên CPU và cũng nặng**. Nó **cộng dồn** l�
 
 | Thành phần | Trạng thái |
 | :--- | :--- |
-| Bảng `user_profiles` (`role_note`, `interests`, `tone`) | **Có thật trên Neon**, model tại [`ai_memory.py:121`](../../src/db/models/ai_memory.py) — **chưa có dòng nào** |
-| Bảng `facts` + `embedding` + `tsv` | **Có thật**, [`ai_memory.py:81,116`](../../src/db/models/ai_memory.py) — **luôn rỗng** |
-| Thiết kế `Personalizer` | **Đã viết sẵn**: [`docs/database/user_profiles.md`](../database/user_profiles.md), roadmap [bước 12](07-lo-trinh-trien-khai.md) |
+| Bảng `user_profiles` (`role_note`, `interests`, `tone`) | **Có thật trên Neon**, model tại [`ai_memory.py:121`](../../../src/db/models/ai_memory.py) — **chưa có dòng nào** |
+| Bảng `facts` + `embedding` + `tsv` | **Có thật**, [`ai_memory.py:81,116`](../../../src/db/models/ai_memory.py) — **luôn rỗng** |
+| Thiết kế `Personalizer` | **Đã viết sẵn**: [`docs/database/user_profiles.md`](../../database/user_profiles.md), roadmap [bước 12](07-lo-trinh-trien-khai.md) |
 | Node `fact_extractor` | ❌ **KHÔNG tồn tại** — `src/agents/nodes/` chỉ có `curator`, `analyst`, `critic`, `highlighter` |
 
 **Mắt xích thiếu chính là dòng cuối:** `facts` luôn rỗng vì chưa ai trích xuất fact. Có Fact Extractor rồi thì Personalizer chỉ còn là:
@@ -218,7 +218,7 @@ Câu hỏi *"RQ hay Celery"* ở `.claude/claude.md` §8 vẫn đang để mở.
 
 **Hậu quả.** `citations.start_ms`/`end_ms` trỏ vào một khối 30 giây. Tính năng *"bấm 🔊 nghe lại đúng đoạn"* ([roadmap bước 10](07-lo-trinh-trien-khai.md)) sẽ phát nguyên nửa phút thay vì đúng câu người ta nói — làm giảm giá trị của chính tính năng trích dẫn mà dự án lấy làm cốt lõi.
 
-**Nghịch lý cần giải.** `word_timestamps=True` **đã tính mốc từng từ rồi** và đã trả giá thời gian cho việc đó, nhưng `_collect_segments()` ([dòng 267+](../../src/services/transcription.py)) chỉ dùng kết quả để **nắn `start`/`end` của đoạn**, không dùng để tách câu. Tức là **đang trả tiền mà không lấy hàng**.
+**Nghịch lý cần giải.** `word_timestamps=True` **đã tính mốc từng từ rồi** và đã trả giá thời gian cho việc đó, nhưng `_collect_segments()` ([dòng 267+](../../../src/services/transcription.py)) chỉ dùng kết quả để **nắn `start`/`end` của đoạn**, không dùng để tách câu. Tức là **đang trả tiền mà không lấy hàng**.
 
 Hai hướng **ngược nhau**, phải chọn một:
 

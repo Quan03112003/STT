@@ -11,7 +11,7 @@
 > - **§1.3 — bản nháp bản 2 SAI, đã đính chính**: quote là bản *chuẩn hoá*, không phải bịa.
 > - **§1.6 — phát hiện mới, đã sửa xong**: `due_date` bị suy diễn từ "quý 2/2027".
 >
-> ⬅️ [12 — Tiến độ dự án](12-tien-do-du-an.md) · [Về mục lục](../../ARCHITECTURE.md)
+> ⬅️ [12 — Tiến độ dự án](12-tien-do-du-an.md) · [Về mục lục](../ARCHITECTURE.md)
 
 ---
 
@@ -36,15 +36,15 @@ Bản 1 viết *"Pha 2 và Pha 3 hiện là ô trống"*. **Điều đó không 
 
 | Bản 1 nói | Thực tế bây giờ |
 |---|---|
-| Graph không có node Fact Extractor | ✅ `fact_extractor_node` chạy **song song với Analyst** ([meeting_graph.py:127](../../src/agents/meeting_graph.py)) |
+| Graph không có node Fact Extractor | ✅ `fact_extractor_node` chạy **song song với Analyst** ([meeting_graph.py:127](../../../src/agents/meeting_graph.py)) |
 | `extract_facts()` không có caller | ✅ Được gọi trong graph |
-| Không ai construct `Fact(...)` | ✅ [`_ghi_facts()`](../../src/services/audio_pipeline_service.py) ghi thật |
-| `evidence` không có writer | ✅ [`_ghi_citation()`](../../src/services/audio_pipeline_service.py) ghi sang `citations` |
+| Không ai construct `Fact(...)` | ✅ [`_ghi_facts()`](../../../src/services/audio_pipeline_service.py) ghi thật |
+| `evidence` không có writer | ✅ [`_ghi_citation()`](../../../src/services/audio_pipeline_service.py) ghi sang `citations` |
 | Bảng `facts` luôn rỗng | ✅ **16 dòng thật trên Neon** |
 | `facts.tsv` chưa có trigger | ✅ Trigger `trg_facts_tsv` (migration `b4d7e9a18c53`) |
 | Chưa có embedding | ✅ `embedding.py` qua Modal, **16/16 fact có vector** |
 
-Thêm hạ tầng mới: [`retrieval.py`](../../src/services/retrieval.py) — RAG hybrid (vector +
+Thêm hạ tầng mới: [`retrieval.py`](../../../src/services/retrieval.py) — RAG hybrid (vector +
 full-text). **ACL của nó viết đúng**: fact chỉ hiện khi thuộc hội thoại user là thành viên,
 hoặc đến từ `audio_job` do chính user sở hữu. Không rò rỉ giữa các user.
 
@@ -108,12 +108,12 @@ luận. Bằng chứng sinh ra từ cùng nguồn với khẳng định thì kh�
 
 1. ✅ **Trả `text_raw` kèm mỗi citation** — đã làm 2026-08-13. Trước đó `CitationItem` chỉ có
    `quote`/`start_ms`/`end_ms`, nên người rà **không có cách nào xem lời nói gốc**. Giờ có cả
-   hai: bản dễ đọc để đọc, bản gốc để đối chiếu. Đúng cách [`critic.py`](../../src/agents/nodes/critic.py)
+   hai: bản dễ đọc để đọc, bản gốc để đối chiếu. Đúng cách [`critic.py`](../../../src/agents/nodes/critic.py)
    làm ở tầng 3 (truyền cả `text_cleaned` lẫn `text_raw` cho LLM).
 
 2. ⚠️ **Kiểm chéo con số bằng parser tất định** — chưa làm. Nguồn nói
    `"mười hai phẩy sáu mươi sáu"` → parse máy móc → `12.66`; LLM ghi `"12,66"` → khớp. Lệch
-   thì cảnh báo. [`date_grounding.py`](../../src/agents/date_grounding.py) đã đọc được số
+   thì cảnh báo. [`date_grounding.py`](../../../src/agents/date_grounding.py) đã đọc được số
    tiếng Việt dạng chữ cho ngày tháng — mở rộng sang số lượng/tiền là cùng kỹ thuật.
    Chi tiết giới hạn của cách này: xem §1.7.
 
@@ -151,12 +151,12 @@ sự mơ hồ đó ra, không phải tự chọn một cách hiểu.
 
 > **Trạng thái: đã vá, và đã nâng cấp thêm một lần (2026-08-14).** Bản vá đầu (2026-08-13)
 > xoá `due_date` khi không nói rõ. Bản hiện tại **không xoá nữa** — tách logic sang
-> [`QuantitativeValidator`](../../src/agents/nodes/fact_extractor.py) (Tier 1 của
+> [`QuantitativeValidator`](../../../src/agents/nodes/fact_extractor.py) (Tier 1 của
 > `FactValidator`, xem §1.4): **giữ nguyên** giá trị suy diễn làm gợi ý, gắn
 > `needs_review=True` + `confidence=0.5`, chặn khỏi RAG tới khi người dùng duyệt qua
 > `PATCH /facts/{id}`. `validate_fact_evidence()` giờ CHỈ kiểm cấu trúc (mã đoạn, type,
 > content rỗng) — không còn chạm tới `due_date`/`needs_review`/`confidence`.
-> [`src/agents/date_grounding.py`](../../src/agents/date_grounding.py) (việc kiểm ngày có
+> [`src/agents/date_grounding.py`](../../../src/agents/date_grounding.py) (việc kiểm ngày có
 > **nói rõ** hay không, đọc được cả dạng chữ lẫn chữ số) không đổi. Test:
 > `tests/test_agents/test_date_grounding.py` (24 ca) + `test_fact_validator.py` (Tier 1).
 > Dòng bịa duy nhất trong DB đã được dọn. Phần mô tả dưới đây giữ lại làm hồ sơ vấn đề.
@@ -196,7 +196,7 @@ nhỏ, nhưng đủ để thấy đây không phải ca hiếm.
 
 ### 1.4 `facts.confidence` luôn = 1.0 — ✅ **ĐÃ SỬA 2026-08-14**
 
-> **Trạng thái: đã vá.** [`FactValidator`](../../src/agents/nodes/fact_extractor.py) chấm
+> **Trạng thái: đã vá.** [`FactValidator`](../../../src/agents/nodes/fact_extractor.py) chấm
 > điểm theo 2 tầng độc lập:
 >
 > - **Tier 1** (`QuantitativeValidator`) — tất định, Python thuần, không LLM. Hiện chỉ có
@@ -214,7 +214,7 @@ nhỏ, nhưng đủ để thấy đây không phải ca hiếm.
 
 Bản 1 suy luận từ code. Số đo lúc phát hiện (trước khi vá):
 
-- [`_ghi_facts()`](../../src/services/audio_pipeline_service.py) truyền **`confidence=1.0` cứng**
+- [`_ghi_facts()`](../../../src/services/audio_pipeline_service.py) truyền **`confidence=1.0` cứng**
 - Truy vấn Neon: `SELECT count(*) FROM facts WHERE confidence <> 1.0` → **0**
 - `ExtractedFact` không có field confidence; Critic chỉ chấm `SummaryItem`, không chấm fact
 
@@ -225,7 +225,7 @@ Bản 1 suy luận từ code. Số đo lúc phát hiện (trước khi vá):
 
 ### 1.1 Lớp lỗi "hai giá trị đều hợp lệ" — đã thử bắt 3 lần, thất bại cả 3
 
-[`critic.py:17-35`](../../src/agents/nodes/critic.py) ghi lại ca thật: nói "OpenRouter" →
+[`critic.py:17-35`](../../../src/agents/nodes/critic.py) ghi lại ca thật: nói "OpenRouter" →
 Curator viết "OpenAI". Ba cách đã thử, trượt cả ba (hỏi kèm trong prompt tầng 3; so ngữ âm
 theo từ điển — báo nhầm 4/5 ca đúng; gọi LLM riêng — vẫn trượt vì hai tên chung tiền tố).
 
@@ -245,7 +245,7 @@ với bản đã sai" là xác nhận vô giá trị.
 ### 1.5 Một block lỗi = mất trắng, im lặng
 
 Vẫn nguyên: `except Exception: logger.warning(...); return []` cho mỗi block
-([fact_extractor.py:243](../../src/agents/nodes/fact_extractor.py)). Node cha cũng nuốt lỗi
+([fact_extractor.py:243](../../../src/agents/nodes/fact_extractor.py)). Node cha cũng nuốt lỗi
 để không chặn Analyst — đúng cho tóm tắt, nhưng với hợp đồng thì **một block 7–8 phút chứa
 đúng điều khoản quan trọng có thể biến mất mà không ai biết**.
 
@@ -420,7 +420,7 @@ với nguồn, quote đúng câu, số liệu chuyển đổi chính xác (`mư�
 
 **Một lỗi thật, đo được — và đã sửa xong.** `due_date` bị suy diễn khi nguồn nói **khoảng
 thời gian** thay vì ngày cụ thể ("quý 2/2027" → `2027-06-30`, im lặng, mâu thuẫn với chính
-`content`). Đã vá bằng [`date_grounding.py`](../../src/agents/date_grounding.py) — Python
+`content`). Đã vá bằng [`date_grounding.py`](../../../src/agents/date_grounding.py) — Python
 thuần, không thêm lượt gọi LLM. Xem §1.6.
 
 Còn lại: `confidence` phẳng 1.0 (16/16) khiến tính năng "danh sách ứng viên để người dùng
@@ -451,5 +451,5 @@ năng biên bản họp hiện tại, độc lập với việc có làm hợp �
 
 - [11 — Hạn chế & hướng mở rộng](11-han-che-va-huong-mo-rong.md) — §4 điền biểu mẫu, §6 độ mịn transcript
 - [08 — Chất lượng & Rủi ro](08-chat-luong-va-rui-ro.md) — bộ đánh giá cố định
-- [`src/agents/PIPELINE.md`](../../src/agents/PIPELINE.md) — hạn chế đã đo của từng agent
-- [Về mục lục](../../ARCHITECTURE.md)
+- [`src/agents/PIPELINE.md`](../../../src/agents/PIPELINE.md) — hạn chế đã đo của từng agent
+- [Về mục lục](../ARCHITECTURE.md)

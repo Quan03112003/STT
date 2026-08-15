@@ -1,10 +1,10 @@
 # 10 — Phân tích Database
 
 > Mỗi bảng để làm gì, cột nào đáng chú ý, và các bảng nối với nhau ra sao.
-> Đây là bản **giải thích**; định nghĩa cột đầy đủ ở [database.md](../../database.md),
+> Đây là bản **giải thích**; định nghĩa cột đầy đủ ở [database.md](../../database/database.md),
 > sơ đồ ER ở [09](09-so-do-database.md).
 >
-> ⬅️ [09 — Sơ đồ Database](09-so-do-database.md) · [Về mục lục](../../ARCHITECTURE.md)
+> ⬅️ [09 — Sơ đồ Database](09-so-do-database.md) · [Về mục lục](../ARCHITECTURE.md)
 
 > **Quy ước đọc**: mọi bảng đều có `id` (uuid) và `created_at` — bên dưới **không nhắc lại**,
 > chỉ nói những cột có ý nghĩa riêng.
@@ -312,5 +312,5 @@ Bước 1 của lộ trình là sửa chỗ đang vứt timestamp đi.
 ## Đọc tiếp
 
 - [09 — Sơ đồ Database](09-so-do-database.md) — ERD từng module
-- [database.md](../../database.md) — định nghĩa cột đầy đủ, ràng buộc, index
-- [Về mục lục](../../ARCHITECTURE.md)
+- [database.md](../../database/database.md) — định nghĩa cột đầy đủ, ràng buộc, index
+- [Về mục lục](../ARCHITECTURE.md)

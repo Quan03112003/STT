@@ -3,7 +3,7 @@
 > Bảy agent chia theo vai trò trong quy trình họp. Agent nào thuộc module nào, hợp đồng dữ
 > liệu giữa chúng, và cách tiến hoá từ code hiện có.
 >
-> ⬅️ [03 — Trích dẫn nguồn](03-trich-dan-nguon.md) · [Về mục lục](../../ARCHITECTURE.md) · ➡️ [05 — RAG & Truy hồi](05-rag-va-truy-hoi.md)
+> ⬅️ [03 — Trích dẫn nguồn](03-trich-dan-nguon.md) · [Về mục lục](../ARCHITECTURE.md) · ➡️ [05 — RAG & Truy hồi](05-rag-va-truy-hoi.md)
 
 ---
 
@@ -215,7 +215,7 @@ sequenceDiagram
 
 ## 8. Ánh xạ vào code hiện có
 
-Repo **đã có** [`voice_graph.py`](../../src/agents/voice_graph.py) chạy
+Repo **đã có** [`voice_graph.py`](../../../src/agents/voice_graph.py) chạy
 `transcribe → correct → analyze`. Đó là bộ khung đúng, chỉ cần tiến hoá:
 
 | Hiện tại | Thành | Bước |
@@ -226,7 +226,7 @@ Repo **đã có** [`voice_graph.py`](../../src/agents/voice_graph.py) chạy
 | `analyze_transcript_node` | tách thành **Analyst** + **Fact Extractor** | 4, 7 |
 | *(chưa có)* | thêm **Critic** | 5 |
 
-`MeetingAnalysis` trong [`voice_nodes.py`](../../src/agents/nodes/voice_nodes.py) đã dùng
+`MeetingAnalysis` trong [`voice_nodes.py`](../../../src/agents/nodes/voice_nodes.py) đã dùng
 structured output đúng hướng — **chỉ thiếu trường `evidence`**. Thêm vào là xong nửa chặng
 đường của Bước 4.
 

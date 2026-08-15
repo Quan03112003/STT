@@ -1,0 +1,55 @@
+%% Kiến trúc hệ thống hiện tại (as-built, kiểm chứng lại từ code 2026-08-14).
+%% Khác với ARCHITECTURE.md bản 07/08 (viết trước khi build): sơ đồ này phản ánh
+%% đúng cái ĐANG chạy — Fact Extractor đã nối vào graph, voiceprint matching đã có,
+%% embedding facts chạy qua Modal (không phải worker local).
+graph TB
+    subgraph FE["Frontend — Next.js (frontend/)"]
+        UI["Dashboard tiếng Việt<br/>Nhắn tin · File MP3 · Lập kế hoạch · Meeting"]
+    end
+
+    subgraph API["FastAPI — web service (src/main.py, /api/v1)"]
+        REST["REST: auth · voice · chat · facts ·<br/>persons · meeting · dashboard · storage"]
+        WS["WebSocket: chat.py · meeting.py"]
+    end
+
+    subgraph REDIS["Redis"]
+        Q["RQ queue (src/queue.py)"]
+        PS["pub/sub"]
+    end
+
+    subgraph WORKER["RQ Worker — CPU, local"]
+        DIAR["diarization.py<br/>sherpa-onnx: phân đoạn + cluster"]
+        SPK["speaker_embedding.py<br/>vân giọng 512 chiều"]
+        VP["voiceprint_service.py<br/>VoiceprintMatcher / PersonMergeService"]
+        PIPE["audio_pipeline_service.py<br/>điều phối cả pipeline"]
+        GRAPH["meeting_graph.py (LangGraph)<br/>Curator → Analyst ∥ FactExtractor → Critic → Highlighter"]
+    end
+
+    subgraph MODAL["Modal — serverless"]
+        STT["modal_app.py: p034-stt-gpu<br/>PhoWhisper (GPU)"]
+        EMB["modal_embed.py<br/>Vietnamese_Embedding (CPU, 1024-d)"]
+    end
+
+    LLM["DeepSeek API<br/>(OpenAI-compatible, base_url cấu hình được)"]
+
+    subgraph DATA["Dữ liệu"]
+        PG[("PostgreSQL Neon<br/>pgvector (facts 1024-d, persons 512-d) + tsvector")]
+        R2[("Cloudflare R2<br/>audio gốc · highlight")]
+    end
+
+    UI -->|HTTP| REST
+    UI <-->|WS| WS
+    REST --> PG
+    REST --> R2
+    REST --> Q
+    Q --> PIPE
+    PIPE --> STT
+    PIPE --> DIAR --> SPK --> VP --> PG
+    PIPE --> GRAPH --> LLM
+    GRAPH -->|nội dung fact| EMB --> PG
+    WORKER --> PG
+    WORKER --> R2
+    WORKER --> PS --> WS
+
+    classDef modal fill:#e8ddfb,stroke:#7c4dcf
+    class STT,EMB modal

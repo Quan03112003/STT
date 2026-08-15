@@ -1,0 +1,93 @@
+{
+    "job_id": "37fa565d-d91c-4a65-92f5-eb622a821815",
+    "title": "[EVAL] Sprint review du an Anh Duong",
+    "duration_sec": 73,
+    "segments": [
+        {
+            "id": "94ecd160-eee5-4c73-ac9c-151625f283c3",
+            "start_ms": 0,
+            "end_ms": 4300,
+            "text": "ch\u00e0o ch\u1ecb lan m\u00ecnh b\u1eaft \u0111\u1ea7u h\u1ecdp vinh review d\u1ef1 \u00e1n \u00e1nh d\u01b0\u01a1ng nh\u00e9",
+            "speaker_label": "SPEAKER_00"
+        },
+        {
+            "id": "06b262d8-3bb1-4576-bfc5-63f9c5ff5735",
+            "start_ms": 5160,
+            "end_ms": 9560,
+            "text": "v\u00e2ng anh quang tu\u1ea7n n\u00e0y b\u00ean em l\u00e0m xong ph\u1ea7n giao di\u1ec7n trang ch\u1ee7 r\u1ed3i",
+            "speaker_label": "SPEAKER_01"
+        },
+        {
+            "id": "364d5724-5f51-42de-84d2-2e484ffa7c94",
+            "start_ms": 10490,
+            "end_ms": 17910,
+            "text": "t\u1ed1t v\u1ec1 l\u01b0u tr\u1eef \u1ea3nh s\u1ea3n ph\u1ea9m m\u00ecnh ch\u1ed1t d\u00f9ng clau air hai cho to\u00e0n b\u1ed9 \u1ea3nh kh\u00f4ng d\u00f9ng amazon s ba n\u1eefa",
+            "speaker_label": "SPEAKER_00"
+        },
+        {
+            "id": "6afdc2f6-a8c3-45da-85dc-9ed6375ba500",
+            "start_ms": 18770,
+            "end_ms": 25830,
+            "text": "d\u1ea1 em ghi nh\u1eadn c\u00f2n ng\u00e2n s\u00e1ch marketing qu\u00fd n\u00e0y l\u00e0 bao nhi\u00eau \u0111\u1ec3 em l\u00ean k\u1ebf ho\u1ea1ch qu\u1ea3ng c\u00e1o",
+            "speaker_label": "SPEAKER_01"
+        },
+        {
+            "id": "7f9dd69b-53c4-4147-9fd6-f835804316ce",
+            "start_ms": 26760,
+            "end_ms": 31240,
+            "text": "ng\u00e2n s\u00e1ch marketing qu\u00fd n\u00e0y l\u00e0 hai tr\u0103m tri\u1ec7u \u0111\u1ed3ng kh\u00f4ng \u0111\u01b0\u1ee3c v\u01b0\u1ee3t qu\u00e1 con s\u1ed1 \u0111\u00f3",
+            "speaker_label": "SPEAKER_00"
+        },
+        {
+            "id": "7988f3cb-025f-47f7-98f8-a8ae35422dd6",
+            "start_ms": 32100,
+            "end_ms": 37200,
+            "text": "em hi\u1ec3u r\u1ed3i. b\u00edch linh b\u1ea3n demo l\u00e0 khi n\u00e0o \u1ea1",
+            "speaker_label": "SPEAKER_01"
+        },
+        {
+            "id": "944a8933-3343-40ff-bd99-2d77dbf623cd",
+            "start_ms": 38120,
+            "end_ms": 42140,
+            "text": "b\u1ea3n demo ph\u1ea3i xong tr\u01b0\u1edbc ng\u00e0y hai m\u01b0\u01a1i th\u00e1ng t\u00e1m \u0111\u1ec3 k\u1ecbp tr\u00ecnh kh\u00e1ch h\u00e0ng",
+            "speaker_label": "SPEAKER_00"
+        },
+        {
+            "id": "9f43550a-b6fc-4c8a-9ac9-8d767688dc74",
+            "start_ms": 43040,
+            "end_ms": 49060,
+            "text": "r\u00f5 r\u1ed3i anh c\u00f2n vi\u1ec7c c\u00f3 l\u00e0m th\u00eam b\u1ea3n ti\u1ebfng anh cho website hay kh\u00f4ng th\u00ec sao \u1ea1",
+            "speaker_label": "SPEAKER_01"
+        },
+        {
+            "id": "5fd2b2da-fac7-4cab-958a-d29829c5cb13",
+            "start_ms": 50020,
+            "end_ms": 54540,
+            "text": "c\u00e1i \u0111\u00f3 ch\u01b0a ch\u1ed1t \u0111\u1ec3 tu\u1ea7n sau b\u00e0n ti\u1ebfp hi\u1ec7n t\u1ea1i \u01b0u ti\u00ean b\u1ea3n ti\u1ebfn vi\u1ec7c tr\u01b0\u1edbc",
+            "speaker_label": "SPEAKER_00"
+        },
+        {
+            "id": "3cd07e0f-6174-4766-b17c-64b9a074e5d5",
+            "start_ms": 55400,
+            "end_ms": 61600,
+            "text": "em th\u1ea5y r\u1ee7i ro l\u1edbn nh\u1ea5t l\u00e0 b\u00ean thi\u1ebft k\u1ebf b\u00ean ngo\u00e0i hay giao ch\u1eadm c\u00f3 th\u1ec3 \u1ea3nh h\u01b0\u1edfng ti\u1ebfn \u0111\u1ed9 chung",
+            "speaker_label": "SPEAKER_01"
+        },
+        {
+            "id": "5c57e4b7-34aa-459b-b3bc-5c8228b06db9",
+            "start_ms": 62530,
+            "end_ms": 66330,
+            "text": "\u0111\u00fang v\u1eady anh s\u1ebd tr\u1ef1c ti\u1ebfp l\u00e0m vi\u1ec7c v\u1edbi b\u00ean thi\u1ebft k\u1ebf \u0111\u1ec3 \u0111\u1ed1c th\u00fac ti\u1ebfn \u0111\u1ed9",
+            "speaker_label": "SPEAKER_00"
+        },
+        {
+            "id": "8bd0573f-3f7b-421b-a076-095a5c77333a",
+            "start_ms": 67220,
+            "end_ms": 71540,
+            "text": "d\u1ea1 v\u00e2ng v\u1eady h\u00f4m nay h\u1ecdc \u0111\u1ebfn. \u0111\u00e2y th\u00f4i \u00e0 c\u1ea3m \u01a1n anh.",
+            "speaker_label": "SPEAKER_01"
+        }
+    ],
+    "full_text": "ch\u00e0o ch\u1ecb lan m\u00ecnh b\u1eaft \u0111\u1ea7u h\u1ecdp vinh review d\u1ef1 \u00e1n \u00e1nh d\u01b0\u01a1ng nh\u00e9 v\u00e2ng anh quang tu\u1ea7n n\u00e0y b\u00ean em l\u00e0m xong ph\u1ea7n giao di\u1ec7n trang ch\u1ee7 r\u1ed3i t\u1ed1t v\u1ec1 l\u01b0u tr\u1eef \u1ea3nh s\u1ea3n ph\u1ea9m m\u00ecnh ch\u1ed1t d\u00f9ng clau air hai cho to\u00e0n b\u1ed9 \u1ea3nh kh\u00f4ng d\u00f9ng amazon s ba n\u1eefa d\u1ea1 em ghi nh\u1eadn c\u00f2n ng\u00e2n s\u00e1ch marketing qu\u00fd n\u00e0y l\u00e0 bao nhi\u00eau \u0111\u1ec3 em l\u00ean k\u1ebf ho\u1ea1ch qu\u1ea3ng c\u00e1o ng\u00e2n s\u00e1ch marketing qu\u00fd n\u00e0y l\u00e0 hai tr\u0103m tri\u1ec7u \u0111\u1ed3ng kh\u00f4ng \u0111\u01b0\u1ee3c v\u01b0\u1ee3t qu\u00e1 con s\u1ed1 \u0111\u00f3 em hi\u1ec3u r\u1ed3i. b\u00edch linh b\u1ea3n demo l\u00e0 khi n\u00e0o \u1ea1 b\u1ea3n demo ph\u1ea3i xong tr\u01b0\u1edbc ng\u00e0y hai m\u01b0\u01a1i th\u00e1ng t\u00e1m \u0111\u1ec3 k\u1ecbp tr\u00ecnh kh\u00e1ch h\u00e0ng r\u00f5 r\u1ed3i anh c\u00f2n vi\u1ec7c c\u00f3 l\u00e0m th\u00eam b\u1ea3n ti\u1ebfng anh cho website hay kh\u00f4ng th\u00ec sao \u1ea1 c\u00e1i \u0111\u00f3 ch\u01b0a ch\u1ed1t \u0111\u1ec3 tu\u1ea7n sau b\u00e0n ti\u1ebfp hi\u1ec7n t\u1ea1i \u01b0u ti\u00ean b\u1ea3n ti\u1ebfn vi\u1ec7c tr\u01b0\u1edbc em th\u1ea5y r\u1ee7i ro l\u1edbn nh\u1ea5t l\u00e0 b\u00ean thi\u1ebft k\u1ebf b\u00ean ngo\u00e0i hay giao ch\u1eadm c\u00f3 th\u1ec3 \u1ea3nh h\u01b0\u1edfng ti\u1ebfn \u0111\u1ed9 chung \u0111\u00fang v\u1eady anh s\u1ebd tr\u1ef1c ti\u1ebfp l\u00e0m vi\u1ec7c v\u1edbi b\u00ean thi\u1ebft k\u1ebf \u0111\u1ec3 \u0111\u1ed1c th\u00fac ti\u1ebfn \u0111\u1ed9 d\u1ea1 v\u00e2ng v\u1eady h\u00f4m nay h\u1ecdc \u0111\u1ebfn. \u0111\u00e2y th\u00f4i \u00e0 c\u1ea3m \u01a1n anh.",
+    "speaker_assignments": []
+}

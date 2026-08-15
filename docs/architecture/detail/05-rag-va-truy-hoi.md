@@ -3,7 +3,7 @@
 > Embed cái gì (và vì sao không embed transcript), truy hồi lai vector + full-text,
 > và ba tầng chunk đừng lẫn lộn.
 >
-> ⬅️ [04 — Multi-Agent](04-multi-agent.md) · [Về mục lục](../../ARCHITECTURE.md) · ➡️ [06 — Lưu trữ & Schema](06-luu-tru-va-schema.md)
+> ⬅️ [04 — Multi-Agent](04-multi-agent.md) · [Về mục lục](../ARCHITECTURE.md) · ➡️ [06 — Lưu trữ & Schema](06-luu-tru-va-schema.md)
 
 ---
 

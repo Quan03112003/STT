@@ -2,7 +2,7 @@
 
 > Dùng DeepSeek trực tiếp. Cấu hình, định tuyến theo tác vụ, và một cảnh báo cần biết trước.
 >
-> ⬅️ [01 — Tổng quan](01-tong-quan-he-thong.md) · [Về mục lục](../../ARCHITECTURE.md) · ➡️ [03 — Trích dẫn nguồn](03-trich-dan-nguon.md)
+> ⬅️ [01 — Tổng quan](01-tong-quan-he-thong.md) · [Về mục lục](../ARCHITECTURE.md) · ➡️ [03 — Trích dẫn nguồn](03-trich-dan-nguon.md)
 
 ---
 
@@ -19,7 +19,7 @@ LLM_TEMPERATURE=0.2
 ```
 
 DeepSeek dùng giao thức **OpenAI-compatible**, nên `ChatOpenAI` gọi thẳng được — hàm
-[`get_llm()`](../../src/services/llm.py) đã sẵn sàng, không cần sửa code. Đổi sang provider
+[`get_llm()`](../../../src/services/llm.py) đã sẵn sàng, không cần sửa code. Đổi sang provider
 khác về sau cũng chỉ là đổi 2 biến môi trường.
 
 ---

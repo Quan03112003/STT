@@ -1,0 +1,29 @@
+%% Nhận diện người nói xuyên file bằng vân giọng.
+%% Nguồn: src/services/speaker_embedding.py + src/services/voiceprint_service.py
+flowchart TD
+    A["Cuộc họp / file MP3\nSTT + diarization (sherpa-onnx)"] --> B["TranscriptSegment\nspeaker_label = SPEAKER_01, SPEAKER_02..."]
+    B --> C["Thư ký gõ tên thật\nvd: SPEAKER_01 -> 'Anh Tien'\n(update_transcript)"]
+    C --> D["voice_service tải + decode\naudio job 1 lan cho ca request"]
+    D --> E["SpeakerEmbeddingExtractor.trich_embedding()\nPCM slice cua doan do\n-> vector 512 chieu"]
+    E --> F["VoiceprintMatcher.tim_ung_vien()\ncosine similarity vs Person.embedding\nPHAM VI: chi person tung xuat hien\ntrong audio_job cua CHINH user nay"]
+    F --> G["Top-5 ung vien\n(settings.voiceprint_top_k)"]
+    G --> H{"Ung vien #1\nsimilarity >= 0.75 ?\n(voiceprint_high_threshold)"}
+
+    H -- "Co" --> I["Tu gan person_id da co\nCap nhat embedding = trung binh chay\n(voiceprint_sample_count += 1)"]
+    H -- "Khong" --> J["Tao Person moi\nembedding = vector vua trich\nsample_count = 1"]
+
+    I --> K["transcript_segments.speaker_person_id = person_id"]
+    J --> K
+    G -. "luon tra kem danh sach 5 ung vien" .-> L["FE hien thi goi y\nnguoi dung co the\nchon lai thu cong"]
+    L -. "override" .-> K
+
+    K --> M{"Ve sau phat hien\ntrung nguoi, tach nham?"}
+    M -- "Co" --> N["POST /persons/merge\nPersonMergeService.gop()\n(404 neu khong phai chu so huu)"]
+    N --> O["Gop 2 Person lam 1\nembedding = trung binh co trong so\ntheo sample_count\nchuyen toan bo transcript_segments"]
+
+    classDef auto fill:#dff5e1,stroke:#3a9450
+    classDef manual fill:#fde9d9,stroke:#c96f1e
+    classDef decision fill:#eef1ff,stroke:#5b6fd6
+    class I auto
+    class J,N,O manual
+    class H,M decision

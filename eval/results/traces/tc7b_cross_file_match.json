@@ -1,0 +1,15 @@
+[
+  {
+    "speaker_label": "SPEAKER_00",
+    "assigned_person_id": "4a86d62d-4e64-4c7d-aec7-fec84e5a1922",
+    "assigned_name": "Anh Quang",
+    "auto_assigned": true,
+    "candidates": [
+      {
+        "person_id": "4a86d62d-4e64-4c7d-aec7-fec84e5a1922",
+        "full_name": "Anh Quang",
+        "similarity": 0.9756254939770016
+      }
+    ]
+  }
+]

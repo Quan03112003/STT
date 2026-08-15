@@ -3,9 +3,9 @@
 > Bản chốt schema Phase 1: **22 bảng** (17 nền tảng + 4 bộ nhớ AI + `meeting_messages`).
 > Mỗi module có sơ đồ riêng để dễ đọc; sơ đồ toàn cảnh ở cuối.
 >
-> ⬅️ [08 — Chất lượng & Rủi ro](08-chat-luong-va-rui-ro.md) · [Về mục lục](../../ARCHITECTURE.md) · ➡️ [10 — Phân tích Database](10-phan-tich-database.md)
+> ⬅️ [08 — Chất lượng & Rủi ro](08-chat-luong-va-rui-ro.md) · [Về mục lục](../ARCHITECTURE.md) · ➡️ [10 — Phân tích Database](10-phan-tich-database.md)
 >
-> Định nghĩa cột chi tiết: [database.md](../../database.md) · Câu lệnh tạo bảng mới: [06 §5](06-luu-tru-va-schema.md)
+> Định nghĩa cột chi tiết: [database.md](../../database/database.md) · Câu lệnh tạo bảng mới: [06 §5](06-luu-tru-va-schema.md)
 
 ---
 
@@ -459,6 +459,6 @@ tin nhắn xoá nhầm là chuyện thường, còn transcript/fact thì xoá th
 ## Đọc tiếp
 
 - [06 — Lưu trữ & Schema](06-luu-tru-va-schema.md) — câu lệnh `CREATE TABLE` đầy đủ
-- [database.md](../../database.md) — định nghĩa cột chi tiết 17 bảng có sẵn
+- [database.md](../../database/database.md) — định nghĩa cột chi tiết 17 bảng có sẵn
 - [10 — Phân tích Database](10-phan-tich-database.md) — bảng nào để làm gì, cột nào quan trọng
 - [07 — Lộ trình](07-lo-trinh-trien-khai.md) — bước nào tạo bảng nào

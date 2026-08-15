@@ -3,7 +3,7 @@
 > Hai bảo chứng biến dự án từ "demo chạy được" thành "sản phẩm bảo vệ được trước hội đồng",
 > và bảng rủi ro cần canh.
 >
-> ⬅️ [07 — Lộ trình](07-lo-trinh-trien-khai.md) · [Về mục lục](../../ARCHITECTURE.md) · ➡️ [09 — Sơ đồ Database](09-so-do-database.md)
+> ⬅️ [07 — Lộ trình](07-lo-trinh-trien-khai.md) · [Về mục lục](../ARCHITECTURE.md) · ➡️ [09 — Sơ đồ Database](09-so-do-database.md)
 
 ---
 
@@ -58,4 +58,4 @@ lượng. Đừng gộp nó vào "sẽ sửa sau".
 ## Đọc tiếp
 
 - [09 — Sơ đồ Database](09-so-do-database.md)
-- [Về mục lục](../../ARCHITECTURE.md)
+- [Về mục lục](../ARCHITECTURE.md)

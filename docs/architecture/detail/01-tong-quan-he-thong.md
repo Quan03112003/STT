@@ -3,7 +3,7 @@
 > Ranh giới công việc giữa hai người, ba nguồn âm thanh, và hai luồng dữ liệu ngược chiều nhau.
 > Đây là tài liệu nên đọc đầu tiên.
 >
-> ⬅️ [Về mục lục](../../ARCHITECTURE.md) · ➡️ [02 — LLM & Provider](02-llm-provider.md)
+> ⬅️ [Về mục lục](../ARCHITECTURE.md) · ➡️ [02 — LLM & Provider](02-llm-provider.md)
 
 ---
 

@@ -1,7 +1,7 @@
 # Database Design — Phase 1
 
 > **Trạng thái:** ĐÃ HIỆN THỰC HÓA — **22 bảng** (17 nền tảng + 4 bộ nhớ AI + `meeting_messages`).
-> Sơ đồ ER theo từng module dễ đọc hơn: [`docs/architecture/09-so-do-database.md`](docs/architecture/09-so-do-database.md).
+> Sơ đồ ER theo từng module dễ đọc hơn: [`docs/architecture/09-so-do-database.md`](../architecture/detail/09-so-do-database.md).
 > **Nguồn:** bám sát `.claude/claude.md` (phạm vi Phase 1). Mọi thứ ngoài Phase 1 → không đưa vào đây.
 > **DB:** PostgreSQL (Neon) · ORM: SQLAlchemy `DeclarativeBase` · Migration: Alembic.
 
@@ -784,7 +784,7 @@ alembic check                             # model và migration đã khớp chư
 > migration của develop. Nhánh nào thêm migration mới phải nối sau `d7e9a3c25b18`, nếu
 > không alembic sẽ có 2 head và `upgrade` báo lỗi.
 
-**Việc còn lại với DB** (làm theo lộ trình ở [`docs/architecture/07-lo-trinh-trien-khai.md`](docs/architecture/07-lo-trinh-trien-khai.md)):
+**Việc còn lại với DB** (làm theo lộ trình ở [`docs/architecture/07-lo-trinh-trien-khai.md`](../architecture/detail/07-lo-trinh-trien-khai.md)):
 
 | Việc | Khi nào |
 |---|---|

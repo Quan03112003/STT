@@ -3,13 +3,13 @@
 > Tính năng khác biệt lớn nhất, và cũng là thứ dễ đánh mất nhất.
 > Làm hai cấp: trích dẫn **text** trước, trích dẫn **nghe được** sau.
 >
-> ⬅️ [02 — LLM & Provider](02-llm-provider.md) · [Về mục lục](../../ARCHITECTURE.md) · ➡️ [04 — Multi-Agent](04-multi-agent.md)
+> ⬅️ [02 — LLM & Provider](02-llm-provider.md) · [Về mục lục](../ARCHITECTURE.md) · ➡️ [04 — Multi-Agent](04-multi-agent.md)
 
 ---
 
 ## 1. Vấn đề đang có trong code
 
-[`transcription.py:234`](../../src/services/transcription.py):
+[`transcription.py:234`](../../../src/services/transcription.py):
 
 ```python
 text = " ".join(segment.text.strip() for segment in segments).strip()
@@ -166,7 +166,7 @@ Chỉ khi có đúng một file trộn sẵn thì mới cần speaker diarizatio
 ### 5.4 Schema — đã làm
 
 Hai cột đã thêm vào `transcript_segments`
-([migration `b3c7e1a94f22`](../../alembic/versions/20260806_1200_b3c7e1a94f22_add_speaker_to_transcript_segments.py)):
+([migration `b3c7e1a94f22`](../../../alembic/versions/20260806_1200_b3c7e1a94f22_add_speaker_to_transcript_segments.py)):
 
 ```sql
 speaker_label    varchar(255)   -- "Nam" | NULL

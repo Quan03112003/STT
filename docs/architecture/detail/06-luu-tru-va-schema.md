@@ -2,7 +2,7 @@
 
 > Tài liệu gốc lưu ở đâu, bản tóm tắt lưu ở đâu, giữ bao lâu, và các bảng cần thêm.
 >
-> ⬅️ [05 — RAG & Truy hồi](05-rag-va-truy-hoi.md) · [Về mục lục](../../ARCHITECTURE.md) · ➡️ [07 — Lộ trình](07-lo-trinh-trien-khai.md)
+> ⬅️ [05 — RAG & Truy hồi](05-rag-va-truy-hoi.md) · [Về mục lục](../ARCHITECTURE.md) · ➡️ [07 — Lộ trình](07-lo-trinh-trien-khai.md)
 
 ---
 
@@ -60,7 +60,7 @@ Chỉ có **hai kho**, ranh giới rất rõ:
 
 > **Chú ý cột dùng chung**: `messages.content` chứa text nếu `type=text`, chứa **transcript**
 > nếu `type=voice`. Thiết kế này đã có sẵn trong
-> [`chat.py:70`](../../src/db/models/chat.py) và nó **đúng** — nhờ vậy tìm kiếm và RAG xử lý
+> [`chat.py:70`](../../../src/db/models/chat.py) và nó **đúng** — nhờ vậy tìm kiếm và RAG xử lý
 > hai loại tin nhắn y hệt nhau, không cần rẽ nhánh.
 
 ---
@@ -110,7 +110,7 @@ Bảng hiện có (`transcript_segments`, `messages`, `audio_jobs`, `plans`) gi�
 
 ### 5.1 Đã làm — nhãn người nói
 
-Migration [`b3c7e1a94f22`](../../alembic/versions/20260806_1200_b3c7e1a94f22_add_speaker_to_transcript_segments.py)
+Migration [`b3c7e1a94f22`](../../../alembic/versions/20260806_1200_b3c7e1a94f22_add_speaker_to_transcript_segments.py)
 đã thêm 2 cột vào `transcript_segments`:
 
 ```sql
@@ -204,4 +204,4 @@ Chi phí gần bằng 0, nhưng frontend hiện được tiến trình thật th
 ## Đọc tiếp
 
 - [07 — Lộ trình](07-lo-trinh-trien-khai.md) — bước nào tạo bảng nào
-- [database.md](../../database.md) — schema chi tiết 17 bảng hiện có
+- [database.md](../../database/database.md) — schema chi tiết 17 bảng hiện có
