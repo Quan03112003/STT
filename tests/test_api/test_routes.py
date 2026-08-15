@@ -12,7 +12,7 @@ async def test_health(client):
 @pytest.mark.asyncio
 async def test_chat_empty_message(client):
     response = await client.post("/api/v1/chat", json={"message": ""})
-    assert response.status_code == 422  # Validation error
+    assert response.status_code == 401  # RAG chat bắt buộc đăng nhập
 
 
 @pytest.mark.asyncio

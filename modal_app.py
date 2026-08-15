@@ -1,90 +1,253 @@
-"""PhoWhisper chạy trên GPU thuê của Modal — dùng để ĐO thời gian, chưa nối vào backend.
+"""PhoWhisper (GPU) + sherpa diarization (CPU) trên Modal — pipeline voice đầy đủ.
 
+    modal deploy modal_app.py
     modal run modal_app.py --audio data/mock/hop.mp3
 
-VÌ SAO CÓ FILE NÀY: máy Mac (M1) không chạy được GPU cho faster-whisper — CTranslate2 chỉ
-hỗ trợ CPU và CUDA, không có Metal/MPS. Muốn biết PhoWhisper trên GPU nhanh cỡ nào thì phải
-mượn GPU ở đâu đó. Xem `docs/architecture/11-han-che-va-huong-mo-rong.md` §1b.
-
-FILE NÀY CỐ Ý ĐỘC LẬP VỚI `src/`
-Không import gì từ `src.services.transcription` dù có sẵn `collect_timed_words()` ở đó, vì
-kéo nó vào là kéo theo cả `src.config` (đọc .env), `noisereduce`, `scipy`... vào container.
-Đổi lại phải chép lại ~15 dòng gom từ. Chấp nhận đánh đổi đó để container chỉ cần đúng
-`faster-whisper`, build nhanh và không phụ thuộc cấu hình máy local.
-
-ĐỌC SỐ ĐO THẾ NÀO — ba con số tách bạch, đừng gộp:
-    t_gpu     : thời gian model chạy thật, ĐO BÊN TRONG container. Đây là con số trả lời
-                câu hỏi "GPU nhanh cỡ nào", so trực tiếp được với CPU.
-    t_nap     : nạp model vào VRAM. Chỉ tốn ở container lạnh, các lần sau bằng 0.
-    t_tong    : tính từ máy bạn — gồm cả truyền file lên/xuống. Đây mới là thứ người dùng
-                cuối cảm nhận được.
+Độc lập với `src/`: image chỉ cần faster-whisper + sherpa-onnx + numpy.
 """
 
+from __future__ import annotations
+
+import tarfile
+import tempfile
+import threading
 import time
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import modal
 
-# Ảnh nền có sẵn cuDNN 9 — CTranslate2 >= 4.5 bắt buộc cần. Dùng debian_slim rồi pip
-# nvidia-cudnn-cu12 cũng được, nhưng phải tự chỉnh LD_LIBRARY_PATH cho trình liên kết
-# động thấy .so; lấy ảnh có sẵn thì bớt một chỗ dễ hỏng.
 CUDA_IMAGE = "nvidia/cuda:12.6.2-cudnn-runtime-ubuntu22.04"
-
 MODEL = "diepho/PhoWhisper-medium-ct2"
-GPU = "T4"  # rẻ nhất, đủ cho medium int8_float16. Đổi "L4"/"A10G" nếu muốn so thêm.
+GPU = "T4"
+SAMPLE_RATE = 16000
+DIAR_DIR = "/models/diarization"
+SEG_MODEL = f"{DIAR_DIR}/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"
+EMB_MODEL = f"{DIAR_DIR}/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+SEG_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+    "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"
+)
+EMB_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+    "speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
+)
 
 
-def _tai_model() -> None:
-    """Tải sẵn weights vào ảnh lúc build, để container lạnh không phải tải 3 GB từ HuggingFace."""
+def _tai_whisper() -> None:
     from faster_whisper import WhisperModel
 
     WhisperModel(MODEL, device="cpu", compute_type="int8")
 
 
+def _tai_diarization() -> None:
+    out = Path(DIAR_DIR)
+    out.mkdir(parents=True, exist_ok=True)
+    emb = Path(EMB_MODEL)
+    if not emb.is_file():
+        urllib.request.urlretrieve(EMB_URL, emb)
+    seg = Path(SEG_MODEL)
+    if not seg.is_file():
+        archive = out / "seg.tar.bz2"
+        urllib.request.urlretrieve(SEG_URL, archive)
+        with tarfile.open(archive, "r:bz2") as tar:
+            tar.extractall(out)
+        archive.unlink(missing_ok=True)
+
+
 image = (
     modal.Image.from_registry(CUDA_IMAGE, add_python="3.11")
-    .pip_install("faster-whisper>=1.1.0")
-    .run_function(_tai_model)
+    .pip_install("faster-whisper>=1.1.0", "sherpa-onnx>=1.10.0", "numpy")
+    .run_function(_tai_whisper)
+    .run_function(_tai_diarization)
 )
 
 app = modal.App("p034-stt-gpu", image=image)
 
 
-@app.cls(gpu=GPU, image=image, scaledown_window=300)
+def _speaker_at(t: float, segs: list[dict]) -> str | None:
+    for s in segs:
+        if s["start"] <= t < s["end"]:
+            return s["speaker"]
+    return None
+
+
+def _nearest_speaker(t: float, segs: list[dict]) -> str:
+    if not segs:
+        return "SPEAKER_00"
+    best = segs[0]
+    best_d = abs(t - (best["start"] + best["end"]) / 2)
+    for s in segs:
+        if t < s["start"]:
+            d = s["start"] - t
+        elif t >= s["end"]:
+            d = t - s["end"]
+        else:
+            return s["speaker"]
+        if d < best_d:
+            best_d = d
+            best = s
+    return best["speaker"]
+
+
+def _assign_turns(words: list[dict], diar: list[dict], merge_gap_s: float) -> list[dict]:
+    if not words:
+        return []
+    labeled = []
+    for w in words:
+        mid = (float(w["start"]) + float(w["end"])) / 2
+        sp = _speaker_at(mid, diar) or _nearest_speaker(mid, diar)
+        labeled.append((sp, w))
+
+    turns: list[dict] = []
+    cur_sp, buf = labeled[0][0], [labeled[0][1]["text"]]
+    t0, t1 = float(labeled[0][1]["start"]), float(labeled[0][1]["end"])
+    for sp, w in labeled[1:]:
+        ws, we = float(w["start"]), float(w["end"])
+        if sp == cur_sp and (ws - t1) <= merge_gap_s:
+            buf.append(w["text"])
+            t1 = max(t1, we)
+            continue
+        text = " ".join(x for x in buf if x).strip()
+        if text:
+            turns.append(
+                {
+                    "speaker": cur_sp,
+                    "text": text,
+                    "start": t0,
+                    "duration": max(0.0, t1 - t0),
+                }
+            )
+        cur_sp, buf, t0, t1 = sp, [w["text"]], ws, we
+    text = " ".join(x for x in buf if x).strip()
+    if text:
+        turns.append(
+            {
+                "speaker": cur_sp,
+                "text": text,
+                "start": t0,
+                "duration": max(0.0, t1 - t0),
+            }
+        )
+    return turns
+
+
+def _merge_same(segs: list[dict], gap_s: float) -> list[dict]:
+    if not segs:
+        return []
+    ordered = sorted(segs, key=lambda s: (s["start"], s["end"]))
+    out = [dict(ordered[0])]
+    for s in ordered[1:]:
+        last = out[-1]
+        if s["speaker"] == last["speaker"] and s["start"] - last["end"] <= gap_s:
+            last["end"] = max(last["end"], s["end"])
+        else:
+            out.append(dict(s))
+    return out
+
+
+def _prune_short(segs: list[dict], min_sec: float, min_ratio: float, gap_s: float) -> list[dict]:
+    if not segs or (min_sec <= 0 and min_ratio <= 0):
+        return segs
+    dur: dict[str, float] = {}
+    for s in segs:
+        dur[s["speaker"]] = dur.get(s["speaker"], 0.0) + max(0.0, s["end"] - s["start"])
+    total = sum(dur.values()) or 1.0
+    floor = max(min_sec, total * min_ratio)
+    keep = {sp for sp, d in dur.items() if d >= floor}
+    if not keep:
+        keep = {max(dur, key=dur.get)}
+    if len(keep) == len(dur):
+        return _renumber(segs)
+
+    remapped = []
+    for i, s in enumerate(segs):
+        if s["speaker"] in keep:
+            remapped.append(dict(s))
+            continue
+        prev = next((x for x in reversed(remapped) if x["speaker"] in keep), None)
+        nxt = next((x for x in segs[i + 1 :] if x["speaker"] in keep), None)
+        if prev and nxt:
+            target = (
+                prev["speaker"]
+                if (s["start"] - prev["end"]) <= (nxt["start"] - s["end"])
+                else nxt["speaker"]
+            )
+        elif prev:
+            target = prev["speaker"]
+        elif nxt:
+            target = nxt["speaker"]
+        else:
+            target = next(iter(keep))
+        remapped.append({"speaker": target, "start": s["start"], "end": s["end"]})
+    return _renumber(_merge_same(remapped, gap_s))
+
+
+def _renumber(segs: list[dict]) -> list[dict]:
+    order: dict[str, str] = {}
+    out = []
+    for s in segs:
+        if s["speaker"] not in order:
+            order[s["speaker"]] = f"SPEAKER_{len(order):02d}"
+        out.append(
+            {
+                "speaker": order[s["speaker"]],
+                "start": s["start"],
+                "end": s["end"],
+            }
+        )
+    return out
+
+
+@app.cls(gpu=GPU, image=image, scaledown_window=300, timeout=7200)
 class PhoWhisperGPU:
     @modal.enter()
     def nap(self) -> None:
-        """Chạy MỘT LẦN mỗi container. Model nằm lại trong VRAM cho các lần gọi sau."""
+        import sherpa_onnx
         from faster_whisper import WhisperModel
 
         t0 = time.perf_counter()
         self.model = WhisperModel(MODEL, device="cuda", compute_type="int8_float16")
         self.t_nap = time.perf_counter() - t0
-        # Đếm để biết lần gọi này là container lạnh hay đã ấm — không có cờ này thì
-        # số đo cold/warm lẫn vào nhau và mất hết ý nghĩa.
         self.so_lan_goi = 0
 
-    def _chay(self, audio_bytes: bytes, beam_size: int):
-        """Lõi dùng chung cho cả `transcribe` (trả 1 lần) lẫn `transcribe_stream` (trả dần).
+        config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
+            segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+                pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
+                    model=SEG_MODEL
+                ),
+                num_threads=4,
+            ),
+            embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+                model=EMB_MODEL,
+                num_threads=4,
+            ),
+            clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.72),
+            min_duration_on=0.4,
+            min_duration_off=0.6,
+        )
+        if not config.validate():
+            raise RuntimeError("cấu hình diarization Modal không hợp lệ")
+        self._diar_base = config
 
-        Là generator: yield từng mốc tiến độ, cuối cùng yield dict kết quả. Nhờ vậy hai
-        method public không phải chép lại logic, và bản đo `modal run` vẫn giữ nguyên.
-        """
-        import tempfile
+    def _engine(self, num_speakers: int, threshold: float):
+        import sherpa_onnx
 
-        from faster_whisper.audio import decode_audio
+        n = num_speakers if num_speakers and num_speakers >= 1 else -1
+        config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
+            segmentation=self._diar_base.segmentation,
+            embedding=self._diar_base.embedding,
+            clustering=sherpa_onnx.FastClusteringConfig(
+                num_clusters=n,
+                threshold=threshold,
+            ),
+            min_duration_on=0.4,
+            min_duration_off=0.6,
+        )
+        return sherpa_onnx.OfflineSpeakerDiarization(config)
 
-        lan_dau = self.so_lan_goi == 0
-        self.so_lan_goi += 1
-
-        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
-            f.write(audio_bytes)
-            path = f.name
-
-        t0 = time.perf_counter()
-        audio = decode_audio(path, sampling_rate=16000)
-        t_decode = time.perf_counter() - t0
-        do_dai = len(audio) / 16000
-
+    def _chay_stt(self, audio, beam_size: int, on_pt):
         t0 = time.perf_counter()
         segments, _ = self.model.transcribe(
             audio,
@@ -95,29 +258,97 @@ class PhoWhisperGPU:
             temperature=0.0,
             condition_on_previous_text=False,
             no_speech_threshold=0.5,
-            word_timestamps=True,  # BẮT BUỘC — cần để ghép với diarization
+            word_timestamps=True,
         )
-
-        # transcribe() trả generator: đoạn chỉ thực sự được giải mã khi ta duyệt tới.
-        # Mốc `segment.end` chính là vị trí đã xử lý trên trục thời gian -> tiến độ THẬT,
-        # không phải ước lượng theo thời gian trôi.
-        tu = []
-        moc_cuoi = -1
+        do_dai = len(audio) / SAMPLE_RATE
+        words = []
+        moc = -1
         for s in segments:
             for w in s.words or []:
-                tu.append({"text": w.word.strip(), "start": float(w.start), "end": float(w.end)})
+                words.append(
+                    {
+                        "text": w.word.strip(),
+                        "start": float(w.start),
+                        "end": float(w.end),
+                    }
+                )
+            if do_dai > 0 and on_pt:
+                pt = min(99, int(float(s.end) * 100 / do_dai))
+                if pt > moc:
+                    moc = pt
+                    on_pt(pt)
+        return words, do_dai, time.perf_counter() - t0
+
+    def _chay_diarize(self, audio, num_speakers: int, threshold: float, merge_gap_s: float, on_pt):
+        t0 = time.perf_counter()
+        engine = self._engine(num_speakers, threshold)
+
+        def _cb(done: int, total: int) -> int:
+            if on_pt and total > 0:
+                on_pt(min(99, int(done * 100 / total)))
+            return 0
+
+        raw = engine.process(audio, callback=_cb).sort_by_start_time()
+        segs = [
+            {
+                "speaker": f"SPEAKER_{int(r.speaker):02d}",
+                "start": float(r.start),
+                "end": float(r.end),
+            }
+            for r in raw
+            if float(r.end) - float(r.start) >= 0.4
+        ]
+        segs = _merge_same(segs, merge_gap_s)
+        fixed = num_speakers is not None and num_speakers >= 1
+        if fixed:
+            segs = _renumber(segs)
+        else:
+            segs = _prune_short(segs, min_sec=8.0, min_ratio=0.04, gap_s=merge_gap_s)
+        if on_pt:
+            on_pt(100)
+        return segs, time.perf_counter() - t0
+
+    def _chay(self, audio_bytes: bytes, beam_size: int):
+        from faster_whisper.audio import decode_audio
+
+        lan_dau = self.so_lan_goi == 0
+        self.so_lan_goi += 1
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+        t0 = time.perf_counter()
+        audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+        t_decode = time.perf_counter() - t0
+        do_dai = len(audio) / SAMPLE_RATE
+        t0 = time.perf_counter()
+        words = []
+        moc = -1
+        segments, _ = self.model.transcribe(
+            audio,
+            language="vi",
+            vad_filter=True,
+            vad_parameters={"min_silence_duration_ms": 400},
+            beam_size=beam_size,
+            temperature=0.0,
+            condition_on_previous_text=False,
+            no_speech_threshold=0.5,
+            word_timestamps=True,
+        )
+        for s in segments:
+            for w in s.words or []:
+                words.append(
+                    {"text": w.word.strip(), "start": float(w.start), "end": float(w.end)}
+                )
             if do_dai > 0:
                 pt = min(99, int(float(s.end) * 100 / do_dai))
-                if pt > moc_cuoi:  # chỉ báo khi số thực sự tăng, đỡ spam
-                    moc_cuoi = pt
+                if pt > moc:
+                    moc = pt
                     yield {"loai": "tien_do", "phan_tram": pt}
-
         t_gpu = time.perf_counter() - t0
-
         yield {
             "loai": "ket_qua",
-            "words": tu,
-            "text": " ".join(w["text"] for w in tu),
+            "words": words,
+            "text": " ".join(w["text"] for w in words),
             "audio_duration_s": do_dai,
             "t_gpu_s": t_gpu,
             "t_decode_s": t_decode,
@@ -127,9 +358,80 @@ class PhoWhisperGPU:
             "beam_size": beam_size,
         }
 
+    def _pipeline(
+        self,
+        audio_bytes: bytes,
+        beam_size: int,
+        num_speakers: int,
+        cluster_threshold: float,
+        merge_gap_s: float,
+    ):
+        from faster_whisper.audio import decode_audio
+
+        lan_dau = self.so_lan_goi == 0
+        self.so_lan_goi += 1
+
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+
+        audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+        tien_do = {"stt": 0, "diarize": 0}
+        khoa = threading.Lock()
+
+        def dat(ten: str):
+            def ghi(pt: int) -> None:
+                with khoa:
+                    tien_do[ten] = int(pt)
+
+            return ghi
+
+        t_wall0 = time.perf_counter()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_stt = pool.submit(self._chay_stt, audio, beam_size, dat("stt"))
+            fut_diar = pool.submit(
+                self._chay_diarize,
+                audio,
+                num_speakers,
+                cluster_threshold,
+                merge_gap_s,
+                dat("diarize"),
+            )
+            # Stream progress while waiting
+            while not (fut_stt.done() and fut_diar.done()):
+                with khoa:
+                    yield {
+                        "loai": "tien_do",
+                        "stt": tien_do["stt"],
+                        "diarize": tien_do["diarize"],
+                    }
+                time.sleep(0.4)
+            words, audio_dur, stt_s = fut_stt.result()
+            diar, diarize_s = fut_diar.result()
+        wall_s = time.perf_counter() - t_wall0
+
+        with khoa:
+            yield {"loai": "tien_do", "stt": 100, "diarize": 100}
+
+        turns = _assign_turns(words, diar, merge_gap_s)
+        yield {
+            "loai": "ket_qua",
+            "turns": turns,
+            "diarization": diar,
+            "words": words,
+            "text": " ".join(w["text"] for w in words),
+            "audio_duration_s": audio_dur,
+            "stt_s": stt_s,
+            "diarize_s": diarize_s,
+            "wall_s": wall_s,
+            "parallel": True,
+            "container_lanh": lan_dau,
+            "gpu": GPU,
+            "t_nap_model_s": self.t_nap if lan_dau else 0.0,
+        }
+
     @modal.method()
     def transcribe(self, audio_bytes: bytes, beam_size: int = 5) -> dict:
-        """Trả kết quả một lần. Dùng cho `modal run` đo tốc độ."""
         for buoc in self._chay(audio_bytes, beam_size):
             if buoc["loai"] == "ket_qua":
                 return buoc
@@ -137,34 +439,38 @@ class PhoWhisperGPU:
 
     @modal.method()
     def transcribe_stream(self, audio_bytes: bytes, beam_size: int = 5):
-        """Trả dần tiến độ rồi tới kết quả — gọi từ client bằng `.remote_gen()`.
-
-        Backend dùng bản này để vẽ thanh tiến trình; không có nó thì STT chỉ là một cú gọi
-        im lặng kéo dài, giao diện chẳng biết đang tới đâu.
-        """
         yield from self._chay(audio_bytes, beam_size)
+
+    @modal.method()
+    def pipeline_stream(
+        self,
+        audio_bytes: bytes,
+        beam_size: int = 5,
+        num_speakers: int = -1,
+        cluster_threshold: float = 0.72,
+        merge_gap_s: float = 0.8,
+    ):
+        yield from self._pipeline(
+            audio_bytes,
+            beam_size,
+            num_speakers,
+            cluster_threshold,
+            merge_gap_s,
+        )
 
 
 @app.local_entrypoint()
-def main(audio: str, beam_size: int = 5, lan: int = 2) -> None:
-    """Gọi `lan` lần liên tiếp: lần đầu container lạnh, các lần sau ấm."""
-    from pathlib import Path
-
+def main(audio: str, beam_size: int = 5, lan: int = 1) -> None:
     du_lieu = Path(audio).read_bytes()
-    print(f"file: {audio} · {len(du_lieu) / 1024 / 1024:.1f} MB · beam={beam_size} · gpu={GPU}\n")
-
+    print(f"file: {audio} · {len(du_lieu) / 1024 / 1024:.1f} MB · beam={beam_size}\n")
     may = PhoWhisperGPU()
     for i in range(1, lan + 1):
         t0 = time.perf_counter()
-        r = may.transcribe.remote(du_lieu, beam_size=beam_size)
-        t_tong = time.perf_counter() - t0
-
-        nhan = "LẠNH" if r["container_lanh"] else "ấm"
-        print(f"--- lần {i} ({nhan}) ---")
-        print(f"  audio                : {r['audio_duration_s']:7.1f}s")
-        print(f"  nạp model vào VRAM   : {r['t_nap_model_s']:7.1f}s")
-        print(f"  decode audio         : {r['t_decode_s']:7.1f}s")
-        print(f"  CHẠY GPU             : {r['t_gpu_s']:7.1f}s   <-- con số cần")
-        print(f"  tổng (gồm truyền file): {t_tong:6.1f}s")
-        print(f"  tỉ lệ so thời gian thật: {r['t_gpu_s'] / r['audio_duration_s']:.3f}x")
-        print(f"  số từ                : {len(r['words'])}\n")
+        kq = None
+        for buoc in may.pipeline_stream.remote_gen(du_lieu, beam_size=beam_size):
+            if buoc.get("loai") == "tien_do":
+                print(f"  tiến độ stt={buoc.get('stt')}% diarize={buoc.get('diarize')}%")
+            else:
+                kq = buoc
+        assert kq is not None
+        print(f"--- lần {i} --- wall={time.perf_counter() - t0:.1f}s turns={len(kq['turns'])}")

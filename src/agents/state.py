@@ -11,6 +11,8 @@ class AgentState(TypedDict, total=False):
     """
 
     query: str
+    rewritten: str
+    history: str
     context: str
     analysis: str
     response: str

@@ -36,6 +36,9 @@ export interface AudioJob {
    */
   progress_stt: number | null;
   progress_diarize: number | null;
+
+  /** Số người nói đã chọn khi nhận dạng; null = tự nhận dạng. */
+  num_speakers: number | null;
 }
 
 
@@ -79,6 +82,8 @@ export interface AudioPlaybackUrl {
 
 export interface CitationItem {
   quote: string;
+  /** Lời nói GỐC (PhoWhisper, chưa qua LLM) — null nếu nguồn không phải transcript_segment. */
+  text_raw?: string | null;
   start_ms: number;
   end_ms: number;
 }

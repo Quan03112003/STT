@@ -120,9 +120,15 @@ manager = ChatConnectionManager()
 )
 async def create_chat(
     request: ChatRequest,
+    db: DbSession,
+    user: CurrentUser,
 ) -> ChatResponse:
     return await chat_service.handle_chat(
-        request.message
+        request.message,
+        db=db,
+        user_id=user.id,
+        conversation_id=request.conversation_id,
+        job_id=request.job_id,
     )
 
 

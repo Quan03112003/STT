@@ -234,8 +234,19 @@ export const api = {
    * Hai hàm `start*` chỉ ĐẶT LỆNH — backend trả 202 ngay rồi chạy nền,
    * không chờ STT/LLM xong. Phải poll `getVoiceJob` để biết lúc nào xong.
    */
-  startTranscribe: async (jobId: string) =>
-    apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}/transcribe`, { method: "POST" }),
+  startTranscribe: async (
+    jobId: string,
+    numSpeakers?: number | null,
+  ) => {
+    const q =
+      numSpeakers != null && Number.isFinite(numSpeakers)
+        ? `?num_speakers=${Math.trunc(numSpeakers)}`
+        : "";
+    return apiFetch<AudioJob>(
+      `/api/v1/voice/jobs/${jobId}/transcribe${q}`,
+      { method: "POST" },
+    );
+  },
 
   getVoiceTranscript: async (jobId: string) =>
     apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/transcript`),
@@ -326,9 +337,17 @@ sendVoiceMessage: async (
    */
   googleLoginUrl: () => `${API_BASE_URL}/api/v1/auth/google/login`,
 
-  sendChat: async (message: string) => USE_MOCK
-    ? (await wait(650), { response: `Tôi đã nhận được: “${message}”. Tôi có thể tóm tắt, rút ra việc cần làm hoặc tạo kế hoạch từ nội dung này.`, analysis: "mock" })
-    : apiFetch<ChatResponse>("/api/v1/chat", { method: "POST", body: JSON.stringify({ message }) }),
+  // KHÔNG gate theo USE_MOCK: /api/v1/chat là endpoint thật, hỗ trợ cả chat chung lẫn
+  // chat theo file (job_id) — không giống getContacts/admin/* vẫn thật sự chưa có backend.
+  sendChat: async (message: string, opts?: { jobId?: string; conversationId?: string }): Promise<ChatResponse> =>
+    apiFetch<ChatResponse>("/api/v1/chat", {
+      method: "POST",
+      body: JSON.stringify({
+        message,
+        ...(opts?.jobId ? { job_id: opts.jobId } : {}),
+        ...(opts?.conversationId ? { conversation_id: opts.conversationId } : {}),
+      }),
+    }),
 
   transcribeFile: async (file: File) => {
     if (USE_MOCK) {
