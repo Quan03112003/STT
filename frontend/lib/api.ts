@@ -629,11 +629,12 @@ sendVoiceMessage: async (
       body: form,
     });
   },
-  /** Lưu MP3 mic riêng (1 người = 1 file), không STT. */
-  uploadSpeakerMp3: async (id: string, audio: Blob) => {
+  /** Lưu MP3 mic riêng (1 người = 1 file) + STT start_ms/end_ms. */
+  uploadSpeakerMp3: async (id: string, audio: Blob, offsetMs = 0) => {
     const form = new FormData();
     form.append("audio", audio, `speaker-${id}.webm`);
-    return apiFetch<MeetingSpeakerRecording>(`/api/v1/meetings/${id}/speakers/audio`, {
+    const qs = offsetMs > 0 ? `?offset_ms=${offsetMs}` : "";
+    return apiFetch<MeetingSpeakerRecording>(`/api/v1/meetings/${id}/speakers/audio${qs}`, {
       method: "POST",
       body: form,
     });

@@ -62,6 +62,8 @@ export type MeetingSpeakerRecording = {
   download_url: string;
   file_size_bytes: number | null;
   filename: string;
+  start_ms: number;
+  end_ms: number;
 };
 
 export type MeetingTranscriptSpeaker = {
