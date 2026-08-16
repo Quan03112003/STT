@@ -53,6 +53,7 @@ class Message(CreatedAtMixin, Base):
     __table_args__ = (
         # load lịch sử phân trang: mới nhất trước
         Index("ix_messages_conversation_created", "conversation_id", "created_at"),
+        Index("ux_messages_audio_job_id", "audio_job_id", unique=True),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -70,6 +71,13 @@ class Message(CreatedAtMixin, Base):
     content: Mapped[str | None] = mapped_column(Text, nullable=True)
     audio_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)  # R2 key, chỉ khi type=voice
     audio_duration_sec: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Voice message dùng chung AudioJob với trang Voice Intelligence: upload một lần,
+    # PhoWhisper/tóm tắt/facts chạy cùng pipeline và vẫn truy ngược được đúng hội thoại.
+    audio_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid,
+        ForeignKey("audio_jobs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # soft delete
 
     conversation: Mapped["Conversation"] = relationship(back_populates="messages")

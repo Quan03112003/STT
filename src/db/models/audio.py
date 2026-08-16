@@ -128,6 +128,10 @@ class AudioJob(CreatedAtMixin, Base):
     # còn `TranscriptSegment.needs_review=True` — job thường không đổi hành vi.
     for_contract: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
+    # Danh sách tên riêng/mã/thuật ngữ do user cung cấp để bias PhoWhisper.
+    # Giới hạn 180 ký tự / 6 cụm ở API và thêm lần nữa trước khi gửi tới model.
+    stt_hotwords: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     segments: Mapped[list["TranscriptSegment"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",

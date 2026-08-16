@@ -134,6 +134,7 @@ def _to_response(
         progress_diarize=job.progress_diarize,
         num_speakers=job.num_speakers,
         for_contract=job.for_contract,
+        stt_hotwords=job.stt_hotwords,
     )
 
 

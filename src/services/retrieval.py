@@ -113,18 +113,20 @@ def dieu_kien_acl(
             Fact.source_id.in_(job_cua_toi),
         ),
     )
-    if conversation_id is not None:
-        # Fact audio_job chưa gắn conversation_id — vẫn được xem trong hội thoại của chính user.
-        acl = and_(
+    if job_id is not None:
+        return and_(
             acl,
-            or_(
-                Fact.conversation_id == conversation_id,
-                and_(
-                    Fact.source_type == FactSourceType.AUDIO_JOB.value,
-                    Fact.conversation_id.is_(None),
-                ),
-            ),
+            Fact.source_type == FactSourceType.AUDIO_JOB.value,
+            Fact.source_id == job_id,
         )
+    if conversation_id is not None:
+        # Chat bên cạnh chỉ được đọc fact đã đóng dấu đúng hội thoại. Fact audio upload
+        # độc lập có conversation_id=NULL vẫn dùng được ở chat theo job_id, không được
+        # rơi vào mọi hội thoại của cùng user.
+        acl = and_(acl, Fact.conversation_id == conversation_id)
+    # Human-in-the-loop (đầu file docstring): fact còn chờ duyệt KHÔNG được lọt vào RAG dù
+    # qua nhánh nào — giữ điều kiện này ở LẦN RETURN CUỐI CÙNG của hàm, không phụ vào việc
+    # `conversation_id` có được truyền hay không.
     return and_(acl, Fact.needs_review.is_(False))
 
 
@@ -137,10 +139,16 @@ def retrieve_facts(
     job_id: uuid.UUID | None = None,
     limit: int = FINAL_K,
 ) -> list[RetrievedFact]:
-    """Hybrid trên Postgres; SQLite (test) = ILIKE + ACL vẫn nằm trong WHERE."""
+    """Hybrid trên Postgres; SQLite (test) = ILIKE + ACL vẫn nằm trong WHERE.
+
+    `job_id`: chỉ fact của đúng file đó — chat cạnh tóm tắt, không lẫn file khác.
+    """
     q = query.strip()
     if not q:
         return []
+
+    if job_id is not None:
+        return _facts_cua_job(db, user_id, job_id, q, limit)
 
     bind = db.get_bind()
     dialect = bind.dialect.name if bind is not None else ""
@@ -202,10 +210,6 @@ def _hybrid_postgres(
                 :job_id IS NOT NULL
                 OR :conv_id IS NULL
                 OR f.conversation_id = :conv_id
-                OR (
-                    f.source_type = 'audio_job'
-                    AND f.conversation_id IS NULL
-                )
             )
             -- Human-in-the-loop (docs/architecture/18 §1.6): fact còn chờ duyệt KHÔNG
             -- được lọt vào RAG dù qua nhánh vector hay full-text. Đặt trong CTE `allowed`
@@ -264,6 +268,32 @@ def _hybrid_postgres(
         },
     ).mappings().all()
     return [_from_mapping(r) for r in rows]
+
+
+def _facts_cua_job(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    query: str,
+    limit: int,
+) -> list[RetrievedFact]:
+    """Toàn bộ fact của 1 file (đã ACL). File ngắn → đưa hết cho LLM, không lẫn job khác."""
+    stmt = (
+        select(Fact)
+        .where(dieu_kien_acl(user_id, job_id=job_id))
+        .order_by(Fact.created_at.desc())
+        .limit(max(limit, CANDIDATE_K))
+    )
+    facts = list(db.scalars(stmt).all())
+    if not facts:
+        return []
+    q_low = query.casefold()
+    ranked: list[tuple[float, Fact]] = []
+    for i, f in enumerate(facts):
+        bonus = 2.0 if q_low and q_low in f.content.casefold() else 1.0
+        ranked.append((bonus / (i + 1), f))
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    return [_from_orm(f, score) for score, f in ranked]
 
 
 def _fallback_like(

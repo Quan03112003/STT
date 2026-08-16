@@ -12,17 +12,21 @@ import { useCallback, useEffect, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import type { ChatMessage, Message } from "@/types/chat";
 
-export function useChat(opts?: { jobId?: string | null }) {
+export function useChat(opts?: {
+  jobId?: string | null;
+  conversationId?: string | null;
+}) {
   const jobId = opts?.jobId ?? null;
+  const conversationId = opts?.conversationId ?? null;
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  /** Đổi file đang chọn (jobId) → xoá lịch sử chat cũ, tránh nhầm sự kiện giữa các file. */
+  /** Đổi file/hội thoại đang chọn → xoá lịch sử chat cũ, tránh nhầm sự kiện giữa các phiên. */
   useEffect(() => {
     setMessages([]);
     setError(null);
-  }, [jobId]);
+  }, [jobId, conversationId]);
 
   const sendMessage = useCallback(async (content: string) => {
     const text = content.trim();
@@ -41,13 +45,20 @@ export function useChat(opts?: { jobId?: string | null }) {
         content: text,
         audio_url: null,
         audio_duration_sec: null,
+        audio_job_id: null,
+        voice_processing_status: null,
+        voice_summary: null,
+        voice_error: null,
         created_at: new Date().toISOString(),
         sender_name: "Bạn",
       } satisfies ChatMessage,
     ]);
 
     try {
-      const data = await api.sendChat(text, { jobId: jobId ?? undefined });
+      const data = await api.sendChat(text, {
+        jobId: jobId ?? undefined,
+        conversationId: conversationId ?? undefined,
+      });
       setMessages((prev) => [
         ...prev,
         {
@@ -59,6 +70,10 @@ export function useChat(opts?: { jobId?: string | null }) {
           content: data.response,
           audio_url: null,
           audio_duration_sec: null,
+          audio_job_id: null,
+          voice_processing_status: null,
+          voice_summary: null,
+          voice_error: null,
           created_at: new Date().toISOString(),
           sender_name: jobId ? "AI file" : "AI Companion",
           citations: data.citations,
@@ -69,7 +84,7 @@ export function useChat(opts?: { jobId?: string | null }) {
     } finally {
       setIsLoading(false);
     }
-  }, [jobId]);
+  }, [jobId, conversationId]);
 
   return { messages, isLoading, error, sendMessage };
 }

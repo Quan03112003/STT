@@ -75,6 +75,12 @@ export interface ChatMessage {
    */
   audio_duration_sec: number | null;
 
+  /** Audio job dùng chung pipeline PhoWhisper + tóm tắt của trang Voice. */
+  audio_job_id: string | null;
+  voice_processing_status: "pending" | "processing" | "done" | "error" | null;
+  voice_summary: string | null;
+  voice_error: string | null;
+
   created_at: string;
   sender_name: string | null;
 }

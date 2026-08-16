@@ -246,13 +246,18 @@ export const api = {
   startTranscribe: async (
     jobId: string,
     numSpeakers?: number | null,
+    hotwords?: string | null,
   ) => {
-    const q =
-      numSpeakers != null && Number.isFinite(numSpeakers)
-        ? `?num_speakers=${Math.trunc(numSpeakers)}`
-        : "";
+    const params = new URLSearchParams();
+    if (numSpeakers != null && Number.isFinite(numSpeakers)) {
+      params.set("num_speakers", String(Math.trunc(numSpeakers)));
+    }
+    if (hotwords?.trim()) {
+      params.set("hotwords", hotwords.trim());
+    }
+    const query = params.size ? `?${params.toString()}` : "";
     return apiFetch<AudioJob>(
-      `/api/v1/voice/jobs/${jobId}/transcribe${q}`,
+      `/api/v1/voice/jobs/${jobId}/transcribe${query}`,
       { method: "POST" },
     );
   },

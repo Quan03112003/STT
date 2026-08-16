@@ -13,12 +13,16 @@ import uuid
 from datetime import UTC, datetime
 from io import BytesIO
 
+from redis.exceptions import RedisError
+from rq import Retry
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from src.agents.formatting import ms_to_mmss
 from src.agents.graph import agent
 from src.agents.nodes.query_rewriter import rewrite_query
-from src.agents.nodes.rag_answer import KHONG_CO_FACT, generate_rag_answer
+from src.agents.nodes.rag_answer import KHONG_CO_FACT, KHONG_CO_FACT_FILE, generate_rag_answer
+from src.config import get_settings
 from src.core.exceptions import (
     BadRequestError,
     ConflictError,
@@ -28,8 +32,9 @@ from src.core.exceptions import (
 )
 from src.core.logging import get_logger
 from src.db.enums import (
-    ClaimType,
+    AudioJobStatus,
     CitationSourceType,
+    ClaimType,
     ConversationType,
     FactSourceType,
     MessageSenderRole,
@@ -54,6 +59,7 @@ from src.models.chat import (
     SendMessageRequest,
 )
 from src.models.voice import CitationItem
+from src.queue import get_queue
 from src.services.retrieval import retrieve_facts
 from src.services.storage_service import (
     StorageError,
@@ -110,8 +116,20 @@ async def _handle_rag_chat(
         history = ""
 
     rewritten = await rewrite_query(message, history)
-    hits = retrieve_facts(db, user_id, rewritten, conversation_id=conversation_id, job_id=job_id)
+    hits = retrieve_facts(
+        db,
+        user_id,
+        rewritten,
+        conversation_id=conversation_id if job_id is None else None,
+        job_id=job_id,
+    )
+    conversation_context = (
+        _noi_dung_hoi_thoai(db, conversation_id)
+        if conversation_id is not None and job_id is None
+        else ""
+    )
 
+    mocs = _moc_audio_theo_fact(db, [h.id for h in hits])
     citation_theo_fact = _lay_citation_theo_fact(db, [h.id for h in hits])
     citations = [
         FactHit(
@@ -124,21 +142,82 @@ async def _handle_rag_chat(
         for h in hits
     ]
     analysis = f"rewritten={rewritten}; facts={len(hits)}"
+    if job_id is not None:
+        analysis += f"; job={job_id}"
+    elif conversation_id is not None:
+        analysis += f"; conversation={conversation_id}"
 
-    if not hits:
+    if not hits and not conversation_context:
         return ChatResponse(
-            response=KHONG_CO_FACT,
+            response=KHONG_CO_FACT_FILE if job_id is not None else KHONG_CO_FACT,
             analysis=analysis,
             citations=[],
         )
 
-    lines = [f"[F{i}] ({h.type}) {h.content}" for i, h in enumerate(hits, start=1)]
+    lines = []
+    for i, h in enumerate(hits, start=1):
+        start_ms, _ = mocs.get(h.id, (None, None))
+        moc = f" @{ms_to_mmss(start_ms)}" if start_ms is not None else ""
+        lines.append(f"[F{i}] ({h.type}) {h.content}{moc}")
     try:
-        response = await generate_rag_answer(rewritten, "\n".join(lines))
+        response = await generate_rag_answer(
+            rewritten,
+            "\n".join(lines),
+            chi_mot_file=job_id is not None,
+            conversation_context=conversation_context,
+            chi_mot_hoi_thoai=conversation_id is not None and job_id is None,
+        )
     except Exception as exc:
         raise ExternalServiceError(f"Agent xử lý thất bại: {exc}") from exc
 
     return ChatResponse(response=response, analysis=analysis, citations=citations)
+
+
+def _noi_dung_hoi_thoai(
+    db: Session,
+    conversation_id: uuid.UUID,
+    *,
+    max_messages: int = 40,
+    max_chars: int = 20_000,
+) -> str:
+    """Bounded evidence from exactly one conversation, including processed voice."""
+    rows = list(
+        db.scalars(
+            select(Message)
+            .where(
+                Message.conversation_id == conversation_id,
+                Message.deleted_at.is_(None),
+            )
+            .order_by(Message.created_at.desc())
+            .limit(max_messages)
+        ).all()
+    )
+    rows.reverse()
+    lines: list[str] = []
+    used = 0
+    for index, message in enumerate(rows, start=1):
+        if message.type == MessageType.VOICE:
+            job = db.get(AudioJob, message.audio_job_id) if message.audio_job_id else None
+            parts = []
+            if job is not None and job.summary_text:
+                parts.append(f"Tóm tắt voice: {job.summary_text.strip()}")
+            if message.content:
+                parts.append(f"Phiên âm voice: {message.content.strip()}")
+            content = " | ".join(parts)
+        else:
+            content = (message.content or "").strip()
+        if not content:
+            continue
+        sender = "người dùng" if message.sender_role == MessageSenderRole.USER else "AI"
+        line = f"[M{index}] {sender}: {content}"
+        remaining = max_chars - used
+        if remaining <= 0:
+            break
+        if len(line) > remaining:
+            line = line[:remaining].rstrip() + "…"
+        lines.append(line)
+        used += len(line) + 1
+    return "\n".join(lines)
 
 
 def _lich_su_ngan(db: Session, conversation_id: uuid.UUID, so_tin: int = 6) -> str:
@@ -556,6 +635,18 @@ def create_voice_message(
 
         uploaded = True
 
+        audio_job = AudioJob(
+            user_id=user_id,
+            title=f"Voice chat - {sender_name}"[:255],
+            status=AudioJobStatus.PENDING,
+            source_object_key=object_key,
+            file_size_bytes=len(audio_data),
+            duration_sec=duration_sec,
+            progress_stage="đang chờ trong hàng đợi",
+        )
+        db.add(audio_job)
+        db.flush()
+
         message = Message(
             id=message_id,
             conversation_id=conversation.id,
@@ -565,16 +656,11 @@ def create_voice_message(
             content=None,
             audio_object_key=object_key,
             audio_duration_sec=duration_sec,
+            audio_job_id=audio_job.id,
         )
 
         db.add(message)
         db.commit()
-        db.refresh(message)
-
-        return _to_message_response(
-            db,
-            message,
-        )
 
     except StorageError as exc:
         db.rollback()
@@ -602,6 +688,38 @@ def create_voice_message(
                 )
 
         raise
+
+    # Từ đây message + AudioJob đã commit. Queue lỗi không được xoá file R2 hay làm mất
+    # tin nhắn người dùng vừa gửi; helper sẽ đánh dấu job=error để frontend hiển thị.
+    _enqueue_voice_audio_job(db, audio_job)
+    db.refresh(message)
+    return _to_message_response(db, message)
+
+
+def _enqueue_voice_audio_job(db: Session, job: AudioJob) -> None:
+    """Queue the shared STT + summary pipeline without making message delivery fail."""
+    from src.services.audio_pipeline_service import process_audio_job
+
+    settings = get_settings()
+    try:
+        rq_job = get_queue().enqueue(
+            process_audio_job,
+            job.id,
+            retry=Retry(max=settings.rq_max_retry, interval=[30, 120]),
+        )
+    except RedisError as exc:
+        logger.exception("Không thể enqueue voice message audio_job %s", job.id)
+        job.status = AudioJobStatus.ERROR
+        job.progress_stage = None
+        job.error_message = f"Hàng đợi xử lý chưa sẵn sàng: {exc}"[:2000]
+        db.commit()
+        return
+
+    job.rq_job_id = rq_job.id
+    job.status = AudioJobStatus.PROCESSING
+    job.progress_stage = "đang chờ trong hàng đợi"
+    job.error_message = None
+    db.commit()
 def _find_direct_conversation_for_users(db: Session, user_id: uuid.UUID, participant_id: uuid.UUID) -> Conversation | None:
     """Tìm cuộc chat 1-1 giữa 2 user, tránh tạo trùng khi người dùng đã có hội thoại với nhau."""
     matching_ids_stmt = (
@@ -661,6 +779,28 @@ def _get_last_message(db: Session, conversation_id: uuid.UUID | None) -> Message
         .order_by(Message.created_at.desc())
         .limit(1)
     )
+
+
+def _moc_audio_theo_fact(
+    db: Session, fact_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, tuple[int | None, int | None]]:
+    """Mốc audio sớm nhất của mỗi fact — trích nguồn cho UI chat."""
+    if not fact_ids:
+        return {}
+    rows = db.scalars(
+        select(Citation)
+        .where(
+            Citation.claim_type == ClaimType.FACT,
+            Citation.claim_id.in_(fact_ids),
+        )
+        .order_by(Citation.start_ms)
+    ).all()
+    mocs: dict[uuid.UUID, tuple[int | None, int | None]] = {}
+    for row in rows:
+        if row.claim_id in mocs or row.start_ms is None:
+            continue
+        mocs[row.claim_id] = (row.start_ms, row.end_ms)
+    return mocs
 
 
 def _get_conversation_for_user(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID) -> Conversation:
@@ -796,6 +936,8 @@ def _to_message_response(
                 "Không thể tạo đường dẫn phát file ghi âm"
             ) from exc
 
+    audio_job = db.get(AudioJob, message.audio_job_id) if message.audio_job_id else None
+
     return MessageResponse(
         id=message.id,
         conversation_id=message.conversation_id,
@@ -805,6 +947,10 @@ def _to_message_response(
         content=message.content,
         audio_url=audio_url,
         audio_duration_sec=message.audio_duration_sec,
+        audio_job_id=message.audio_job_id,
+        voice_processing_status=(audio_job.status.value if audio_job is not None else None),
+        voice_summary=(audio_job.summary_text if audio_job is not None else None),
+        voice_error=(audio_job.error_message if audio_job is not None else None),
         created_at=message.created_at,
         sender_name=(
             sender_user.full_name

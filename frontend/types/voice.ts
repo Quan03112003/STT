@@ -46,6 +46,9 @@ export interface AudioJob {
    * `PATCH /api/v1/voice/jobs/{id}/for-contract`.
    */
   for_contract: boolean;
+
+  /** Tên riêng, mã và thuật ngữ ưu tiên cho PhoWhisper. */
+  stt_hotwords: string | null;
 }
 
 

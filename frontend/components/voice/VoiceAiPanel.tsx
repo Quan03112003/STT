@@ -287,6 +287,11 @@ export function VoiceAiPanel({
     setLoiHopDong,
   ] = useState<string | null>(null);
 
+  const [
+    hotwordsInput,
+    setHotwordsInput,
+  ] = useState("");
+
 
   /* =======================================================
      CURRENT JOB
@@ -504,6 +509,10 @@ export function VoiceAiPanel({
   ]);
 
 
+  useEffect(() => {
+    setHotwordsInput(job?.stt_hotwords ?? "");
+  }, [job?.id, job?.stt_hotwords]);
+
   /*
    * Đổi sang file khác -> mẫu .docx vừa upload cho file cũ không còn liên quan
    * (mẫu gắn với 1 lượt điền, không gắn với job) -> xoá để tránh hiểu nhầm.
@@ -604,7 +613,7 @@ export function VoiceAiPanel({
       }
     }
 
-    void runTranscribe(job.id, n);
+    void runTranscribe(job.id, n, hotwordsInput);
   }
 
   async function handleUploadMauDocx(file: File) {
@@ -723,6 +732,14 @@ export function VoiceAiPanel({
   const step3Done =
     Boolean(
       job?.has_summary,
+    );
+
+  const hasResults =
+    Boolean(
+      (transcript
+        && transcript.segments.length
+        > 0)
+      || summary,
     );
 
 
@@ -1001,13 +1018,7 @@ export function VoiceAiPanel({
           MAIN RESULT PANEL
       =================================================== */}
 
-      <div
-        className="
-          panel
-          voice-ai-result
-          voice-processing-panel
-        "
-      >
+      <div className={`panel voice-ai-result voice-processing-panel${hasResults ? " has-results" : ""}`}>
 
         {!job && (
           <div
@@ -1385,6 +1396,29 @@ export function VoiceAiPanel({
                     />
                   </label>
                 </div>
+              </div>
+
+              <div className="voice-speakers-bar">
+                <div className="voice-speakers-copy">
+                  <label htmlFor="voice-hotwords">
+                    Tên riêng và thuật ngữ
+                    <em>tăng độ chính xác</em>
+                  </label>
+                  <p>
+                    Tối đa 6 cụm, ngăn cách bằng dấu phẩy. Ví dụ: Bến Lức, VEC,
+                    J3-1, XL-NG51. Chỉ nhập từ có khả năng xuất hiện trong audio.
+                  </p>
+                </div>
+                <textarea
+                  id="voice-hotwords"
+                  className="voice-hotwords-input"
+                  rows={2}
+                  maxLength={180}
+                  disabled={busy}
+                  value={hotwordsInput}
+                  placeholder="Tên người, công ty, địa danh, mã hồ sơ..."
+                  onChange={(event) => setHotwordsInput(event.target.value)}
+                />
               </div>
 
               <div className="voice-ai-action-buttons">
@@ -1860,7 +1894,7 @@ export function VoiceAiPanel({
                     </div>
                   )}
 
-              </div>
+                </div>
 
 
               {/* =============================================
@@ -2057,7 +2091,7 @@ export function VoiceAiPanel({
         <FileJobChat
           jobId={job.id}
           jobTitle={job.title}
-          ready={job.has_summary}
+          ready={Boolean(job.has_summary)}
         />
       )}
 

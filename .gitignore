@@ -73,4 +73,5 @@ CURSOR.md
 cursor.md
 .cursor/rules/karpathy-guidelines.mdc
 
-
+.agents/skills/
+.tmp/
