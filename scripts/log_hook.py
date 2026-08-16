@@ -168,12 +168,20 @@ def main():
     except json.JSONDecodeError:
         sys.exit(0)
 
+    # Cursor on Windows may start the hook with cwd != repo root.
+    # git remote / .ai-log writes must happen from the project directory.
+    repo_root = Path(__file__).resolve().parent.parent
+    try:
+        os.chdir(repo_root)
+    except OSError:
+        pass
+
     tool = detect_tool(data)
     entry = normalize(data, tool)
     if not entry:
         sys.exit(0)
 
-    log_dir = Path(os.environ.get("AI_LOG_DIR", ".ai-log"))
+    log_dir = Path(os.environ.get("AI_LOG_DIR", str(repo_root / ".ai-log")))
     log_dir.mkdir(exist_ok=True)
     log_file = log_dir / "session.jsonl"
 

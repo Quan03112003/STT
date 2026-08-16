@@ -3,12 +3,12 @@
   "hooks": {
     "beforeSubmitPrompt": [
       {
-        "command": "scripts/_pyrun.cmd scripts/log_hook.py --tool=cursor"
+        "command": "cmd /c scripts\\_pyrun.cmd scripts\\log_hook.py --tool=cursor"
       }
     ],
     "stop": [
       {
-        "command": "scripts/_pyrun.cmd scripts/log_hook.py --tool=cursor"
+        "command": "cmd /c scripts\\_pyrun.cmd scripts\\log_hook.py --tool=cursor"
       }
     ]
   }

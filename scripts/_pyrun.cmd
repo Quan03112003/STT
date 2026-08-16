@@ -2,6 +2,7 @@
 REM Cross-platform Python launcher for AI log hooks (Windows cmd.exe).
 REM Tries project venv -> py -3 -> python -> python3.
 REM Exits 0 silently if no Python is found - hooks must never block the AI tool.
+cd /d "%~dp0.."
 
 if exist ".venv\Scripts\python.exe" (
   ".venv\Scripts\python.exe" %*
