@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect Codex VS Code prompts and final answers from local rollouts.
+"""Collect Codex VS Code prompts from local rollouts.
 
 Codex CLI supports project lifecycle hooks, but the VS Code app-server does
 not reliably execute the same hook command. Both clients still persist local
@@ -142,8 +142,6 @@ def iter_rollout_events(
     # plugin context before the actual user text. Keeping the last record per
     # turn mirrors the UserPromptSubmit hook payload.
     last_user_by_turn: dict[str, dict] = {}
-    final_answers: list[dict] = []
-
     for line_index, record in enumerate(records):
         if record.get("type") != "response_item":
             continue
@@ -176,14 +174,10 @@ def iter_rollout_events(
             if text.startswith(SKIPPED_PROMPT_PREFIXES):
                 continue
             last_user_by_turn[turn_id] = item
-        elif role == "assistant" and payload.get("phase") == "final_answer":
-            final_answers.append(item)
 
     events: list[dict] = []
     for item in last_user_by_turn.values():
         events.append({**item, "event": "UserPromptSubmit"})
-    for item in final_answers:
-        events.append({**item, "event": "Stop"})
     events.sort(key=lambda item: (item["timestamp"], item["line_index"]))
     yield from events
 
@@ -223,7 +217,6 @@ def to_vn_timestamp(value: str) -> str:
 def build_entry(
     event: dict, repo: str, branch: str, commit: str, student: str
 ) -> dict:
-    is_prompt = event["event"] == "UserPromptSubmit"
     return {
         "ts": to_vn_timestamp(event["timestamp"]),
         "tool": "codex-vscode",
@@ -236,8 +229,8 @@ def build_entry(
         "branch": branch,
         "commit": commit,
         "student": student,
-        "prompt": event["text"][:1000] if is_prompt else "",
-        "response_summary": event["text"][:500] if not is_prompt else "",
+        "prompt": event["text"][:1000],
+        "response_summary": "",
         "transcript_path": str(event.get("transcript_path") or ""),
     }
 

@@ -38,7 +38,7 @@ def message(role: str, text: str, turn_id: str, *, phase: str | None = None) -> 
     }
 
 
-def test_collects_actual_prompt_and_final_answer_only(tmp_path: Path) -> None:
+def test_collects_actual_prompt_only(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     repo.mkdir()
     rollout = tmp_path / "rollout-test.jsonl"
@@ -65,7 +65,6 @@ def test_collects_actual_prompt_and_final_answer_only(tmp_path: Path) -> None:
 
     assert [(event["event"], event["text"]) for event in events] == [
         ("UserPromptSubmit", "Xin chào từ VS Code"),
-        ("Stop", "Đã xong"),
     ]
 
 
