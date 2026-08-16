@@ -91,6 +91,14 @@ def _nearest_speaker(t: float, segs: list[dict]) -> str:
     return best["speaker"]
 
 
+def _do_tin_cay_toi_thieu(buf: list[dict]) -> float | None:
+    """Nhỏ nhất trong các `probability` của từ đã gộp vào 1 turn — None nếu không có."""
+    xac_suat = [w["probability"] for w in buf if w.get("probability") is not None]
+    if not xac_suat:
+        return None
+    return min(xac_suat)
+
+
 def _assign_turns(words: list[dict], diar: list[dict], merge_gap_s: float) -> list[dict]:
     if not words:
         return []
@@ -101,15 +109,15 @@ def _assign_turns(words: list[dict], diar: list[dict], merge_gap_s: float) -> li
         labeled.append((sp, w))
 
     turns: list[dict] = []
-    cur_sp, buf = labeled[0][0], [labeled[0][1]["text"]]
+    cur_sp, buf = labeled[0][0], [labeled[0][1]]
     t0, t1 = float(labeled[0][1]["start"]), float(labeled[0][1]["end"])
     for sp, w in labeled[1:]:
         ws, we = float(w["start"]), float(w["end"])
         if sp == cur_sp and (ws - t1) <= merge_gap_s:
-            buf.append(w["text"])
+            buf.append(w)
             t1 = max(t1, we)
             continue
-        text = " ".join(x for x in buf if x).strip()
+        text = " ".join(x["text"] for x in buf if x["text"]).strip()
         if text:
             turns.append(
                 {
@@ -117,10 +125,11 @@ def _assign_turns(words: list[dict], diar: list[dict], merge_gap_s: float) -> li
                     "text": text,
                     "start": t0,
                     "duration": max(0.0, t1 - t0),
+                    "confidence": _do_tin_cay_toi_thieu(buf),
                 }
             )
-        cur_sp, buf, t0, t1 = sp, [w["text"]], ws, we
-    text = " ".join(x for x in buf if x).strip()
+        cur_sp, buf, t0, t1 = sp, [w], ws, we
+    text = " ".join(x["text"] for x in buf if x["text"]).strip()
     if text:
         turns.append(
             {
@@ -128,6 +137,7 @@ def _assign_turns(words: list[dict], diar: list[dict], merge_gap_s: float) -> li
                 "text": text,
                 "start": t0,
                 "duration": max(0.0, t1 - t0),
+                "confidence": _do_tin_cay_toi_thieu(buf),
             }
         )
     return turns
@@ -270,6 +280,7 @@ class PhoWhisperGPU:
                         "text": w.word.strip(),
                         "start": float(w.start),
                         "end": float(w.end),
+                        "probability": float(w.probability),
                     }
                 )
             if do_dai > 0 and on_pt:
@@ -337,7 +348,12 @@ class PhoWhisperGPU:
         for s in segments:
             for w in s.words or []:
                 words.append(
-                    {"text": w.word.strip(), "start": float(w.start), "end": float(w.end)}
+                    {
+                        "text": w.word.strip(),
+                        "start": float(w.start),
+                        "end": float(w.end),
+                        "probability": float(w.probability),
+                    }
                 )
             if do_dai > 0:
                 pt = min(99, int(float(s.end) * 100 / do_dai))

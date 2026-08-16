@@ -28,12 +28,14 @@ from src.api.deps import (
     DbSession,
 )
 from src.config import get_settings
-from src.core.exceptions import BadRequestError, ExternalServiceError
+from src.core.exceptions import BadRequestError, ConflictError, ExternalServiceError
 from src.db.enums import AudioJobStatus
 from src.db.models import AudioJob
 from src.models.voice import (
     AudioJobResponse,
     AudioPlaybackUrlResponse,
+    ConfirmReviewsResponse,
+    ForContractUpdateRequest,
     JobSummaryResponse,
     TranscriptEditRequest,
     TranscriptResponse,
@@ -118,6 +120,14 @@ async def create_voice_job(
             "backend sẽ dùng tên file."
         ),
     ),
+    for_contract: bool = Form(
+        default=False,
+        description=(
+            "Bật nếu job này sẽ dùng để tự động điền hợp đồng/biên bản — chặn "
+            "summarize (409) tới khi mọi đoạn transcript được xác nhận (HITL #1). "
+            "Cũng bật/tắt được sau qua PATCH .../for-contract."
+        ),
+    ),
 ) -> AudioJobResponse:
     filename = file.filename or ""
 
@@ -149,6 +159,26 @@ async def create_voice_job(
             or "application/octet-stream"
         ),
         title=title,
+        for_contract=for_contract,
+    )
+
+
+@router.patch(
+    "/jobs/{job_id}/for-contract",
+    response_model=AudioJobResponse,
+    summary="Bật/tắt job này cho tính năng hợp đồng (chặn HITL #1 khi bật)",
+)
+def update_for_contract(
+    db: DbSession,
+    user: CurrentUser,
+    job_id: uuid.UUID,
+    body: ForContractUpdateRequest,
+) -> AudioJobResponse:
+    return voice_service.set_for_contract(
+        db,
+        user.id,
+        job_id,
+        body.for_contract,
     )
 
 
@@ -283,6 +313,27 @@ def update_transcript(
     )
 
 
+@router.post(
+    "/jobs/{job_id}/transcript/confirm-reviews",
+    response_model=ConfirmReviewsResponse,
+    summary="Xác nhận hàng loạt: bỏ cờ cần-xem-lại cho mọi đoạn còn lại (lối thoát HITL #1)",
+)
+def confirm_transcript_reviews(
+    db: DbSession,
+    user: CurrentUser,
+    job_id: uuid.UUID,
+) -> ConfirmReviewsResponse:
+    so_da_xac_nhan = voice_service.xac_nhan_het_doan_can_xem_lai(
+        db,
+        user.id,
+        job_id,
+    )
+    return ConfirmReviewsResponse(
+        confirmed=so_da_xac_nhan,
+        remaining=0,
+    )
+
+
 @router.get(
     "/jobs/{job_id}/audio-url",
     response_model=AudioPlaybackUrlResponse,
@@ -327,6 +378,13 @@ def start_summarize(
     if not job.has_transcript:
         raise BadRequestError(
             "Cần chạy voice-to-text trước khi tóm tắt"
+        )
+
+    # HITL #1 (docs/planning/contract_autofill_plan.md §1/§4) — CHỈ chặn job đánh dấu
+    # for_contract=True, luồng tóm tắt thường không đổi hành vi.
+    if job.for_contract and voice_service.co_doan_can_xem_lai(db, job_id):
+        raise ConflictError(
+            "Còn đoạn transcript độ tin cậy thấp cần xác nhận trước khi tóm tắt"
         )
 
     return _dat_vao_hang_doi(

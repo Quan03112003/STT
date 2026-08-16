@@ -68,7 +68,14 @@ def transcribe_file_modal(
         raise ModalSTTError("Modal không trả về kết quả cuối")
 
     words = [
-        TimedWord(text=w["text"], start=float(w["start"]), end=float(w["end"]))
+        TimedWord(
+            text=w["text"],
+            start=float(w["start"]),
+            end=float(w["end"]),
+            confidence=(
+                float(w["probability"]) if w.get("probability") is not None else None
+            ),
+        )
         for w in kq["words"]
     ]
     so_do = {
@@ -154,6 +161,9 @@ def diarize_and_transcribe_modal(
             text=t["text"],
             start=float(t["start"]),
             duration=float(t["duration"]),
+            confidence=(
+                float(t["confidence"]) if t.get("confidence") is not None else None
+            ),
         )
         for t in kq.get("turns", [])
     ]

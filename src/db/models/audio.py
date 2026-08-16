@@ -6,7 +6,19 @@ Xem `database.md` §4. Xử lý bất đồng bộ (Celery/RQ), STT bằng PhoWh
 import uuid
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, Uuid
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.enums import AudioJobStatus, pg_enum
@@ -111,6 +123,11 @@ class AudioJob(CreatedAtMixin, Base):
     # NULL = để sherpa tự ước lượng; 1–20 = ép FastClustering.num_clusters.
     num_speakers: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Bật khi user chọn "Tạo hợp đồng/biên bản" cho job này (xem
+    # docs/planning/contract_autofill_plan.md §0/§2.2). Chỉ job này bị chặn tóm tắt (409) khi
+    # còn `TranscriptSegment.needs_review=True` — job thường không đổi hành vi.
+    for_contract: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+
     segments: Mapped[list["TranscriptSegment"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",
@@ -177,6 +194,15 @@ class TranscriptSegment(Base):
     speaker_person_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("persons.id", ondelete="SET NULL"), nullable=True
     )
+
+    # ---- HITL #1 (STT confidence, tính năng hợp đồng) ----
+    # NULL = job cũ trước khi có cột này (transcribe trước khi tính năng ra mắt), hoặc nguồn
+    # không phải audio_job — không cần backfill, chỉ là không có badge độ tin cậy trên FE.
+    # Xem `src/services/confidence_scorer.py`.
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # True = đoạn dưới ngưỡng tin cậy, cần người dùng xác nhận/sửa trước khi tóm tắt (chỉ
+    # chặn thật khi `AudioJob.for_contract=True`, xem `POST /voice/jobs/{id}/summarize`).
+    needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
 
     job: Mapped["AudioJob"] = relationship(back_populates="segments")
 

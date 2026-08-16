@@ -54,6 +54,7 @@ from src.config import get_settings
 from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType, FactSourceType, FactType
 from src.db.models import AudioHighlight, AudioJob, Citation, Fact, SummaryItem, TranscriptSegment
 from src.db.session import SessionLocal
+from src.services.confidence_scorer import ConfidenceScorer
 from src.services.storage_service import StorageError, get_storage_service
 from src.services.transcription import transcribe_audio
 
@@ -161,6 +162,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
                 "start": t.start,
                 "duration": t.duration,
                 "speaker_label": t.speaker,
+                "confidence": t.confidence,
             }
             for t in r.turns
         ]
@@ -221,6 +223,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
             # Nhãn ẩn danh của sherpa ("speaker_00"). Ánh xạ sang người thật trong hệ
             # thống là việc của bước định danh sau này (§2) — chưa làm.
             "speaker_label": t.speaker,
+            "confidence": t.confidence,
         }
         for t in r.turns
     ]
@@ -228,6 +231,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
 
 
 def _ghi_transcript(db: Session, job: AudioJob, tr: Transcript) -> None:
+    diem = ConfidenceScorer(get_settings())
     for s in tr.segments:
         db.add(
             TranscriptSegment(
@@ -238,6 +242,8 @@ def _ghi_transcript(db: Session, job: AudioJob, tr: Transcript) -> None:
                 text_cleaned=s.text_cleaned or None,
                 speaker_label=s.speaker_label,
                 speaker_user_id=(uuid.UUID(s.speaker_user_id) if s.speaker_user_id else None),
+                confidence=s.confidence,
+                needs_review=diem.can_xem_lai(s.confidence),
             )
         )
     db.flush()

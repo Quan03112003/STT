@@ -1,0 +1,111 @@
+/**
+ * Kiểu dữ liệu domain "hợp đồng" — mẫu .docx (PR2) + điền tự động/HITL #2/xuất file (PR3).
+ *
+ * QUY ƯỚC: các interface ở đây phải KHỚP với Pydantic schema bên backend
+ * (`src/models/contract.py`). Backend đổi field → sửa file này ngay.
+ */
+
+import type { CitationItem } from "@/types/voice";
+
+export type ContractTemplateStatus = "uploaded" | "parsed" | "failed";
+/**
+ * "list" là ngoại lệ trong nhóm này: KHÔNG do LLM đoán mà do backend gán tất định khi
+ * field_key khớp bộ từ khoá dành riêng của biên bản (xem MinutesFieldResolver). FE render
+ * trường này bằng <textarea>, không phải <input> một dòng.
+ */
+export type TemplateFieldType = "text" | "date" | "currency" | "number" | "list";
+/**
+ * "minutes" (mặc định) → điền bằng dữ liệu có cấu trúc (facts/persons), không qua LLM.
+ * "contract" → điền bằng FieldMapper (LLM) như trước, không đổi.
+ */
+export type DocumentType = "minutes" | "contract";
+
+export interface TemplateField {
+  id: string;
+  field_key: string;
+  label: string;
+  field_type: TemplateFieldType;
+  order_index: number;
+}
+
+export interface ContractTemplate {
+  id: string;
+  title: string;
+  original_filename: string;
+  document_type: DocumentType;
+  status: ContractTemplateStatus;
+  error_message: string | null;
+  created_at: string;
+  /** Rỗng ở GET /templates (list nhẹ); có giá trị ở GET /templates/{id}. */
+  fields: TemplateField[];
+}
+
+// ---------------------------------------------------------------------------
+// PR3 — Điền tự động + HITL #2 + xuất file
+// ---------------------------------------------------------------------------
+
+export type FilledDocumentStatus = "processing" | "ready" | "exported" | "failed";
+
+export interface FieldCandidate {
+  id: string;
+  candidate_value: string;
+  /** Ước lượng chủ quan của LLM khi trích xuất — KHÔNG PHẢI cosine similarity. */
+  plausibility: number;
+  source_fact_id: string | null;
+  rank: number;
+}
+
+export interface FilledDocumentField {
+  id: string;
+  template_field_id: string;
+  field_key: string;
+  label: string;
+  field_type: TemplateFieldType;
+  /** null = chưa tìm được giá trị nào có bằng chứng verbatim — bình thường, không phải lỗi. */
+  value: string | null;
+  confidence: number;
+  needs_review: boolean;
+  edited_by_user: boolean;
+  source_fact_id: string | null;
+  candidates: FieldCandidate[];
+  /** Sao chép từ citation của source_fact_id — dùng cho nút "Nghe lại đoạn gốc". */
+  citations: CitationItem[];
+}
+
+export interface FilledDocument {
+  id: string;
+  template_id: string;
+  source_type: "audio_job" | "meeting";
+  source_id: string;
+  status: FilledDocumentStatus;
+  error_message: string | null;
+  exported_format: string | null;
+  exported_at: string | null;
+  created_at: string;
+  fields: FilledDocumentField[];
+}
+
+export interface CreateFillRequest {
+  template_id: string;
+  source_type: "audio_job";
+  source_id: string;
+}
+
+export interface UpdateFilledFieldRequest {
+  value: string;
+  needs_review: false;
+}
+
+export interface ExportFilledDocumentRequest {
+  format: "docx";
+  /**
+   * false (mặc định) → 409 nếu còn trường needs_review=true.
+   * true → vẫn xuất, đóng dấu "BẢN NHÁP — DRAFT", trường trống hiện "[CẦN ĐIỀN]".
+   */
+  allow_draft: boolean;
+}
+
+export interface FilledDocumentDownload {
+  url: string;
+  expires_in: number;
+}

@@ -7,6 +7,13 @@ Thêm model mới → nhớ khai báo ở đây.
 from src.db.models.ai_memory import Citation, Fact, SummaryItem, UserProfile
 from src.db.models.audio import AudioHighlight, AudioJob, TranscriptSegment
 from src.db.models.chat import Conversation, ConversationMember, Message, MessageSummary
+from src.db.models.contract import (
+    ContractTemplate,
+    FilledDocument,
+    FilledDocumentField,
+    FilledDocumentFieldCandidate,
+    TemplateField,
+)
 from src.db.models.meeting import Meeting, MeetingMessage, MeetingNote, MeetingParticipant
 from src.db.models.person import Person
 from src.db.models.plan import Plan, PlanItem, PlanSource
@@ -32,6 +39,12 @@ __all__ = [
     "Citation",
     "Fact",
     "UserProfile",
+    # Hợp đồng/biên bản tự động điền
+    "ContractTemplate",
+    "TemplateField",
+    "FilledDocument",
+    "FilledDocumentField",
+    "FilledDocumentFieldCandidate",
     # Lập kế hoạch
     "Plan",
     "PlanItem",

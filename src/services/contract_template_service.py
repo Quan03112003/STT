@@ -1,0 +1,279 @@
+"""Upload mẫu hợp đồng/biên bản `.docx` + CRUD — xem docs/planning/contract_autofill_plan.md
+§0/§3/§4. PR2: chỉ Template + Parser, chưa có Field Mapper/HITL #2/xuất file (PR3).
+
+Theo quy ước tầng service (xem `src/services/fact_service.py`): không import `fastapi`,
+raise `AppError` cho lỗi nghiệp vụ, nhận `Session` từ ngoài truyền vào.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import uuid
+from io import BytesIO
+from pathlib import Path
+
+from redis.exceptions import RedisError
+from rq import Retry
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from src.config import get_settings
+from src.core.exceptions import BadRequestError, ExternalServiceError, NotFoundError
+from src.core.logging import get_logger
+from src.db.enums import ContractTemplateStatus, DocumentType
+from src.db.models import ContractTemplate, TemplateField
+from src.db.session import SessionLocal
+from src.models.contract import ContractTemplateResponse
+from src.queue import get_queue
+from src.services.storage_service import StorageError, get_storage_service
+
+logger = get_logger(__name__)
+
+ALLOWED_EXTENSIONS = {".docx"}
+ALLOWED_CONTENT_TYPES = {
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
+# Mẫu hợp đồng là văn bản — 20MB đã rất rộng rãi, không cần ngưỡng lớn như audio (100MB).
+MAX_FILE_SIZE = 20 * 1024 * 1024
+
+_RE_KY_TU_LA = re.compile(r"[^\w\-]+", re.UNICODE)
+
+
+class ContractTemplateService:
+    """Một instance ứng với một `Session` — tạo mới cho mỗi request, giống pattern
+    `FactReviewService`/`Session`-per-request của tầng API (`DbSession` trong `api/deps.py`).
+    """
+
+    def __init__(self, db: Session) -> None:
+        self._db = db
+
+    def tao_moi(
+        self,
+        user_id: uuid.UUID,
+        *,
+        file_data: bytes,
+        filename: str,
+        title: str | None,
+        document_type: DocumentType = DocumentType.MINUTES,
+    ) -> ContractTemplateResponse:
+        """Upload `.docx` lên R2, tạo record `status=uploaded`, enqueue `parse_template_job`.
+
+        Upload + enqueue trong CÙNG một request (khác `voice_service.create_audio_job`, nơi
+        tạo job và enqueue STT là hai bước tách rời) — mẫu hợp đồng không cần bước "xem trước
+        rồi mới quyết định xử lý" như audio dài, nên gộp lại cho gọn.
+
+        `document_type` mặc định `MINUTES` (không phải `CONTRACT`): biên bản là trọng tâm hiện
+        tại — xem docs/planning/minutes_autofill_plan.md. Endpoint vẫn cho FE truyền tay
+        `contract` khi cần, hành vi cũ giữ nguyên 100% cho loại đó.
+        """
+        self._kiem_tra_file(file_data, filename)
+
+        template_id = uuid.uuid4()
+        ten_file_an_toan = self._lam_sach_ten_file(filename)
+        object_key = f"templates/{user_id}/{template_id}/{ten_file_an_toan}"
+
+        normalized_title = (
+            title.strip()
+            if title and title.strip()
+            else Path(filename).stem.strip()[:255] or "Mẫu hợp đồng"
+        )
+
+        storage = get_storage_service()
+        uploaded = False
+        try:
+            storage.upload_file(
+                file_obj=BytesIO(file_data),
+                object_key=object_key,
+                content_type=(
+                    "application/vnd.openxmlformats-officedocument"
+                    ".wordprocessingml.document"
+                ),
+            )
+            uploaded = True
+
+            template = ContractTemplate(
+                id=template_id,
+                user_id=user_id,
+                title=normalized_title,
+                original_filename=filename,
+                storage_object_key=object_key,
+                status=ContractTemplateStatus.UPLOADED,
+                document_type=document_type.value,
+            )
+            self._db.add(template)
+            self._db.commit()
+            self._db.refresh(template)
+        except StorageError as exc:
+            self._db.rollback()
+            raise ExternalServiceError("Không thể upload mẫu lên Cloudflare R2") from exc
+        except Exception:
+            self._db.rollback()
+            if uploaded:
+                try:
+                    storage.delete_file(object_key)
+                except StorageError:
+                    logger.exception(
+                        "Không thể xoá file R2 sau khi lưu contract_templates thất bại: %s",
+                        object_key,
+                    )
+            raise
+
+        self._enqueue_parse(template)
+        self._db.refresh(template)
+        return self._to_response(template, kem_fields=False)
+
+    def _enqueue_parse(self, template: ContractTemplate) -> None:
+        """Enqueue THẤT BẠI (Redis chưa sẵn) -> báo lỗi ngay trong request này, không để
+        record kẹt mãi ở `uploaded` mà không ai biết cần thử lại. Khác `_dat_vao_hang_doi`
+        (voice.py): ở đó enqueue là request RIÊNG (`POST .../transcribe`), lỗi thì user bấm
+        lại được ngay; ở đây enqueue nằm CHUNG request với upload, nên xử lý ngay tại chỗ."""
+        settings = get_settings()
+        try:
+            get_queue().enqueue(
+                parse_template_job,
+                template.id,
+                retry=Retry(max=settings.rq_max_retry, interval=[30, 120]),
+            )
+        except RedisError as exc:
+            template.status = ContractTemplateStatus.FAILED
+            template.error_message = "Hàng đợi xử lý chưa sẵn sàng — thử upload lại"
+            self._db.commit()
+            raise ExternalServiceError(
+                "Hàng đợi xử lý chưa sẵn sàng. Khởi động Redis bằng "
+                "`docker compose up -d redis` rồi thử lại."
+            ) from exc
+
+    def danh_sach_cua_toi(
+        self, user_id: uuid.UUID, *, document_type: DocumentType | None = None
+    ) -> list[ContractTemplateResponse]:
+        """List NHẸ — không JOIN `template_fields`, đúng docstring `ContractTemplateResponse.fields`.
+
+        `document_type=None` (mặc định) trả cả hai loại — FE trang quản lý mẫu tự lọc theo tab
+        nếu cần; lọc tại query chỉ khi FE thật sự chỉ cần một loại (vd màn upload nhanh)."""
+        cau_truy_van = select(ContractTemplate).where(ContractTemplate.user_id == user_id)
+        if document_type is not None:
+            cau_truy_van = cau_truy_van.where(
+                ContractTemplate.document_type == document_type.value
+            )
+        rows = self._db.scalars(
+            cau_truy_van.order_by(ContractTemplate.created_at.desc())
+        ).all()
+        return [self._to_response(t, kem_fields=False) for t in rows]
+
+    def lay_chi_tiet_cua_toi(
+        self, user_id: uuid.UUID, template_id: uuid.UUID
+    ) -> ContractTemplateResponse:
+        template = self._lay_template_cua_toi(user_id, template_id)
+        return self._to_response(template, kem_fields=True)
+
+    def xoa(self, user_id: uuid.UUID, template_id: uuid.UUID) -> None:
+        template = self._lay_template_cua_toi(user_id, template_id)
+        try:
+            get_storage_service().delete_file(template.storage_object_key)
+        except StorageError:
+            logger.exception(
+                "Không xoá được file R2 khi xoá contract_template %s — vẫn xoá DB",
+                template_id,
+            )
+        self._db.delete(template)
+        self._db.commit()
+
+    def _lay_template_cua_toi(
+        self, user_id: uuid.UUID, template_id: uuid.UUID
+    ) -> ContractTemplate:
+        """404 (không phải 403) khi mẫu thuộc người khác — cùng lý do
+        `voice_service._lay_job_cua_toi`: 403 lộ việc ID đó CÓ TỒN TẠI, 404 thì không."""
+        template = self._db.get(ContractTemplate, template_id)
+        if template is None or template.user_id != user_id:
+            raise NotFoundError("Không tìm thấy mẫu hợp đồng")
+        return template
+
+    def _kiem_tra_file(self, file_data: bytes, filename: str) -> None:
+        if not file_data:
+            raise BadRequestError("File tải lên không có dữ liệu")
+        if len(file_data) > MAX_FILE_SIZE:
+            raise BadRequestError("Dung lượng mẫu không được vượt quá 20 MB")
+        if Path(filename).suffix.lower() not in ALLOWED_EXTENSIONS:
+            raise BadRequestError(
+                "Chỉ hỗ trợ mẫu .docx (cú pháp Jinja2 {{ten_bien}}) — xem "
+                "docs/planning/contract_autofill_plan.md §0"
+            )
+
+    @staticmethod
+    def _lam_sach_ten_file(filename: str) -> str:
+        ten = Path(filename).name or "template.docx"
+        stem = _RE_KY_TU_LA.sub("_", Path(ten).stem).strip("_")
+        return f"{stem or 'template'}{Path(ten).suffix.lower()}"
+
+    @staticmethod
+    def _to_response(
+        template: ContractTemplate, *, kem_fields: bool
+    ) -> ContractTemplateResponse:
+        return ContractTemplateResponse(
+            id=template.id,
+            title=template.title,
+            original_filename=template.original_filename,
+            document_type=DocumentType(template.document_type),
+            status=template.status,
+            error_message=template.error_message,
+            created_at=template.created_at,
+            fields=list(template.fields) if kem_fields else [],
+        )
+
+
+def parse_template_job(template_id: uuid.UUID) -> None:
+    """RQ entrypoint (`src/queue.py`, queue `audio`) — chạy `TemplateFieldParser`, ghi
+    `template_fields`, cập nhật `status`. Mở `Session` RIÊNG — worker không dùng chung
+    session với request đã enqueue nó, cùng quy ước `audio_pipeline_service._chay_mot_giai_doan`.
+    """
+    from rq import get_current_job
+
+    db = SessionLocal()
+    try:
+        template = db.get(ContractTemplate, template_id)
+        if template is None:
+            logger.error("Không tìm thấy contract_template %s", template_id)
+            return
+
+        storage = get_storage_service()
+        docx_bytes = storage.download_file(template.storage_object_key)
+
+        from src.agents.nodes.template_parser import TemplateFieldParser
+
+        parser = TemplateFieldParser()
+        parsed_fields = asyncio.run(parser.phan_tich(docx_bytes))
+
+        for pf in parsed_fields:
+            db.add(
+                TemplateField(
+                    template_id=template.id,
+                    field_key=pf.field_key,
+                    label=pf.label,
+                    field_type=pf.field_type,
+                    order_index=pf.order_index,
+                )
+            )
+
+        template.status = ContractTemplateStatus.PARSED
+        template.error_message = None
+        db.commit()
+
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Parse contract_template %s thất bại", template_id)
+
+        # Còn lượt retry -> ném lại cho RQ tự enqueue lần nữa, KHÔNG ghi status=failed vội —
+        # cùng lý do `_chay_mot_giai_doan` (audio_pipeline_service.py): nuốt lỗi ở đây khiến
+        # RQ tưởng job xong, Retry vô tác dụng.
+        rq_job = get_current_job()
+        if rq_job is not None and (rq_job.retries_left or 0) > 0:
+            raise
+
+        template = db.get(ContractTemplate, template_id)
+        if template is not None:
+            template.status = ContractTemplateStatus.FAILED
+            template.error_message = str(exc)[:2000]
+            db.commit()
+    finally:
+        db.close()

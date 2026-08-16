@@ -5,15 +5,18 @@ import {
   useEffect,
   useState,
 } from "react";
+import type { ChangeEvent } from "react";
+import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { FileJobChat } from "@/components/voice/FileJobChat";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
 
 import type { AudioJob } from "@/types/voice";
+import type { ContractTemplate } from "@/types/contract";
 
 
 /* =========================================================
@@ -215,6 +218,9 @@ export function VoiceAiPanel({
   onJobChange,
 }: Props) {
 
+  const router = useRouter();
+
+
   /* =======================================================
      FILE LIST
   ======================================================= */
@@ -241,6 +247,45 @@ export function VoiceAiPanel({
     numSpeakersInput,
     setNumSpeakersInput,
   ] = useState("");
+
+  /**
+   * Bật "Dùng làm hợp đồng" trước khi chạy STT — gửi qua
+   * `PATCH /voice/jobs/{id}/for-contract` lúc bấm "Chuyển thành văn bản"
+   * (xem `handleStartTranscribe`), vì endpoint bắt đầu STT không nhận cờ này.
+   */
+  const [
+    duLamHopDong,
+    setDuLamHopDong,
+  ] = useState(false);
+
+  /**
+   * "Tạo tài liệu từ mẫu" — mẫu .docx vừa upload/đang được parse cho job hiện tại.
+   * null = chưa upload mẫu nào ở phiên này.
+   */
+  const [
+    contractTemplate,
+    setContractTemplate,
+  ] = useState<ContractTemplate | null>(null);
+
+  const [
+    dangTaiMau,
+    setDangTaiMau,
+  ] = useState(false);
+
+  const [
+    dangTaiMauChuan,
+    setDangTaiMauChuan,
+  ] = useState(false);
+
+  const [
+    dangDienTuDong,
+    setDangDienTuDong,
+  ] = useState(false);
+
+  const [
+    loiHopDong,
+    setLoiHopDong,
+  ] = useState<string | null>(null);
 
 
   /* =======================================================
@@ -457,6 +502,210 @@ export function VoiceAiPanel({
     job,
     onJobChange,
   ]);
+
+
+  /*
+   * Đổi sang file khác -> mẫu .docx vừa upload cho file cũ không còn liên quan
+   * (mẫu gắn với 1 lượt điền, không gắn với job) -> xoá để tránh hiểu nhầm.
+   */
+  useEffect(
+    function xoaMauKhiDoiJob() {
+      setContractTemplate(null);
+      setLoiHopDong(null);
+    },
+    [job?.id],
+  );
+
+
+  /*
+   * Poll trạng thái mẫu .docx trong lúc backend đang parse (RQ job
+   * `parse_template_job`) — dừng khi đã "parsed"/"failed".
+   */
+  useEffect(
+    function theoDoiTrangThaiMau() {
+      if (
+        !contractTemplate
+        || contractTemplate.status !== "uploaded"
+      ) {
+        return undefined;
+      }
+
+      const templateId = contractTemplate.id;
+
+      async function kiemTraLaiTrangThai() {
+        try {
+          const capNhat = await api.getContractTemplate(templateId);
+          setContractTemplate(capNhat);
+        } catch {
+          // bỏ qua lỗi tạm thời của 1 lần poll — lần sau sẽ thử lại
+        }
+      }
+
+      const timer = setInterval(function tick() {
+        void kiemTraLaiTrangThai();
+      }, 2000);
+
+      return function dungPoll() {
+        clearInterval(timer);
+      };
+    },
+    [contractTemplate],
+  );
+
+
+  /* =======================================================
+     HỢP ĐỒNG (for_contract)
+  ======================================================= */
+
+  function handleToggleForContract(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    setDuLamHopDong(
+      event.target.checked,
+    );
+  }
+
+  async function handleStartTranscribe() {
+    if (!job) {
+      return;
+    }
+
+    const raw = numSpeakersInput.trim();
+    let n: number | null = null;
+
+    if (raw !== "") {
+      const parsed = Number.parseInt(raw, 10);
+
+      if (
+        !Number.isFinite(parsed)
+        || parsed < 1
+        || parsed > 20
+      ) {
+        window.alert(
+          "Số người nói phải từ 1 đến 20, hoặc để trống.",
+        );
+        return;
+      }
+
+      n = parsed;
+    }
+
+    if (duLamHopDong !== job.for_contract) {
+      try {
+        await api.updateForContract(
+          job.id,
+          duLamHopDong,
+        );
+      } catch {
+        window.alert(
+          "Không cập nhật được cờ \"Dùng làm hợp đồng\". Vui lòng thử lại.",
+        );
+        return;
+      }
+    }
+
+    void runTranscribe(job.id, n);
+  }
+
+  async function handleUploadMauDocx(file: File) {
+    setLoiHopDong(null);
+    setDangTaiMau(true);
+
+    try {
+      const created = await api.uploadContractTemplate(file);
+      setContractTemplate(created);
+    } catch (loi) {
+      setLoiHopDong(
+        loi instanceof ApiError
+          ? loi.message
+          : "Không tải lên được mẫu .docx này.",
+      );
+    } finally {
+      setDangTaiMau(false);
+    }
+  }
+
+  function handleChonMauDocx(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const file = event.target.files?.[0];
+    const inputEl = event.target;
+
+    if (file) {
+      void handleUploadMauDocx(file).finally(function resetInput() {
+        inputEl.value = "";
+      });
+    }
+  }
+
+  /** Tải mẫu biên bản .docx CHUẨN về máy người dùng — đã cắm sẵn đúng bộ từ khoá
+   * MinutesFieldResolver nhận ra, để họ không phải tự gõ {{ten_bien}} vào Word. */
+  async function handleTaiMauChuan() {
+    setLoiHopDong(null);
+    setDangTaiMauChuan(true);
+
+    try {
+      const blob = await api.downloadStarterMinutesTemplate();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "mau_bien_ban_chuan.docx";
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } catch (loi) {
+      setLoiHopDong(
+        loi instanceof ApiError
+          ? loi.message
+          : "Không tải được mẫu biên bản chuẩn.",
+      );
+    } finally {
+      setDangTaiMauChuan(false);
+    }
+  }
+
+  async function handleDienTuDong() {
+    if (!job || !contractTemplate) {
+      return;
+    }
+
+    setLoiHopDong(null);
+    setDangDienTuDong(true);
+
+    try {
+      const filled = await api.createContractFill({
+        template_id: contractTemplate.id,
+        source_type: "audio_job",
+        source_id: job.id,
+      });
+
+      router.push(
+        `/dashboard/contracts?filledId=${filled.id}`,
+      );
+    } catch (loi) {
+      setLoiHopDong(
+        loi instanceof ApiError
+          ? loi.message
+          : "Không tạo được tài liệu điền tự động.",
+      );
+      setDangDienTuDong(false);
+    }
+  }
+
+
+  /*
+   * HITL #1: số đoạn máy nghe không rõ, chưa được người dùng xác nhận.
+   * Chỉ CHẶN thật khi job bật "Dùng làm hợp đồng" — job thường vẫn tóm tắt bình thường,
+   * đúng phạm vi đã chốt ở kế hoạch §0 (không đổi hành vi luồng tóm tắt đang chạy production).
+   */
+  const soDoanCanXemLai = (transcript?.segments ?? []).filter(
+    function laDoanCanXemLai(s) {
+      return s.needs_review;
+    },
+  ).length;
+
+  const biChanTomTat = Boolean(job?.for_contract) && soDoanCanXemLai > 0;
 
 
   /* =======================================================
@@ -1108,27 +1357,39 @@ export function VoiceAiPanel({
                 </div>
               </div>
 
+              <div className="voice-speakers-bar voice-contract-bar">
+                <div className="voice-speakers-main">
+                  <div className="voice-speakers-copy">
+                    <label htmlFor="voice-for-contract">
+                      Xuất biên bản/hợp đồng từ mẫu
+                      <em>bật kiểm tra độ tin cậy AI</em>
+                    </label>
+                    <p>
+                      Khi bật, hệ thống chặn bước tóm tắt tới khi mọi
+                      đoạn transcript có độ tin cậy thấp được bạn
+                      xác nhận hoặc sửa lại (HITL #1).
+                    </p>
+                  </div>
+
+                  <label className="voice-contract-switch">
+                    <input
+                      id="voice-for-contract"
+                      type="checkbox"
+                      checked={duLamHopDong}
+                      disabled={busy}
+                      onChange={handleToggleForContract}
+                    />
+                    <span
+                      className="voice-contract-switch-track"
+                      aria-hidden="true"
+                    />
+                  </label>
+                </div>
+              </div>
+
               <div className="voice-ai-action-buttons">
                 <Button
-                  onClick={() => {
-                    const raw = numSpeakersInput.trim();
-                    let n: number | null = null;
-                    if (raw !== "") {
-                      const parsed = Number.parseInt(raw, 10);
-                      if (
-                        !Number.isFinite(parsed)
-                        || parsed < 1
-                        || parsed > 20
-                      ) {
-                        window.alert(
-                          "Số người nói phải từ 1 đến 20, hoặc để trống.",
-                        );
-                        return;
-                      }
-                      n = parsed;
-                    }
-                    void runTranscribe(job.id, n);
-                  }}
+                  onClick={handleStartTranscribe}
                   disabled={busy}
                 >
                   <Icon
@@ -1155,6 +1416,12 @@ export function VoiceAiPanel({
                   disabled={
                     busy
                     || !job.has_transcript
+                    || biChanTomTat
+                  }
+                  title={
+                    biChanTomTat
+                      ? `Còn ${soDoanCanXemLai} đoạn cần xác nhận — mở "Sửa transcript" để xem lại`
+                      : undefined
                   }
                 >
                   <Icon
@@ -1168,7 +1435,162 @@ export function VoiceAiPanel({
                 </Button>
               </div>
 
+              {biChanTomTat && (
+                <p className="voice-contract-hint">
+                  <Icon
+                    name="bell"
+                    size={14}
+                  />
+                  Còn {soDoanCanXemLai} đoạn máy nghe không rõ. Vì file này dùng làm
+                  hợp đồng, hãy mở "Sửa transcript" để nghe lại và xác nhận trước khi tóm tắt.
+                </p>
+              )}
+
             </div>
+
+
+            {/* =============================================
+                TẠO TÀI LIỆU TỪ MẪU (hợp đồng/biên bản)
+                Chỉ hiện khi đã có transcript VÀ job này bật
+                "Dùng làm hợp đồng".
+            ============================================= */}
+
+            {job.has_transcript
+              && job.for_contract
+              && (
+                <div className="voice-contract-fill">
+
+                  <div className="voice-contract-fill-head">
+                    <Icon
+                      name="files"
+                      size={18}
+                    />
+                    <div>
+                      <h4>
+                        Tạo tài liệu từ mẫu
+                      </h4>
+                      <p>
+                        Tải lên mẫu .docx (chứa biến dạng
+                        {" {{ten_bien}} "}
+                        ) để AI tự động điền từ nội dung
+                        cuộc họp này.
+                      </p>
+                    </div>
+                  </div>
+
+                  {loiHopDong && (
+                    <p className="voice-ai-error">
+                      {loiHopDong}
+                    </p>
+                  )}
+
+                  {/* Chưa tóm tắt -> chưa có fact nào -> điền ra tài liệu trống trơn. Chặn
+                      ngay tại đây thay vì để backend trả 400 sau vài cú bấm. */}
+                  {!job.has_summary && (
+                    <p className="voice-contract-hint">
+                      <Icon
+                        name="clock"
+                        size={14}
+                      />
+                      Cần bấm "Tóm tắt bằng AI" ở trên trước — AI lấy dữ liệu điền từ
+                      kết quả phân tích cuộc họp, chưa tóm tắt thì chưa có gì để điền.
+                    </p>
+                  )}
+
+                  {job.has_summary && !contractTemplate && (
+                    <div className="voice-contract-upload-row">
+                      <label className="voice-contract-upload">
+                        <input
+                          type="file"
+                          accept=".docx"
+                          hidden
+                          disabled={dangTaiMau}
+                          onChange={handleChonMauDocx}
+                        />
+                        <Icon
+                          name="upload"
+                          size={16}
+                        />
+                        {dangTaiMau
+                          ? "Đang tải mẫu lên..."
+                          : "Chọn file .docx"}
+                      </label>
+
+                      <button
+                        type="button"
+                        className="voice-contract-starter-link"
+                        disabled={dangTaiMauChuan}
+                        onClick={() => void handleTaiMauChuan()}
+                      >
+                        <Icon
+                          name="download"
+                          size={14}
+                        />
+                        {dangTaiMauChuan
+                          ? "Đang tải..."
+                          : "Tải mẫu biên bản chuẩn"}
+                      </button>
+                    </div>
+                  )}
+
+                  {contractTemplate
+                    && contractTemplate.status === "uploaded"
+                    && (
+                      <div className="voice-contract-template-status">
+                        <span
+                          className="voice-ai-spinner"
+                          aria-hidden="true"
+                        />
+                        Đang phân tích mẫu "
+                        {contractTemplate.original_filename}
+                        "...
+                      </div>
+                    )}
+
+                  {contractTemplate
+                    && contractTemplate.status === "failed"
+                    && (
+                      <p className="voice-ai-error">
+                        Phân tích mẫu thất bại:
+                        {" "}
+                        {contractTemplate.error_message
+                          ?? "lỗi không rõ"}
+                      </p>
+                    )}
+
+                  {contractTemplate
+                    && contractTemplate.status === "parsed"
+                    && (
+                      <div className="voice-contract-template-ready">
+                        <span>
+                          <Icon
+                            name="check"
+                            size={14}
+                          />
+                          {" Đã nhận diện "}
+                          {contractTemplate.fields.length}
+                          {" trường trong \""}
+                          {contractTemplate.original_filename}
+                          {"\""}
+                        </span>
+
+                        <Button
+                          onClick={handleDienTuDong}
+                          disabled={dangDienTuDong}
+                        >
+                          <Icon
+                            name="sparkles"
+                            size={17}
+                          />
+                          {dangDienTuDong
+                            ? "Đang điền..."
+                            : "Điền tự động bằng AI"}
+                        </Button>
+                      </div>
+                    )}
+
+                </div>
+              )}
 
 
             {/* =============================================

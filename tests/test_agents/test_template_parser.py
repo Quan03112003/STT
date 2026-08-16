@@ -1,0 +1,139 @@
+"""Kiểm `TemplateFieldParser` — trích biến Jinja2 thật (docxtpl) + đối chiếu kết quả LLM.
+
+`_lay_bien_jinja` dùng docx thật (python-docx dựng tay), không mock — đúng API thật đang gọi.
+Phần LLM (`_doan_nhan_va_kieu`) mock ở ranh giới `ainvoke_ket_qua`/`get_structured_llm`, giữ
+nguyên logic đối chiếu/dự phòng thật của parser.
+"""
+
+from io import BytesIO
+
+import pytest
+from docx import Document
+
+from src.agents.nodes import template_parser as tp
+from src.agents.nodes.template_parser import (
+    DanhSachTruongDuDoan,
+    ParsedField,
+    TemplateFieldParser,
+    TruongDuDoan,
+)
+
+
+def _docx_bytes(text: str) -> bytes:
+    doc = Document()
+    doc.add_paragraph(text)
+    buf = BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+def test_lay_bien_jinja_liet_ke_dung_bien_that() -> None:
+    data = _docx_bytes("Bên A: {{ ten_ben_a }}, số tiền {{ so_tien }} đồng, hạn {{ han_ban_giao }}")
+    parser = TemplateFieldParser()
+
+    bien = parser._lay_bien_jinja(data)
+
+    assert bien == {"ten_ben_a", "so_tien", "han_ban_giao"}
+
+
+def test_lay_bien_jinja_khong_co_bien_thi_rong() -> None:
+    data = _docx_bytes("Văn bản tĩnh, không có placeholder nào.")
+    parser = TemplateFieldParser()
+
+    assert parser._lay_bien_jinja(data) == set()
+
+
+def test_doi_chieu_bo_bien_llm_bia_them() -> None:
+    parser = TemplateFieldParser()
+    danh_sach_thu_tu = ["ten_ben_a", "so_tien"]
+    du_doan = [
+        TruongDuDoan(field_key="ten_ben_a", label="Tên bên A", field_type="text"),
+        TruongDuDoan(field_key="so_tien", label="Số tiền", field_type="currency"),
+        TruongDuDoan(field_key="bia_them_khong_co_that", label="???", field_type="text"),
+    ]
+
+    ket_qua = parser._doi_chieu_voi_bien_that(danh_sach_thu_tu, du_doan)
+
+    keys = [f.field_key for f in ket_qua]
+    assert keys == ["ten_ben_a", "so_tien"]
+    assert ket_qua[1].field_type == "currency"
+
+
+def test_doi_chieu_bu_nhan_tho_cho_bien_llm_bo_sot() -> None:
+    parser = TemplateFieldParser()
+    danh_sach_thu_tu = ["ten_ben_a", "so_tien", "han_ban_giao"]
+    # LLM chỉ trả về 2/3 biến — biến còn lại KHÔNG được mất.
+    du_doan = [TruongDuDoan(field_key="ten_ben_a", label="Tên bên A", field_type="text")]
+
+    ket_qua = parser._doi_chieu_voi_bien_that(danh_sach_thu_tu, du_doan)
+
+    assert len(ket_qua) == 3
+    bo_sot = next(f for f in ket_qua if f.field_key == "han_ban_giao")
+    assert bo_sot.label == "han_ban_giao"  # dự phòng = chính field_key thô
+    assert bo_sot.field_type == "text"
+
+
+def test_ket_qua_du_phong_giu_dung_thu_tu_va_field_key() -> None:
+    parser = TemplateFieldParser()
+    ket_qua = parser._ket_qua_du_phong(["b", "a", "c"])
+
+    assert [f.field_key for f in ket_qua] == ["b", "a", "c"]
+    assert [f.order_index for f in ket_qua] == [0, 1, 2]
+    assert all(f.label == f.field_key and f.field_type == "text" for f in ket_qua)
+
+
+@pytest.mark.asyncio
+async def test_phan_tich_khong_co_bien_thi_tra_ve_rong() -> None:
+    data = _docx_bytes("Không có placeholder.")
+    parser = TemplateFieldParser()
+
+    assert await parser.phan_tich(data) == []
+
+
+@pytest.mark.asyncio
+async def test_phan_tich_goi_llm_that_va_ghep_ket_qua(monkeypatch) -> None:
+    data = _docx_bytes("{{ ten_ben_a }} ký ngày {{ ngay_ky }}")
+
+    class _LlmGia:
+        pass
+
+    def get_structured_llm_gia(schema, temperature=None):
+        assert schema is DanhSachTruongDuDoan
+        return _LlmGia()
+
+    async def ainvoke_ket_qua_gia(llm, prompt, *, ten, so_lan_thu=2):
+        assert "ten_ben_a" in prompt
+        assert "ngay_ky" in prompt
+        return DanhSachTruongDuDoan(
+            fields=[
+                TruongDuDoan(field_key="ten_ben_a", label="Tên bên A", field_type="text"),
+                TruongDuDoan(field_key="ngay_ky", label="Ngày ký", field_type="date"),
+            ]
+        )
+
+    monkeypatch.setattr(tp, "get_structured_llm", get_structured_llm_gia)
+    monkeypatch.setattr(tp, "ainvoke_ket_qua", ainvoke_ket_qua_gia)
+
+    parser = TemplateFieldParser()
+    ket_qua: list[ParsedField] = await parser.phan_tich(data)
+
+    theo_key = {f.field_key: f for f in ket_qua}
+    assert theo_key["ten_ben_a"].label == "Tên bên A"
+    assert theo_key["ngay_ky"].field_type == "date"
+
+
+@pytest.mark.asyncio
+async def test_phan_tich_llm_loi_thi_dung_du_phong(monkeypatch) -> None:
+    data = _docx_bytes("{{ so_tien }}")
+
+    def get_structured_llm_loi(schema, temperature=None):
+        raise RuntimeError("provider lỗi")
+
+    monkeypatch.setattr(tp, "get_structured_llm", get_structured_llm_loi)
+
+    parser = TemplateFieldParser()
+    ket_qua = await parser.phan_tich(data)
+
+    assert len(ket_qua) == 1
+    assert ket_qua[0].field_key == "so_tien"
+    assert ket_qua[0].label == "so_tien"

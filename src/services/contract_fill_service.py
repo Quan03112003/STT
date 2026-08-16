@@ -1,0 +1,633 @@
+"""Điền tự động 1 mẫu hợp đồng từ facts của 1 audio_job + HITL #2 + xuất `.docx`. Xem
+docs/planning/contract_autofill_plan.md §3/§4/§5.3/§5.4.
+
+Theo quy ước tầng service (xem `src/services/fact_service.py`): không import `fastapi`,
+raise `AppError` cho lỗi nghiệp vụ, nhận `Session` từ ngoài truyền vào.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from datetime import UTC, datetime
+from io import BytesIO
+
+from redis.exceptions import RedisError
+from rq import Retry
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from src.config import get_settings
+from src.core.exceptions import BadRequestError, ConflictError, ExternalServiceError, NotFoundError
+from src.core.logging import get_logger
+from src.db.enums import ClaimType, ContractTemplateStatus, DocumentType, FactSourceType
+from src.db.models import (
+    AudioJob,
+    Citation,
+    ContractTemplate,
+    Fact,
+    FilledDocument,
+    FilledDocumentField,
+    FilledDocumentFieldCandidate,
+    Person,
+    SummaryItem,
+    TemplateField,
+    TranscriptSegment,
+    User,
+)
+from src.db.session import SessionLocal
+from src.models.contract import (
+    FieldCandidateResponse,
+    FilledDocumentDownloadResponse,
+    FilledDocumentFieldResponse,
+    FilledDocumentResponse,
+)
+from src.models.voice import CitationItem
+from src.queue import get_queue
+from src.services.storage_service import StorageError, get_storage_service
+
+# Tái dùng NGUYÊN ACL check của voice_service thay vì chép lại — đây là logic BẢO MẬT (ai
+# được xem job nào), chép lại tăng rủi ro lệch nhau giữa 2 bản khi có người sửa 1 chỗ quên
+# chỗ kia. Chấp nhận import 1 hàm private xuyên module cho riêng trường hợp này.
+from src.services.voice_service import _lay_job_cua_toi as _lay_audio_job_cua_toi
+
+logger = get_logger(__name__)
+
+
+class ContractFillService:
+    """Một instance ứng với một `Session` — tạo mới cho mỗi request, giống pattern
+    `FactReviewService`/`ContractTemplateService`."""
+
+    def __init__(self, db: Session) -> None:
+        self._db = db
+
+    # ------------------------------------------------------------------
+    # Tạo lần điền mới
+    # ------------------------------------------------------------------
+
+    def tao_moi(
+        self,
+        user_id: uuid.UUID,
+        *,
+        template_id: uuid.UUID,
+        source_type: str,
+        source_id: uuid.UUID,
+    ) -> FilledDocumentResponse:
+        if source_type != "audio_job":
+            # Fact Extractor hiện chưa từng tạo fact nguồn 'meeting' — xem
+            # FactReviewService.lay_fact_cua_toi. 'meeting' sẽ luôn cho facts rỗng, không nên
+            # giả vờ hỗ trợ rồi âm thầm trả về tài liệu trống trơn.
+            raise BadRequestError(
+                "Chỉ hỗ trợ điền từ 'audio_job' ở phiên bản này — xem "
+                "docs/planning/contract_autofill_plan.md §0"
+            )
+
+        template = self._lay_template_cua_toi(user_id, template_id)
+        if template.status != ContractTemplateStatus.PARSED:
+            raise BadRequestError(
+                "Mẫu chưa nhận diện xong biến — đợi status='parsed' rồi thử lại"
+            )
+
+        # Kiểm quyền sở hữu audio_job — không cần dùng object trả về, chỉ cần biết nó tồn tại
+        # và thuộc đúng user (404-not-403 nếu không).
+        _lay_audio_job_cua_toi(self._db, user_id, source_id)
+
+        self._chan_neu_khong_co_fact(source_id)
+
+        filled = FilledDocument(
+            template_id=template.id,
+            user_id=user_id,
+            source_type=source_type,
+            source_id=source_id,
+            status="processing",
+        )
+        self._db.add(filled)
+        self._db.commit()
+        self._db.refresh(filled)
+
+        self._enqueue_fill(filled)
+        self._db.refresh(filled)
+        return self._to_response(filled, kem_fields=False)
+
+    def _enqueue_fill(self, filled: FilledDocument) -> None:
+        """Cùng lý do `ContractTemplateService._enqueue_parse`: enqueue nằm CHUNG request với
+        tạo record, nên lỗi phải báo ngay tại đây, không để record kẹt `processing` im lặng."""
+        settings = get_settings()
+        try:
+            get_queue().enqueue(
+                fill_document_job,
+                filled.id,
+                retry=Retry(max=settings.rq_max_retry, interval=[30, 120]),
+            )
+        except RedisError as exc:
+            filled.status = "failed"
+            filled.error_message = "Hàng đợi xử lý chưa sẵn sàng — thử lại"
+            self._db.commit()
+            raise ExternalServiceError(
+                "Hàng đợi xử lý chưa sẵn sàng. Khởi động Redis bằng "
+                "`docker compose up -d redis` rồi thử lại."
+            ) from exc
+
+    # ------------------------------------------------------------------
+    # Đọc
+    # ------------------------------------------------------------------
+
+    def lay_chi_tiet_cua_toi(
+        self, user_id: uuid.UUID, filled_document_id: uuid.UUID
+    ) -> FilledDocumentResponse:
+        filled = self._lay_filled_cua_toi(user_id, filled_document_id)
+        return self._to_response(filled, kem_fields=True)
+
+    # ------------------------------------------------------------------
+    # HITL #2 — sửa tay hoặc chọn candidate
+    # ------------------------------------------------------------------
+
+    def cap_nhat_truong(
+        self,
+        user_id: uuid.UUID,
+        filled_document_id: uuid.UUID,
+        field_id: uuid.UUID,
+        *,
+        value: str,
+    ) -> FilledDocumentFieldResponse:
+        filled = self._lay_filled_cua_toi(user_id, filled_document_id)
+        field = self._db.get(FilledDocumentField, field_id)
+        if field is None or field.filled_document_id != filled.id:
+            raise NotFoundError("Không tìm thấy trường")
+
+        field.value = value
+        field.needs_review = False
+        field.edited_by_user = True
+        self._db.commit()
+        self._db.refresh(field)
+
+        citation_theo_fact = self._lay_citation_theo_fact(
+            [field.source_fact_id] if field.source_fact_id else []
+        )
+        return self._field_to_response(field, citation_theo_fact)
+
+    # ------------------------------------------------------------------
+    # Xuất file
+    # ------------------------------------------------------------------
+
+    def xuat_ban(
+        self,
+        user_id: uuid.UUID,
+        filled_document_id: uuid.UUID,
+        *,
+        allow_draft: bool = False,
+    ) -> FilledDocumentDownloadResponse:
+        filled = self._lay_filled_cua_toi(user_id, filled_document_id)
+        if filled.status == "processing":
+            raise BadRequestError("Đang điền tự động, đợi xong rồi mới xuất được")
+
+        fields = list(filled.fields)
+        con_can_xem_lai = any(f.needs_review for f in fields)
+        if con_can_xem_lai and not allow_draft:
+            raise ConflictError(
+                "Còn trường cần xác nhận trước khi xuất — hoặc gọi lại với allow_draft=true "
+                "để xuất bản nháp"
+            )
+
+        template = self._db.get(ContractTemplate, filled.template_id)
+        storage = get_storage_service()
+        try:
+            template_bytes = storage.download_file(template.storage_object_key)
+        except StorageError as exc:
+            raise ExternalServiceError("Không tải được mẫu gốc từ R2") from exc
+
+        tf_theo_id = {
+            tf.id: tf
+            for tf in self._db.scalars(
+                select(TemplateField).where(TemplateField.template_id == template.id)
+            ).all()
+        }
+        gia_tri = {
+            tf.field_key: ""
+            for tf in tf_theo_id.values()
+        }
+        field_types = {tf.field_key: tf.field_type.value for tf in tf_theo_id.values()}
+        for f in fields:
+            tf = tf_theo_id.get(f.template_field_id)
+            if tf is None:
+                continue
+            if f.value:
+                gia_tri[tf.field_key] = f.value
+            elif allow_draft:
+                gia_tri[tf.field_key] = "[CẦN ĐIỀN]"
+
+        from src.services.document_exporter import DocumentExporter
+
+        exporter = DocumentExporter()
+        docx_bytes = exporter.xuat_docx(
+            template_bytes, gia_tri, field_types=field_types, la_ban_nhap=con_can_xem_lai
+        )
+
+        object_key = f"templates/{user_id}/{template.id}/filled/{filled.id}.docx"
+        try:
+            storage.upload_file(
+                file_obj=BytesIO(docx_bytes),
+                object_key=object_key,
+                content_type=(
+                    "application/vnd.openxmlformats-officedocument"
+                    ".wordprocessingml.document"
+                ),
+            )
+        except StorageError as exc:
+            raise ExternalServiceError("Không upload được file đã xuất lên R2") from exc
+
+        filled.status = "exported"
+        filled.exported_object_key = object_key
+        filled.exported_format = "docx"
+        filled.exported_at = datetime.now(UTC)
+        self._db.commit()
+
+        return self._url_tai_ve(filled)
+
+    def lay_url_tai_ve(
+        self, user_id: uuid.UUID, filled_document_id: uuid.UUID
+    ) -> FilledDocumentDownloadResponse:
+        filled = self._lay_filled_cua_toi(user_id, filled_document_id)
+        if filled.status != "exported" or not filled.exported_object_key:
+            raise BadRequestError("Tài liệu chưa được xuất — gọi POST .../export trước")
+        return self._url_tai_ve(filled)
+
+    def _url_tai_ve(self, filled: FilledDocument) -> FilledDocumentDownloadResponse:
+        settings = get_settings()
+        try:
+            url = get_storage_service().create_download_url(filled.exported_object_key)
+        except StorageError as exc:
+            raise ExternalServiceError("Không tạo được đường tải file") from exc
+        return FilledDocumentDownloadResponse(
+            url=url, expires_in=settings.r2_presigned_url_expire_seconds
+        )
+
+    # ------------------------------------------------------------------
+    # ACL
+    # ------------------------------------------------------------------
+
+    def _chan_neu_khong_co_fact(self, source_id: uuid.UUID) -> None:
+        """Chặn sớm khi cuộc họp CHƯA có fact nào dùng được — cùng lý do đã chặn source_type
+        'meeting' ở trên: thà báo lỗi rõ ràng còn hơn âm thầm trả về tài liệu trống trơn.
+
+        Đây là lỗ hổng đo được khi chạy thật: job đã transcribe nhưng CHƯA bấm "Tóm tắt bằng
+        AI" -> `facts` rỗng -> `FieldMapper` trả mọi trường None mà thậm chí không gọi LLM ->
+        màn HITL #2 hiện "Chưa tìm thấy trong cuộc họp" ở mọi dòng. Thông điệp đó SAI VÀ GÂY
+        HIỂU NHẦM: cuộc họp có nói, chỉ là bước phân tích chưa từng chạy — người dùng đi soi
+        `_kiem_tra_verbatim` trong khi lỗi nằm ở chỗ hoàn toàn khác.
+
+        Đếm ĐÚNG tập fact mà `fill_document_job` sẽ dùng (kể cả bộ lọc `needs_review=False`),
+        không phải tập fact tổng — nếu không thì vẫn lọt ca "có fact nhưng chưa duyệt cái nào".
+        """
+        so_fact = self._db.scalar(
+            select(func.count())
+            .select_from(Fact)
+            .where(
+                Fact.source_type == FactSourceType.AUDIO_JOB.value,
+                Fact.source_id == source_id,
+                Fact.needs_review.is_(False),
+            )
+        )
+        if so_fact:
+            return
+
+        co_fact_chua_duyet = self._db.scalar(
+            select(func.count())
+            .select_from(Fact)
+            .where(
+                Fact.source_type == FactSourceType.AUDIO_JOB.value,
+                Fact.source_id == source_id,
+            )
+        )
+        if co_fact_chua_duyet:
+            raise BadRequestError(
+                "Cuộc họp này có dữ liệu trích xuất nhưng chưa mục nào được duyệt. "
+                "Hãy duyệt các mục ở phần xem lại rồi thử điền lại."
+            )
+        raise BadRequestError(
+            "Cuộc họp này chưa được phân tích nên chưa có dữ liệu để điền. "
+            "Hãy bấm \"Tóm tắt bằng AI\" cho file ghi âm trước, rồi quay lại điền hợp đồng."
+        )
+
+    def _lay_template_cua_toi(
+        self, user_id: uuid.UUID, template_id: uuid.UUID
+    ) -> ContractTemplate:
+        template = self._db.get(ContractTemplate, template_id)
+        if template is None or template.user_id != user_id:
+            raise NotFoundError("Không tìm thấy mẫu hợp đồng")
+        return template
+
+    def _lay_filled_cua_toi(
+        self, user_id: uuid.UUID, filled_document_id: uuid.UUID
+    ) -> FilledDocument:
+        filled = self._db.get(FilledDocument, filled_document_id)
+        if filled is None or filled.user_id != user_id:
+            raise NotFoundError("Không tìm thấy tài liệu đã điền")
+        return filled
+
+    # ------------------------------------------------------------------
+    # Chuyển ORM -> response
+    # ------------------------------------------------------------------
+
+    def _to_response(
+        self, filled: FilledDocument, *, kem_fields: bool
+    ) -> FilledDocumentResponse:
+        fields_resp: list[FilledDocumentFieldResponse] = []
+        if kem_fields:
+            fields = list(filled.fields)
+            fact_ids = [f.source_fact_id for f in fields if f.source_fact_id]
+            citation_theo_fact = self._lay_citation_theo_fact(fact_ids)
+            fields_resp = [
+                self._field_to_response(f, citation_theo_fact) for f in fields
+            ]
+
+        return FilledDocumentResponse(
+            id=filled.id,
+            template_id=filled.template_id,
+            source_type=filled.source_type,
+            source_id=filled.source_id,
+            status=filled.status,
+            error_message=filled.error_message,
+            exported_format=filled.exported_format,
+            exported_at=filled.exported_at,
+            created_at=filled.created_at,
+            fields=fields_resp,
+        )
+
+    @staticmethod
+    def _field_to_response(
+        field: FilledDocumentField,
+        citation_theo_fact: dict[uuid.UUID, list[CitationItem]],
+    ) -> FilledDocumentFieldResponse:
+        tf = field.template_field
+        return FilledDocumentFieldResponse(
+            id=field.id,
+            template_field_id=field.template_field_id,
+            field_key=tf.field_key,
+            label=tf.label,
+            field_type=tf.field_type,
+            value=field.value,
+            confidence=field.confidence,
+            needs_review=field.needs_review,
+            edited_by_user=field.edited_by_user,
+            source_fact_id=field.source_fact_id,
+            candidates=[
+                FieldCandidateResponse.model_validate(c) for c in field.candidates
+            ],
+            citations=(
+                citation_theo_fact.get(field.source_fact_id, [])
+                if field.source_fact_id
+                else []
+            ),
+        )
+
+    def _lay_citation_theo_fact(
+        self, fact_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, list[CitationItem]]:
+        """Bằng chứng của các fact nguồn — dùng để FE bấm 'Nghe lại đoạn gốc'. Đọc thẳng
+        citation của FACT gốc (`claim_type=fact`), KHÔNG phải bản sao `template_field` đã ghi
+        lúc `fill_document_job` chạy — cùng 1 query N+1-safe như
+        `chat_service._lay_citation_theo_fact`."""
+        fact_ids = [f for f in fact_ids if f]
+        if not fact_ids:
+            return {}
+
+        rows = self._db.scalars(
+            select(Citation)
+            .where(Citation.claim_type == ClaimType.FACT, Citation.claim_id.in_(fact_ids))
+            .order_by(Citation.start_ms)
+        ).all()
+
+        id_doan = {r.source_id for r in rows if r.source_id}
+        goc_theo_doan: dict[uuid.UUID, str | None] = {}
+        if id_doan:
+            goc_theo_doan = dict(
+                self._db.execute(
+                    select(TranscriptSegment.id, TranscriptSegment.text_raw).where(
+                        TranscriptSegment.id.in_(id_doan)
+                    )
+                ).all()
+            )
+
+        ket_qua: dict[uuid.UUID, list[CitationItem]] = {}
+        for row in rows:
+            ket_qua.setdefault(row.claim_id, []).append(
+                CitationItem(
+                    quote=row.quote,
+                    text_raw=goc_theo_doan.get(row.source_id),
+                    start_ms=row.start_ms,
+                    end_ms=row.end_ms,
+                )
+            )
+        return ket_qua
+
+
+def _dien_bang_minutes_resolver(
+    db: Session,
+    filled: FilledDocument,
+    template_fields: list[TemplateField],
+    facts: list[Fact],
+    segments: list[TranscriptSegment],
+) -> tuple[list, list[TemplateField]]:
+    """Nạp dữ liệu có cấu trúc (`AudioJob`/`SummaryItem`/tên người) rồi chạy
+    `MinutesFieldResolver`. Tách khỏi `fill_document_job` để hàm đó không phình to — đây là
+    hàm module-level (không phải method) vì chỉ `fill_document_job` gọi, cùng quy ước
+    `_ghi_ket_qua_dien`/`_lay_citation_rows_theo_fact` ở trên.
+    """
+    from src.services.minutes_field_resolver import MinutesFieldResolver
+
+    job = db.get(AudioJob, filled.source_id)
+    if job is None:
+        # Không thể xảy ra bình thường (filled.source_id đã được validate lúc tao_moi), nhưng
+        # nếu job bị xoá SAU khi enqueue thì không có gì để MinutesFieldResolver đọc — mọi
+        # trường rơi xuống FieldMapper thay vì làm job này fail hoàn toàn.
+        logger.warning(
+            "MinutesFieldResolver: audio_job %s không còn tồn tại — bỏ qua, dùng FieldMapper",
+            filled.source_id,
+        )
+        return [], template_fields
+
+    summary_items = list(
+        db.scalars(select(SummaryItem).where(SummaryItem.job_id == filled.source_id)).all()
+    )
+
+    ten_nguoi: dict[uuid.UUID, str] = {}
+    person_ids = {s.speaker_person_id for s in segments if s.speaker_person_id is not None}
+    if person_ids:
+        for person in db.scalars(select(Person).where(Person.id.in_(person_ids))).all():
+            ten_nguoi[person.id] = person.full_name
+    owner_ids = {f.owner_user_id for f in facts if f.owner_user_id is not None}
+    if owner_ids:
+        for user in db.scalars(select(User).where(User.id.in_(owner_ids))).all():
+            ten_nguoi[user.id] = user.full_name
+
+    resolver = MinutesFieldResolver(
+        job=job, facts=facts, segments=segments, summary_items=summary_items, ten_nguoi=ten_nguoi
+    )
+    return resolver.giai_quyet(template_fields)
+
+
+def fill_document_job(filled_document_id: uuid.UUID) -> None:
+    """RQ entrypoint (`src/queue.py`, queue `audio`) — chạy `FieldMapper`, ghi
+    `filled_document_fields` + `filled_document_field_candidates` + citation sao chép từ fact
+    nguồn, cập nhật `status`. Mở `Session` RIÊNG, cùng quy ước
+    `contract_template_service.parse_template_job`/`audio_pipeline_service._chay_mot_giai_doan`.
+    """
+    from rq import get_current_job
+
+    db = SessionLocal()
+    try:
+        filled = db.get(FilledDocument, filled_document_id)
+        if filled is None:
+            logger.error("Không tìm thấy filled_document %s", filled_document_id)
+            return
+
+        template = db.get(ContractTemplate, filled.template_id)
+        template_fields = list(
+            db.scalars(
+                select(TemplateField)
+                .where(TemplateField.template_id == filled.template_id)
+                .order_by(TemplateField.order_index)
+            ).all()
+        )
+        # `needs_review.is_(False)`: CHỈ dùng fact ĐÃ được người dùng duyệt qua `PATCH
+        # /facts/{id}` làm nguồn điền hợp đồng/biên bản — cùng cổng mà `retrieval.py` đã áp
+        # cho RAG chat (`dieu_kien_acl`). Một fact còn nghi ngờ mà lại được dùng để tự động
+        # điền vào văn bản là đúng kiểu rủi ro nặng nhất mà doc 18 §1.1 cảnh báo — im lặng đem
+        # chỗ dữ liệu YẾU NHẤT hệ thống đi vào nơi cần CHẮC NHẤT. Áp DÙNG CHUNG cho cả hai
+        # nhánh bên dưới — `MinutesFieldResolver` KHÔNG được nới cổng này.
+        facts = list(
+            db.scalars(
+                select(Fact).where(
+                    Fact.source_type == FactSourceType.AUDIO_JOB.value,
+                    Fact.source_id == filled.source_id,
+                    Fact.needs_review.is_(False),
+                )
+            ).all()
+        )
+        segments = list(
+            db.scalars(
+                select(TranscriptSegment).where(TranscriptSegment.job_id == filled.source_id)
+            ).all()
+        )
+
+        ket_qua: list = []
+        truong_can_field_mapper = template_fields
+
+        if template is not None and template.document_type == DocumentType.MINUTES.value:
+            ket_qua, truong_can_field_mapper = _dien_bang_minutes_resolver(
+                db, filled, template_fields, facts, segments
+            )
+
+        if truong_can_field_mapper:
+            from src.agents.nodes.field_mapper import FieldMapper
+
+            settings = get_settings()
+            mapper = FieldMapper(
+                confidence_threshold=settings.contract_field_confidence_threshold
+            )
+            ket_qua = ket_qua + asyncio.run(
+                mapper.dien_cac_truong(truong_can_field_mapper, facts, segments)
+            )
+
+        _ghi_ket_qua_dien(db, filled, template_fields, ket_qua)
+
+        filled.status = "ready"
+        filled.error_message = None
+        db.commit()
+
+    except Exception as exc:
+        db.rollback()
+        logger.exception("Điền tự động filled_document %s thất bại", filled_document_id)
+
+        rq_job = get_current_job()
+        if rq_job is not None and (rq_job.retries_left or 0) > 0:
+            raise
+
+        filled = db.get(FilledDocument, filled_document_id)
+        if filled is not None:
+            filled.status = "failed"
+            filled.error_message = str(exc)[:2000]
+            db.commit()
+    finally:
+        db.close()
+
+
+def _ghi_ket_qua_dien(
+    db: Session,
+    filled: FilledDocument,
+    template_fields: list[TemplateField],
+    ket_qua: list,
+) -> None:
+    """Ghi `filled_document_fields` + candidates + citation sao chép từ fact nguồn.
+
+    Hàm module-level (không phải method) — chỉ `fill_document_job` gọi, tách riêng cho dễ
+    đọc/test độc lập với phần mở/đóng Session.
+    """
+    tf_theo_key = {tf.field_key: tf for tf in template_fields}
+    citation_theo_fact = _lay_citation_rows_theo_fact(
+        db,
+        [r.source_fact_id for r in ket_qua if r.source_fact_id]
+        + [c.source_fact_id for r in ket_qua for c in r.candidates if c.source_fact_id],
+    )
+
+    for r in ket_qua:
+        tf = tf_theo_key.get(r.field_key)
+        if tf is None:
+            continue
+
+        field_row = FilledDocumentField(
+            filled_document_id=filled.id,
+            template_field_id=tf.id,
+            value=r.value,
+            confidence=r.confidence,
+            needs_review=r.needs_review,
+            source_fact_id=r.source_fact_id,
+        )
+        db.add(field_row)
+        db.flush()  # cần field_row.id cho candidates/citations bên dưới
+
+        for rank, c in enumerate(r.candidates, start=1):
+            db.add(
+                FilledDocumentFieldCandidate(
+                    filled_document_field_id=field_row.id,
+                    candidate_value=c.value,
+                    plausibility=c.plausibility,
+                    source_fact_id=c.source_fact_id,
+                    rank=rank,
+                )
+            )
+
+        if r.source_fact_id:
+            for cit in citation_theo_fact.get(r.source_fact_id, []):
+                db.add(
+                    Citation(
+                        claim_type=ClaimType.TEMPLATE_FIELD.value,
+                        claim_id=field_row.id,
+                        source_type=cit.source_type,
+                        source_id=cit.source_id,
+                        quote=cit.quote,
+                        start_ms=cit.start_ms,
+                        end_ms=cit.end_ms,
+                    )
+                )
+    db.flush()
+
+
+def _lay_citation_rows_theo_fact(
+    db: Session, fact_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[Citation]]:
+    """Citation THÔ (không phải `CitationItem` Pydantic) của các fact nguồn — để SAO CHÉP
+    thành citation mới cho `filled_document_fields` (`claim_type='template_field'`)."""
+    fact_ids = [f for f in fact_ids if f]
+    if not fact_ids:
+        return {}
+    rows = db.scalars(
+        select(Citation).where(
+            Citation.claim_type == ClaimType.FACT, Citation.claim_id.in_(set(fact_ids))
+        )
+    ).all()
+    ket_qua: dict[uuid.UUID, list[Citation]] = {}
+    for row in rows:
+        ket_qua.setdefault(row.claim_id, []).append(row)
+    return ket_qua

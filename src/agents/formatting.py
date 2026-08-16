@@ -44,6 +44,10 @@ class Segment:
     speaker_label: str | None = None
     speaker_user_id: str | None = None
     block_id: str | None = None
+    # Độ tin cậy STT (0..1), None = chưa đo (job cũ trước khi có HITL #1, hoặc nguồn không
+    # phải audio_job). Xem `src/services/confidence_scorer.py` +
+    # docs/planning/contract_autofill_plan.md §1.
+    confidence: float | None = None
 
     @property
     def text(self) -> str:
@@ -241,6 +245,9 @@ def _segment(it: dict, block_id: str, index: int | None = None) -> Segment:
         speaker_label=it.get("speaker_label") or None,
         speaker_user_id=it.get("speaker_user_id") or None,
         block_id=block_id,
+        confidence=(
+            float(it["confidence"]) if it.get("confidence") is not None else None
+        ),
     )
 
 
@@ -274,6 +281,7 @@ def dump_transcript(tr: Transcript) -> dict:
                         "text_cleaned": s.text_cleaned,
                         "speaker_label": s.speaker_label,
                         "speaker_user_id": s.speaker_user_id,
+                        "confidence": s.confidence,
                     }
                     for s in b.segments
                 ],
@@ -366,6 +374,7 @@ def to_meeting_format(
                 "text_cleaned": "",
                 "speaker_label": it.get("speaker_label"),
                 "speaker_user_id": it.get("speaker_user_id"),
+                "confidence": it.get("confidence"),
             }
         )
 

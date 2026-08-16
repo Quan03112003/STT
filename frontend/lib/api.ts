@@ -17,6 +17,15 @@ import type {
 } from "@/types/voice";
 import type { DashboardOverview } from "@/types/dashboard";
 import type {
+  ContractTemplate,
+  CreateFillRequest,
+  DocumentType,
+  ExportFilledDocumentRequest,
+  FilledDocument,
+  FilledDocumentDownload,
+  UpdateFilledFieldRequest,
+} from "@/types/contract";
+import type {
   LiveKitToken,
   MeetingDetail,
   MeetingMessage,
@@ -248,6 +257,27 @@ export const api = {
     );
   },
 
+  /** Lối thoát HITL #1: xác nhận hàng loạt mọi đoạn còn cờ cần-xem-lại.
+   * KHÔNG sửa nội dung — chỉ ghi nhận "tôi đã đọc và chấp nhận nguyên văn". */
+  confirmTranscriptReviews: async function confirmTranscriptReviews(jobId: string) {
+    return apiFetch<{ confirmed: number; remaining: number }>(
+      `/api/v1/voice/jobs/${jobId}/transcript/confirm-reviews`,
+      { method: "POST" },
+    );
+  },
+
+  /** Bật/tắt tính năng hợp đồng cho job (chặn HITL #1 khi bật) — có thể gọi trước khi
+   * bắt đầu STT, hoặc bất kỳ lúc nào sau đó. */
+  updateForContract: async function updateForContract(
+    jobId: string,
+    forContract: boolean,
+  ) {
+    return apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}/for-contract`, {
+      method: "PATCH",
+      body: JSON.stringify({ for_contract: forContract }),
+    });
+  },
+
   getVoiceTranscript: async (jobId: string) =>
     apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/transcript`),
 
@@ -266,6 +296,76 @@ export const api = {
 
   getVoiceSummary: async (jobId: string) =>
     apiFetch<JobSummary>(`/api/v1/voice/jobs/${jobId}/summary`),
+
+  // ---- Hợp đồng/biên bản: mẫu .docx (PR2 + biên bản) ----
+
+  /** `documentType` mặc định "minutes" — trọng tâm hiện tại. Truyền "contract" cho luồng cũ. */
+  uploadContractTemplate: async function uploadContractTemplate(
+    file: File,
+    title?: string,
+    documentType: DocumentType = "minutes",
+  ): Promise<ContractTemplate> {
+    const formData = new FormData();
+    formData.append("file", file);
+    if (title?.trim()) formData.append("title", title.trim());
+    formData.append("document_type", documentType);
+    return apiFetch<ContractTemplate>("/api/v1/contracts/templates", {
+      method: "POST",
+      body: formData,
+    });
+  },
+
+  listContractTemplates: async function listContractTemplates(documentType?: DocumentType) {
+    const query = documentType ? `?document_type=${documentType}` : "";
+    return apiFetch<ContractTemplate[]>(`/api/v1/contracts/templates${query}`);
+  },
+
+  getContractTemplate: async (templateId: string) =>
+    apiFetch<ContractTemplate>(`/api/v1/contracts/templates/${templateId}`),
+
+  deleteContractTemplate: async (templateId: string) =>
+    apiFetch<void>(`/api/v1/contracts/templates/${templateId}`, { method: "DELETE" }),
+
+  /** Tải mẫu biên bản .docx CHUẨN — đã cắm sẵn đúng bộ từ khoá MinutesFieldResolver nhận ra.
+   * Trả `Blob` (không phải JSON) — endpoint trả file thẳng, không qua `apiFetch`. */
+  downloadStarterMinutesTemplate: async function downloadStarterMinutesTemplate(): Promise<Blob> {
+    const res = await rawFetch("/api/v1/contracts/templates/starter?document_type=minutes");
+    if (!res.ok) {
+      throw new ApiError(res.status, "Không tải được mẫu biên bản chuẩn");
+    }
+    return res.blob();
+  },
+
+  // ---- Hợp đồng: điền tự động + HITL #2 + xuất file (PR3) ----
+
+  createContractFill: async (payload: CreateFillRequest) =>
+    apiFetch<FilledDocument>("/api/v1/contracts/fill", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  /** Poll khi status = "processing" để biết lúc nào FieldMapper xong. */
+  getContractFill: async (filledDocumentId: string) =>
+    apiFetch<FilledDocument>(`/api/v1/contracts/fill/${filledDocumentId}`),
+
+  updateContractFillField: async (
+    filledDocumentId: string,
+    fieldId: string,
+    payload: UpdateFilledFieldRequest,
+  ) =>
+    apiFetch<FilledDocument["fields"][number]>(
+      `/api/v1/contracts/fill/${filledDocumentId}/fields/${fieldId}`,
+      { method: "PATCH", body: JSON.stringify(payload) },
+    ),
+
+  exportContractFill: async (filledDocumentId: string, payload: ExportFilledDocumentRequest) =>
+    apiFetch<FilledDocumentDownload>(`/api/v1/contracts/fill/${filledDocumentId}/export`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  getContractFillDownloadUrl: async (filledDocumentId: string) =>
+    apiFetch<FilledDocumentDownload>(`/api/v1/contracts/fill/${filledDocumentId}/download`),
  getConversationMessages: async (
   conversationId: string,
 ) =>

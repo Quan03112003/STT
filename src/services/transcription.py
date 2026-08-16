@@ -48,6 +48,9 @@ class TimedWord:
     text: str
     start: float
     end: float
+    # Xác suất faster-whisper gán cho từ này (0..1) — None với nhánh không có (fallback
+    # cả-đoạn-1-khối bên dưới). Dùng cho HITL #1 tính năng hợp đồng, xem `confidence_scorer.py`.
+    confidence: float | None = None
 
     @property
     def mid(self) -> float:
@@ -343,7 +346,7 @@ def transcribe_audio(
     return result
 
 def collect_timed_words(segments) -> list[TimedWord]:
-    """Lấy word-level timestamps từ output faster-whisper."""
+    """Lấy word-level timestamps + confidence (`w.probability`) từ output faster-whisper."""
     out: list[TimedWord] = []
     for segment in segments:
         words = getattr(segment, "words", None) or []
@@ -356,9 +359,17 @@ def collect_timed_words(segments) -> list[TimedWord]:
                 end = getattr(w, "end", None)
                 if start is None or end is None:
                     continue
-                out.append(TimedWord(text=text, start=float(start), end=float(end)))
+                prob = getattr(w, "probability", None)
+                out.append(
+                    TimedWord(
+                        text=text,
+                        start=float(start),
+                        end=float(end),
+                        confidence=float(prob) if prob is not None else None,
+                    )
+                )
             continue
-        # fallback: cả segment coi như 1 khối
+        # fallback: cả segment coi như 1 khối — không có probability per-word ở đây
         text = (segment.text or "").strip()
         if text:
             out.append(

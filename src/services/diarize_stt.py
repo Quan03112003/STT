@@ -32,6 +32,10 @@ class SpeakerTurn:
     text: str
     start: float
     duration: float
+    # Nhỏ nhất trong các `TimedWord.confidence` đã gộp vào turn này — "mắt xích yếu nhất",
+    # đúng tinh thần HITL #1: 1 từ/số nghe nhầm giữa 1 câu trôi chảy là chỗ nguy hiểm nhất
+    # (xem `confidence_scorer.py`). None nếu không có từ nào có confidence (fallback segment).
+    confidence: float | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -39,6 +43,7 @@ class SpeakerTurn:
             "text": self.text,
             "start": round(self.start, 3),
             "duration": round(self.duration, 3),
+            "confidence": self.confidence,
         }
 
 
@@ -178,6 +183,14 @@ def _nearest_speaker(t: float, diar_segs: list[DiarizationSegment]) -> str:
     return best.speaker
 
 
+def _do_tin_cay_toi_thieu(words: list[TimedWord]) -> float | None:
+    """Nhỏ nhất trong các `word.confidence` đã gộp vào 1 turn — None nếu không từ nào có."""
+    xac_suat = [w.confidence for w in words if w.confidence is not None]
+    if not xac_suat:
+        return None
+    return min(xac_suat)
+
+
 def _assign_words_to_turns(
     words: list[TimedWord],
     diar_segs: list[DiarizationSegment],
@@ -196,7 +209,7 @@ def _assign_words_to_turns(
 
     turns: list[SpeakerTurn] = []
     cur_sp = labeled[0][0]
-    buf = [labeled[0][1].text]
+    buf = [labeled[0][1]]
     t0 = labeled[0][1].start
     t1 = labeled[0][1].end
 
@@ -204,10 +217,10 @@ def _assign_words_to_turns(
         gap = w.start - t1
         same = sp == cur_sp and gap <= merge_gap_s
         if same:
-            buf.append(w.text)
+            buf.append(w)
             t1 = max(t1, w.end)
             continue
-        text = _clean_stt_text(" ".join(buf))
+        text = _clean_stt_text(" ".join(x.text for x in buf))
         if text:
             turns.append(
                 SpeakerTurn(
@@ -215,13 +228,14 @@ def _assign_words_to_turns(
                     text=text,
                     start=t0,
                     duration=max(0.0, t1 - t0),
+                    confidence=_do_tin_cay_toi_thieu(buf),
                 )
             )
         cur_sp = sp
-        buf = [w.text]
+        buf = [w]
         t0, t1 = w.start, w.end
 
-    text = _clean_stt_text(" ".join(buf))
+    text = _clean_stt_text(" ".join(x.text for x in buf))
     if text:
         turns.append(
             SpeakerTurn(
@@ -229,6 +243,7 @@ def _assign_words_to_turns(
                 text=text,
                 start=t0,
                 duration=max(0.0, t1 - t0),
+                confidence=_do_tin_cay_toi_thieu(buf),
             )
         )
     return turns
