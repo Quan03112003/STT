@@ -18,7 +18,7 @@ import uuid
 from datetime import date, datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, Uuid, func
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, Uuid, false, func
 from sqlalchemy.dialects.postgresql import ARRAY, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -101,6 +101,16 @@ class Fact(CreatedAtMixin, Base):
     )
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=1.0, server_default="1.0")
+
+    # Human-in-the-loop: bật khi Fact Extractor tự suy diễn một giá trị (vd due_date từ
+    # "quý hai năm 2027") mà không có bằng chứng trực tiếp — xem `date_grounding.py` và
+    # docs/architecture/18 §1.6. Fact vẫn được lưu và vẫn hiện giá trị suy diễn làm gợi ý,
+    # nhưng bị CHẶN KHỎI RAG (xem retrieval.py::dieu_kien_acl và _hybrid_postgres) tới khi
+    # người dùng duyệt qua `PATCH /facts/{id}`.
+    needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=false())
+    # Tên các trường đang bị nghi ngờ, vd ["due_date"] — để UI biết ô nào cần bôi đỏ/nghe lại
+    # audio gốc (qua citations.start_ms/end_ms) thay vì bắt người dùng đoán cả fact sai ở đâu.
+    review_fields: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
 
     # Nguồn (đa hình) — xem enums.FactSourceType
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)

@@ -42,12 +42,24 @@ alembic>=1.14.0
 psycopg2-binary>=2.9.0
 # pgvector: kiểu cột vector(1024) cho bảng `facts` (RAG)
 pgvector>=0.3.0
+# Embedding tiếng Việt self-host (AITeamVN/Vietnamese_Embedding, 1024-d). Thiếu thì RAG chạy full-text.
+sentence-transformers>=3.0.0
 
 # Auth (JWT + hash mật khẩu + Google OAuth2)
 pyjwt>=2.10.0
 bcrypt>=4.2.0
 email-validator>=2.2.0
 httpx>=0.28.0
+
+# LiveKit (mint AccessToken cho phòng họp SFU)
+livekit-api>=0.8.0
+
+# Object storage (Cloudflare R2 — tương thích S3 API)
+boto3>=1.35.0
+
+# Hàng đợi job nền (thay FastAPI BackgroundTasks — xem docs/architecture/11 §5)
+rq>=2.0.0
+redis>=5.2.0
 
 # Vector Store (uncomment as needed)
 # chromadb>=0.5.0

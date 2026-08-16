@@ -1,0 +1,23 @@
+%% Luồng ĐỌC: chatbot RAG theo file + nghe lại audio gốc cho từng [F].
+%% Chạy trong request, ngân sách < 3 giây -- không gọi model nặng, chỉ truy hồi + diễn đạt lại.
+sequenceDiagram
+    participant FE as Frontend (FileJobChat)
+    participant API as FastAPI /api/v1/chat
+    participant RET as retrieval.py (hybrid)
+    participant PG as PostgreSQL
+    participant LLM as DeepSeek API
+    participant R2 as Cloudflare R2
+
+    FE->>API: POST /chat { message, job_id? }
+    API->>RET: retrieve_facts(query, ACL theo user + job_id nếu chat-theo-file)
+    RET->>PG: tsvector OR-match ∥ pgvector cosine (facts.embedding)
+    PG-->>RET: facts xếp hạng theo ts_rank / cosine
+    RET-->>API: RetrievedFact[]
+    API->>PG: batch fetch citations (quote, start_ms, end_ms, text_raw)
+    API->>LLM: trả lời chỉ dựa trên facts trích được
+    LLM-->>API: response + đánh số [F1][F2]...
+    API-->>FE: FactHit[] { audio_job_id, citations[] }
+    FE->>API: GET /voice/jobs/{id}/audio-url
+    API->>R2: sinh presigned URL (1 giờ)
+    R2-->>FE: url
+    FE->>FE: audio.currentTime = start_ms/1000, play(),<br/>tự dừng khi đến end_ms

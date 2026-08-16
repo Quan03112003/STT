@@ -1,28 +1,21 @@
+"""LangGraph chat: Query Rewriter → trả lời từ context (fact đã retrieve ở service).
+
+Retriever cần Session + ACL nên đứng ở `chat_service`, không nhét DB vào graph.
+"""
+
 from langgraph.graph import END, StateGraph
 
-from src.agents.nodes.example_node import analyze_node, respond_node
+from src.agents.nodes.rag_answer import answer_node, rewrite_node
 from src.agents.state import AgentState
-
-
-def should_continue(state: AgentState) -> str:
-    """Route based on whether an error occurred during analysis."""
-    if state.get("error"):
-        return END
-    return "respond"
 
 
 def build_graph() -> StateGraph:
     graph = StateGraph(AgentState)
-
-    # Add nodes
-    graph.add_node("analyze", analyze_node)
-    graph.add_node("respond", respond_node)
-
-    # Add edges
-    graph.set_entry_point("analyze")
-    graph.add_conditional_edges("analyze", should_continue)
-    graph.add_edge("respond", END)
-
+    graph.add_node("rewrite", rewrite_node)
+    graph.add_node("answer", answer_node)
+    graph.set_entry_point("rewrite")
+    graph.add_edge("rewrite", "answer")
+    graph.add_edge("answer", END)
     return graph.compile()
 
 

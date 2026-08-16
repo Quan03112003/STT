@@ -4,237 +4,87 @@ import { useState } from "react";
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { useChat } from "@/hooks/useChat";
 
 export function AICompanion() {
+  const { messages, isLoading, error, sendMessage } = useChat();
   const [question, setQuestion] = useState("");
+
+  async function handleSend() {
+    const text = question.trim();
+    if (!text || isLoading) return;
+    setQuestion("");
+    await sendMessage(text);
+  }
 
   return (
     <aside className="panel ai-side">
-
-      {/* Header */}
-
       <div className="ai-header">
-
         <div className="ai-avatar">
-          <Icon
-            name="sparkles"
-            size={28}
-          />
+          <Icon name="sparkles" size={28} />
         </div>
-
         <div>
-
           <h3>AI Companion</h3>
-
-          <p>
-            Hỗ trợ phân tích và xử lý cuộc trò chuyện.
-          </p>
-
+          <p>Hỏi về sự kiện đã trích từ cuộc họp đã tóm tắt.</p>
         </div>
-
       </div>
 
-      {/* Quick Actions */}
-
       <div className="ai-section">
-
-        <span className="ai-title">
-          Gợi ý nhanh
-        </span>
-
-        <button className="ai-card">
-
-          <Icon
-            name="sparkles"
-            size={16}
-          />
-
-          <div>
-
-            <strong>
-              Tóm tắt cuộc trò chuyện
-            </strong>
-
-            <small>
-              Sinh bản tóm tắt nhanh.
-            </small>
-
-          </div>
-
-        </button>
-
-        <button className="ai-card">
-
-          <Icon
-            name="check"
-            size={16}
-          />
-
-          <div>
-
-            <strong>
-              Tạo danh sách công việc
-            </strong>
-
-            <small>
-              AI sẽ tách các task cần làm.
-            </small>
-
-          </div>
-
-        </button>
-
-        <button className="ai-card">
-
-          <Icon
-            name="calendar"
-            size={16}
-          />
-
-          <div>
-
-            <strong>
-              Lập kế hoạch
-            </strong>
-
-            <small>
-              Sinh kế hoạch theo ngày hoặc tuần.
-            </small>
-
-          </div>
-
-        </button>
-
-        <button className="ai-card">
-
-          <Icon
-            name="mail"
-            size={16}
-          />
-
-          <div>
-
-            <strong>
-              Soạn Email
-            </strong>
-
-            <small>
-              Viết email từ nội dung cuộc trò chuyện.
-            </small>
-
-          </div>
-
-        </button>
-
-        <button className="ai-card">
-
-          <Icon
-            name="globe"
-            size={16}
-          />
-
-          <div>
-
-            <strong>
-              Dịch nội dung
-            </strong>
-
-            <small>
-              Chuyển đổi sang ngôn ngữ khác.
-            </small>
-
-          </div>
-
-        </button>
-
-      </div>
-
-      {/* AI Chat */}
-
-      <div className="ai-section">
-
-        <span className="ai-title">
-          Hỏi AI
-        </span>
-
+        <span className="ai-title">Hội thoại</span>
+        <div className="ai-history">
+          {messages.length === 0 && !isLoading ? (
+            <div className="ai-turn">
+              <span>
+                Hỏi về quyết định, việc cần làm hoặc hạn từ các file đã tóm tắt.
+              </span>
+            </div>
+          ) : null}
+          {messages.map((message) => (
+            <div key={message.id} className="ai-turn">
+              <strong>
+                {message.sender_role === "user" ? "Bạn" : "AI"}
+              </strong>
+              <span>{message.content}</span>
+              {message.citations && message.citations.length > 0 ? (
+                <ul className="message-citations">
+                  {message.citations.map((citation, index) => (
+                    <li key={citation.id}>
+                      [F{index + 1}] {citation.type}: {citation.content}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ))}
+          {isLoading ? (
+            <div className="ai-turn">
+              <span>Đang tìm trong bộ nhớ sự kiện...</span>
+            </div>
+          ) : null}
+        </div>
+        {error ? <p className="form-error">{error}</p> : null}
         <textarea
           rows={4}
           value={question}
-          onChange={(e) =>
-            setQuestion(e.target.value)
-          }
-          placeholder="Đặt câu hỏi về cuộc trò chuyện..."
+          onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              void handleSend();
+            }
+          }}
+          placeholder="Ví dụ: tuần trước chốt LLM nào?"
         />
-
         <Button
+          type="button"
           className="w-full mt-3"
-          disabled={!question.trim()}
+          disabled={!question.trim() || isLoading}
+          onClick={() => void handleSend()}
         >
-
-          <Icon
-            name="send"
-            size={16}
-          />
-
-          Gửi tới AI
-
+          <Icon name="send" size={16} />
+          {isLoading ? "Đang hỏi..." : "Gửi tới AI"}
         </Button>
-
       </div>
-
-      {/* History */}
-
-      <div className="ai-section">
-
-        <span className="ai-title">
-          Lịch sử AI
-        </span>
-
-        <div className="ai-history">
-
-          <div className="history-item">
-
-            <Icon
-              name="sparkles"
-              size={15}
-            />
-
-            <span>
-              Tóm tắt cuộc họp
-            </span>
-
-          </div>
-
-          <div className="history-item">
-
-            <Icon
-              name="calendar"
-              size={15}
-            />
-
-            <span>
-              Lập kế hoạch tuần
-            </span>
-
-          </div>
-
-          <div className="history-item">
-
-            <Icon
-              name="mail"
-              size={15}
-            />
-
-            <span>
-              Soạn Email khách hàng
-            </span>
-
-          </div>
-
-        </div>
-
-      </div>
-
     </aside>
   );
 }

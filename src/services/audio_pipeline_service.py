@@ -12,10 +12,10 @@ HAI GIAI ĐOẠN TÁCH RỜI, người dùng bấm từng nút một:
     transcript_segments           ══ GIAI ĐOẠN 1 DỪNG Ở ĐÂY (`transcribe_job`)
         │                            user đọc text, rồi mới quyết định có tóm tắt không
         ▼
-    run_meeting_pipeline()        <- Curator → Analyst → Critic → Highlighter
+    run_meeting_pipeline()        <- Curator → (Analyst ∥ Fact Extractor) → Critic → Highlighter
         │
         ▼
-    summary_items · citations · audio_highlights   ══ GIAI ĐOẠN 2 (`summarize_job`)
+    summary_items · citations · audio_highlights · facts   ══ GIAI ĐOẠN 2 (`summarize_job`)
 
 VÌ SAO TÁCH: bước 2 tốn tiền LLM (4 agent × nhiều lô) và lâu hơn hẳn bước 1. Có file chỉ cần
 lấy chữ ra là xong. Tách rồi thì user thấy transcript ngay sau STT, tự quyết có tóm tắt không,
@@ -41,7 +41,7 @@ import os
 import tempfile
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from rq import get_current_job
@@ -51,8 +51,8 @@ from sqlalchemy.orm import Session
 from src.agents.formatting import Transcript, parse_transcript, to_meeting_format
 from src.agents.meeting_graph import run_meeting_pipeline
 from src.config import get_settings
-from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType
-from src.db.models import AudioHighlight, AudioJob, Citation, SummaryItem, TranscriptSegment
+from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType, FactSourceType, FactType
+from src.db.models import AudioHighlight, AudioJob, Citation, Fact, SummaryItem, TranscriptSegment
 from src.db.session import SessionLocal
 from src.services.storage_service import StorageError, get_storage_service
 from src.services.transcription import transcribe_audio
@@ -123,6 +123,49 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
 
     settings = get_settings()
 
+    # Modal: STT + diarize đều trên cloud — không cần model sherpa local.
+    if settings.stt_backend == "modal":
+        from src.services.diarize_stt import diarize_and_transcribe
+
+        job.progress_stage = "nhận dạng giọng nói + tách người nói (Modal GPU+CPU)"
+        job.progress_stt = 0
+        job.progress_diarize = 0
+        db.commit()
+
+        def ghi_tien_do_modal(pt: dict[str, int]) -> None:
+            job.progress_stt = pt.get("stt", 0)
+            job.progress_diarize = pt.get("diarize", 0)
+            db.commit()
+
+        r = diarize_and_transcribe(
+            path,
+            num_speakers=job.num_speakers,
+            on_progress=ghi_tien_do_modal,
+        )
+        job.progress_stt = 100
+        job.progress_diarize = 100
+        db.commit()
+        logger.info(
+            "STT xong | audio %.1fs · stt %.1fs (Modal) · diarize %.1fs (Modal) · tổng %.1fs "
+            "· song song=%s · %d lượt nói",
+            r.audio_duration_s,
+            r.stt_s,
+            r.diarize_s,
+            r.wall_s,
+            r.parallel,
+            len(r.turns),
+        )
+        items = [
+            {
+                "text": t.text,
+                "start": t.start,
+                "duration": t.duration,
+                "speaker_label": t.speaker,
+            }
+            for t in r.turns
+        ]
+        return items, r.audio_duration_s
+
     if not models_ready():
         # Thiếu model sherpa thì vẫn chạy được, chỉ là không có nhãn người nói.
         logger.warning("Chưa có model diarization — chạy STT thuần, không tách người nói")
@@ -133,7 +176,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
 
     from src.services.diarize_stt import diarize_and_transcribe
 
-    nguon = "GPU Modal" if settings.stt_backend == "modal" else f"máy này ({settings.whisper_device})"
+    nguon = f"máy này ({settings.whisper_device})"
     job.progress_stage = f"nhận dạng giọng nói + tách người nói ({nguon})"
     job.progress_stt = 0
     job.progress_diarize = 0
@@ -146,7 +189,11 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
         job.progress_diarize = pt.get("diarize", 0)
         db.commit()
 
-    r = diarize_and_transcribe(path, on_progress=ghi_tien_do)
+    r = diarize_and_transcribe(
+        path,
+        num_speakers=job.num_speakers,
+        on_progress=ghi_tien_do,
+    )
 
     job.progress_stt = 100
     job.progress_diarize = 100
@@ -202,7 +249,7 @@ def _ghi_transcript(db: Session, job: AudioJob, tr: Transcript) -> None:
 
 
 def summarize_job(job_id: uuid.UUID) -> None:
-    """`transcript_segments` (đã có sẵn trong DB) → 4 agent → tóm tắt + trích dẫn + highlight.
+    """`transcript_segments` (đã có sẵn trong DB) → agent → tóm tắt + sự kiện + trích dẫn + highlight.
 
     KHÔNG chạy lại STT — đọc transcript từ DB. Nhờ vậy bấm "tóm tắt lại" chỉ tốn tiền LLM,
     không tốn thời gian nạp model PhoWhisper lần nữa.
@@ -220,15 +267,20 @@ def _summarize(db: Session, job: AudioJob) -> None:
     db.commit()
 
     def bao_tien_do(ten_node: str, _snapshot: dict) -> None:
+        # Fact Extractor chạy song song; không ghi đè nhãn bước của nhánh tóm tắt.
+        if ten_node == "fact_extractor":
+            return
         job.progress_stage = NHAN_BUOC_KE_TIEP.get(ten_node, ten_node)
         db.commit()
 
     payload = asyncio.run(run_meeting_pipeline(tr, on_step=bao_tien_do))
 
-    if payload.get("pipeline_error"):
-        raise RuntimeError(f"Pipeline dừng giữa chừng: {payload['pipeline_error']}")
-
+    # Fact Extractor chạy song song: Analyst/Critic hỏng vẫn phải giữ sự kiện đã trích.
+    # Commit trước khi raise — nếu không, `_chay_mot_giai_doan` rollback nuốt hết.
     _ghi_ket_qua(db, job, tr, id_theo_ma, payload)
+    if payload.get("pipeline_error"):
+        db.commit()
+        raise RuntimeError(f"Pipeline dừng giữa chừng: {payload['pipeline_error']}")
 
 
 def _transcript_tu_db(db: Session, job: AudioJob) -> tuple[Transcript, dict[str, uuid.UUID]]:
@@ -274,10 +326,11 @@ def _ghi_ket_qua(
     id_theo_ma: dict[str, uuid.UUID],
     payload: dict,
 ) -> None:
-    """Ghi summary_items / citations / audio_highlights.
+    """Ghi summary_items / facts / citations / audio_highlights.
 
-    `flush()` sau khi thêm summary_items (không flush từng dòng) để lấy UUID thật do DB sinh,
-    dùng làm `citations.claim_id` ở vòng sau.
+    `flush()` sau khi thêm summary_items và facts (không flush từng dòng) để lấy UUID thật
+    do DB sinh, dùng làm `citations.claim_id` ở vòng sau. Citations của fact ghi SAU flush
+    — `claim_id` đa hình, không có FK, nên không flush thì citation trỏ vào UUID chưa tồn tại.
     """
     seg_theo_ma = {s.id: s for s in tr.segments}
 
@@ -302,21 +355,31 @@ def _ghi_ket_qua(
 
         for item, row in item_rows:
             for e in item["evidence"]:
-                seg_id = id_theo_ma.get(e["segment_id"])
-                seg = seg_theo_ma.get(e["segment_id"])
-                if seg_id is None or seg is None:
-                    continue  # Analyst/Critic đã lọc mã đoạn bịa — không nên xảy ra
-                db.add(
-                    Citation(
-                        claim_type=ClaimType.SUMMARY_ITEM,
-                        claim_id=row.id,
-                        source_type=CitationSourceType.TRANSCRIPT_SEGMENT,
-                        source_id=seg_id,
-                        quote=e["quote"],
-                        start_ms=seg.start_ms,
-                        end_ms=seg.end_ms,
-                    )
+                _ghi_citation(
+                    db,
+                    claim_type=ClaimType.SUMMARY_ITEM,
+                    claim_id=row.id,
+                    evidence=e,
+                    id_theo_ma=id_theo_ma,
+                    seg_theo_ma=seg_theo_ma,
                 )
+
+    fact_rows = _ghi_facts(db, job, payload.get("facts") or [])
+    db.flush()
+    for fact_dict, row in fact_rows:
+        for e in fact_dict.get("evidence") or []:
+            _ghi_citation(
+                db,
+                claim_type=ClaimType.FACT,
+                claim_id=row.id,
+                evidence=e,
+                id_theo_ma=id_theo_ma,
+                seg_theo_ma=seg_theo_ma,
+            )
+    if fact_rows:
+        from src.services.embedding import gan_embedding_facts
+
+        gan_embedding_facts(db, [row for _, row in fact_rows])
 
     for i, h in enumerate(payload.get("highlights", [])):
         db.add(
@@ -328,6 +391,72 @@ def _ghi_ket_qua(
                 label=h["label"],
             )
         )
+
+
+def _ghi_facts(db: Session, job: AudioJob, facts: list[dict]) -> list[tuple[dict, Fact]]:
+    """Thêm dòng `facts` (chưa citation). `owner_user_id` để NULL — không map tên sang user."""
+    rows: list[tuple[dict, Fact]] = []
+    for f in facts:
+        content = (f.get("content") or "").strip()
+        if not content:
+            continue
+        try:
+            loai = FactType(f["type"])
+        except (KeyError, ValueError):
+            continue
+        row = Fact(
+            type=loai,
+            content=content,
+            owner_user_id=None,
+            due_date=_parse_due(f.get("due_date")),
+            # confidence/needs_review/review_fields do FactValidator tính (Tier 1 + Tier 2,
+            # xem fact_extractor.py). Ghi thẳng từ dict, không tự suy luận lại ở đây — tầng
+            # ghi DB không phải chỗ quyết định "cần duyệt hay không"/"đáng tin bao nhiêu".
+            confidence=float(f.get("confidence", 1.0)),
+            source_type=FactSourceType.AUDIO_JOB.value,
+            source_id=job.id,
+            conversation_id=None,
+            needs_review=bool(f.get("needs_review")),
+            review_fields=list(f.get("review_fields") or []),
+        )
+        db.add(row)
+        rows.append((f, row))
+    return rows
+
+
+def _ghi_citation(
+    db: Session,
+    *,
+    claim_type: ClaimType,
+    claim_id: uuid.UUID,
+    evidence: dict,
+    id_theo_ma: dict[str, uuid.UUID],
+    seg_theo_ma: dict,
+) -> None:
+    seg_id = id_theo_ma.get(evidence["segment_id"])
+    seg = seg_theo_ma.get(evidence["segment_id"])
+    if seg_id is None or seg is None:
+        return
+    db.add(
+        Citation(
+            claim_type=claim_type,
+            claim_id=claim_id,
+            source_type=CitationSourceType.TRANSCRIPT_SEGMENT,
+            source_id=seg_id,
+            quote=evidence["quote"],
+            start_ms=seg.start_ms,
+            end_ms=seg.end_ms,
+        )
+    )
+
+
+def _parse_due(raw: object) -> date | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -449,6 +578,27 @@ def _tai_ve_tam(object_key: str) -> str:
 
 
 def _xoa_ket_qua_tom_tat(db: Session, job: AudioJob) -> None:
+    """Xoá tóm tắt + sự kiện của job trước khi chạy lại.
+
+    `citations.claim_id` không có FK (đa hình) nên phải xoá citation TRƯỚC fact/summary_item.
+    """
+    ma_fact = select(Fact.id).where(
+        Fact.source_type == FactSourceType.AUDIO_JOB.value,
+        Fact.source_id == job.id,
+    )
+    db.execute(
+        delete(Citation).where(
+            Citation.claim_type == ClaimType.FACT,
+            Citation.claim_id.in_(ma_fact),
+        )
+    )
+    db.execute(
+        delete(Fact).where(
+            Fact.source_type == FactSourceType.AUDIO_JOB.value,
+            Fact.source_id == job.id,
+        )
+    )
+
     ma_y = select(SummaryItem.id).where(SummaryItem.job_id == job.id)
     db.execute(
         delete(Citation).where(

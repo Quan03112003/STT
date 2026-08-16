@@ -104,6 +104,8 @@ class MeetingSpeakerRecordingItem(BaseModel):
     download_url: str
     file_size_bytes: int | None = None
     filename: str
+    start_ms: int = Field(default=0, ge=0, description="Mốc bắt đầu file so với started_at cuộc họp")
+    end_ms: int = Field(default=0, ge=0, description="Mốc kết thúc file (start_ms + duration)")
 
 
 # ---- Transcript JSON (blocks → segments) — nguồn sự thật là `transcript_segments` ----

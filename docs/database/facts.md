@@ -105,7 +105,7 @@ Danh sách `allowed_conversation_ids` lấy từ [`CONVERSATION_MEMBERS`](conver
   * **Vì sao dùng `unaccent`?** Để gõ *"tien do"* vẫn tìm ra *"tiến độ"*.
   * **Trạng thái hiện tại:** cột đã có nhưng **trigger cập nhật chưa tạo** — dựng ở bước làm RAG full-text. Hiện luôn `NULL`, không ảnh hưởng gì.
 
-**Hai cột này được hợp nhất bằng RRF** (Reciprocal Rank Fusion) — xem [05 — RAG & Truy hồi](../architecture/05-rag-va-truy-hoi.md).
+**Hai cột này được hợp nhất bằng RRF** (Reciprocal Rank Fusion) — xem [05 — RAG & Truy hồi](../architecture/detail/05-rag-va-truy-hoi.md).
 
 ---
 

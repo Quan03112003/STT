@@ -1,0 +1,11 @@
+%% LangGraph node graph — src/agents/meeting_graph.py::build_meeting_graph()
+%% Curator loi -> dung ca 2 nhanh. Fact Extractor doc lap voi nhanh tom tat
+%% (extractor hong khong duoc lam mat tom tat, va nguoc lai).
+graph LR
+    START(("bắt đầu")) --> CUR["Curator<br/>làm sạch transcript"]
+    CUR -->|song song| AN["Analyst"]
+    CUR -->|song song| FE["Fact Extractor"]
+    AN --> CR["Critic<br/>kiểm câu có tựa vào transcript"]
+    CR --> HL["Highlighter<br/>chọn đoạn audio nổi bật (ffmpeg)"]
+    HL --> END1(("END — summary_items"))
+    FE --> END2(("END — facts + citations"))

@@ -297,10 +297,11 @@ async def upload_speaker_audio(
     db: DbSession,
     user: CurrentUser,
     audio: UploadFile = File(..., description="Audio mic riêng (webm/mp3)"),
+    offset_ms: int = Query(default=0, ge=0, description="Offset so với started_at cuộc họp (ms)"),
 ) -> MeetingSpeakerRecordingItem:
     raw = await audio.read()
     return meeting_speaker_service.save_speaker_mp3(
-        db, user, meeting_id, raw, filename=audio.filename
+        db, user, meeting_id, raw, filename=audio.filename, offset_ms=offset_ms
     )
 
 
@@ -329,8 +330,8 @@ def download_speaker_audio(
     path = meeting_speaker_service.get_speaker_recording_path(db, user, meeting_id, speaker_user_id)
     return FileResponse(
         path,
-        media_type=meeting_service.recording_media_type(path),
-        filename=path.name,
+        media_type="audio/mpeg",
+        filename=f"{speaker_user_id}.mp3",
     )
 
 

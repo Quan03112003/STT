@@ -107,6 +107,10 @@ class AudioJob(CreatedAtMixin, Base):
     progress_stt: Mapped[int | None] = mapped_column(Integer, nullable=True)
     progress_diarize: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
+    # Số người nói user chọn lúc bấm "Chuyển thành văn bản".
+    # NULL = để sherpa tự ước lượng; 1–20 = ép FastClustering.num_clusters.
+    num_speakers: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     segments: Mapped[list["TranscriptSegment"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",
@@ -165,6 +169,13 @@ class TranscriptSegment(Base):
     # Chỉ có khi người nói là user trong hệ thống → dùng cho cá nhân hoá / gán việc sau này
     speaker_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    # Danh tính giọng nói xuyên-file, khác `speaker_user_id` (chỉ có khi người nói TỰ đăng
+    # nhập hệ thống). Gán bởi VoiceprintMatcher khi thư ký đặt tên — xem
+    # `src/services/voiceprint_service.py`. NULL = chưa từng đặt tên, hoặc trích embedding
+    # thất bại lúc đặt tên (không chặn việc đổi `speaker_label` hiển thị).
+    speaker_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("persons.id", ondelete="SET NULL"), nullable=True
     )
 
     job: Mapped["AudioJob"] = relationship(back_populates="segments")
