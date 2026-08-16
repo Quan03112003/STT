@@ -5,11 +5,10 @@ import uuid
 from io import BytesIO
 from pathlib import Path
 
-from sqlalchemy import delete, select, update
 from rq.command import send_stop_job_command
 from rq.exceptions import NoSuchJobError
 from rq.job import Job, JobStatus
-
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from src.config import get_settings
@@ -134,6 +133,8 @@ def _to_response(
         progress_stt=job.progress_stt,
         progress_diarize=job.progress_diarize,
         num_speakers=job.num_speakers,
+        for_contract=job.for_contract,
+        stt_hotwords=job.stt_hotwords,
     )
 
 
@@ -145,6 +146,7 @@ def create_audio_job(
     filename: str,
     content_type: str,
     title: str | None = None,
+    for_contract: bool = False,
 ) -> AudioJobResponse:
     """Upload file lên R2 rồi tạo record audio_jobs."""
 
@@ -234,6 +236,7 @@ def create_audio_job(
             highlight_object_key=None,
             error_message=None,
             completed_at=None,
+            for_contract=for_contract,
         )
 
         db.add(job)
@@ -379,6 +382,8 @@ def get_transcript(
                 or ""
             ),
             speaker_label=row.speaker_label,
+            confidence=row.confidence,
+            needs_review=row.needs_review,
         )
         for row in rows
     ]
@@ -392,6 +397,61 @@ def get_transcript(
             s.text for s in segments if s.text
         ),
     )
+
+
+def set_for_contract(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    for_contract: bool,
+) -> AudioJobResponse:
+    """Bật/tắt cờ "dùng cho hợp đồng" — chỉ job này bị chặn tóm tắt (409) khi còn đoạn
+    `needs_review=True` (xem `co_doan_can_xem_lai` + `POST /jobs/{id}/summarize`)."""
+    job = _lay_job_cua_toi(db, user_id, job_id)
+    job.for_contract = for_contract
+    db.commit()
+    db.refresh(job)
+    return _to_response(job)
+
+
+def co_doan_can_xem_lai(db: Session, job_id: uuid.UUID) -> bool:
+    """True nếu job còn ÍT NHẤT MỘT `TranscriptSegment.needs_review=True` — dùng để chặn
+    `POST /jobs/{id}/summarize` khi `job.for_contract=True` (HITL #1)."""
+    return bool(
+        db.scalar(
+            select(TranscriptSegment.id)
+            .where(
+                TranscriptSegment.job_id == job_id,
+                TranscriptSegment.needs_review.is_(True),
+            )
+            .limit(1)
+        )
+    )
+
+
+def xac_nhan_het_doan_can_xem_lai(
+    db: Session, user_id: uuid.UUID, job_id: uuid.UUID
+) -> int:
+    """Lối thoát hiểm HITL #1 (kế hoạch §2.2): hạ cờ `needs_review` cho MỌI đoạn còn lại.
+
+    Vì sao PHẢI có, không phải tiện tay thêm: ASR không bao giờ đạt 100%, luôn còn vài đoạn
+    dưới ngưỡng dù người dùng đã đọc và thấy chúng vẫn đúng (nhất là tên riêng/từ tiếng Anh).
+    Không có nút này thì cổng 409 khoá bước tóm tắt vĩnh viễn.
+
+    KHÔNG đụng `text_cleaned`: đây là "tôi đã xem và chấp nhận nguyên văn", không phải sửa nội
+    dung. Trả về số đoạn vừa hạ cờ để tầng API/FE nói rõ vừa xác nhận bao nhiêu đoạn.
+    """
+    job = _lay_job_cua_toi(db, user_id, job_id)
+    ket_qua = db.execute(
+        update(TranscriptSegment)
+        .where(
+            TranscriptSegment.job_id == job.id,
+            TranscriptSegment.needs_review.is_(True),
+        )
+        .values(needs_review=False)
+    )
+    db.commit()
+    return int(ket_qua.rowcount or 0)
 
 
 def update_transcript(
@@ -428,10 +488,18 @@ def update_transcript(
             if s.id not in ma_hop_le:
                 continue  # id lạ/của job khác — bỏ qua thay vì báo lỗi cả request
             noi_dung = s.text.strip()
+            # Hạ `needs_review` NGAY khi người dùng sửa đoạn đó: chính hành động sửa LÀ sự
+            # xác nhận của con người (HITL #1), không cần thao tác thứ hai.
+            #
+            # Thiếu dòng này là bug khoá chết đã đo được: cổng 409 chặn tóm tắt khi còn đoạn
+            # `needs_review=True`, người dùng sửa đoạn xong cờ vẫn `True` -> chặn tiếp ->
+            # KHÔNG BAO GIỜ thoát được. Kế hoạch §2.2 đã cảnh báo đúng ca này ("ASR không bao
+            # giờ đạt 100% — không có lối thoát thì nút bị khoá vĩnh viễn") nhưng bản PR1 chỉ
+            # xây cái khoá mà quên cái chìa.
             db.execute(
                 update(TranscriptSegment)
                 .where(TranscriptSegment.id == s.id)
-                .values(text_cleaned=noi_dung or None)
+                .values(text_cleaned=noi_dung or None, needs_review=False)
             )
 
     speaker_assignments = (

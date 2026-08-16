@@ -104,6 +104,11 @@ class ClaimType(StrEnum):
     SUMMARY_ITEM = "summary_item"
     FACT = "fact"
     CHAT_ANSWER = "chat_answer"
+    # PR3 tính năng hợp đồng: trích dẫn của 1 trường đã điền (`filled_document_fields.id`) —
+    # SAO CHÉP lại citation của `Fact` nguồn (source_fact_id), không tính lại từ đầu. Cột
+    # `claim_type` là String(32) thuần (xem comment ở `Citation` model), nên thêm giá trị
+    # mới KHÔNG cần migration — bài học từ chính PR2 (pg_enum thêm value là chuyện khác hẳn).
+    TEMPLATE_FIELD = "template_field"
 
 
 class CitationSourceType(StrEnum):
@@ -119,6 +124,53 @@ class FactSourceType(StrEnum):
     AUDIO_JOB = "audio_job"
     MESSAGE = "message"
     MEETING = "meeting"
+
+
+class DocumentType(StrEnum):
+    """`contract_templates.document_type` — loại văn bản mẫu này dùng để sinh ra.
+
+    Quyết định NGUỒN ĐIỀN, không chỉ là nhãn hiển thị:
+      * `MINUTES`  -> `MinutesFieldResolver` (Python thuần, đọc facts/persons đã có cấu trúc)
+        chạy trước; trường nào nó không nhận ra mới rơi xuống `FieldMapper`.
+      * `CONTRACT` -> `FieldMapper` (LLM + đối chiếu verbatim) như PR3, không đổi.
+
+    Lưu dạng `text` chứ không `pg_enum` — cùng lý do đã áp cho `facts.source_type`/
+    `citations.claim_type`: thêm loại văn bản mới (tờ trình, quyết định...) chỉ là thêm một
+    chuỗi, không phải migration đổi kiểu ENUM (thứ Postgres không cho revert).
+    """
+
+    MINUTES = "minutes"
+    CONTRACT = "contract"
+
+
+class ContractTemplateStatus(StrEnum):
+    """`contract_templates.status` — xem docs/planning/contract_autofill_plan.md §3.
+
+    Không dùng `pg_enum` (khác `AudioJobStatus`) — chỉ 3 giá trị, không cần Postgres ENUM
+    type riêng, cùng quyết định đã áp cho `facts.source_type`/`citations.claim_type`.
+    """
+
+    UPLOADED = "uploaded"
+    PARSED = "parsed"
+    FAILED = "failed"
+
+
+class TemplateFieldType(StrEnum):
+    """`template_fields.field_type` — LLM gợi ý khi `TemplateFieldParser` đặt nhãn, chỉ để
+    hiển thị/gợi ý input phù hợp ở FE — KHÔNG ràng buộc giá trị điền vào sau này (PR3).
+
+    `LIST` là ngoại lệ: nó KHÔNG do LLM đoán mà do `TemplateFieldParser` gán tất định khi
+    `field_key` nằm trong bộ từ khoá dành riêng của biên bản (xem
+    docs/planning/minutes_autofill_plan.md §2.1). Đây là loại DUY NHẤT ảnh hưởng tới cách
+    xuất file: `DocumentExporter` bọc giá trị bằng `docxtpl.Listing` để xuống dòng đúng
+    trong Word, thay vì đổ thẳng chuỗi có `\\n` (Word sẽ nuốt mất, thành một dòng dài).
+    """
+
+    TEXT = "text"
+    DATE = "date"
+    CURRENCY = "currency"
+    NUMBER = "number"
+    LIST = "list"
 
 
 def pg_enum(enum_cls: type[Enum], name: str) -> SAEnum:

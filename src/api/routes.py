@@ -13,6 +13,7 @@ from fastapi import APIRouter
 from src.api.endpoints import (
     auth,
     chat,
+    contracts,
     dashboard,
     facts,
     health,
@@ -35,3 +36,4 @@ router.include_router(meeting.router)
 router.include_router(meeting_summary.router)
 router.include_router(facts.router)
 router.include_router(persons.router)
+router.include_router(contracts.router)

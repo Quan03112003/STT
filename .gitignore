@@ -72,5 +72,9 @@ yarn-error.log*
 CURSOR.md
 cursor.md
 .cursor/rules/karpathy-guidelines.mdc
+README_boilerplate.md
+KE_HOACH_TRIEN_KHAI_ACCURACY_METRICS_LOGGING_TRACING.md
+docs/CODEX_PLAN.md
 
-
+.agents/skills/
+.tmp/

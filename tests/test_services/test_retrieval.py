@@ -81,7 +81,11 @@ def test_retrieve_khong_lo_fact_nguoi_khac(db_session):
     assert cua_alice_nhom == []
 
 
-def test_retrieve_trong_hoi_thoai_van_thay_fact_audio_job(db_session):
+def test_retrieve_trong_hoi_thoai_chi_thay_fact_da_gan_dung_scope(db_session):
+    """Hồi quy cho lỗ hổng đã vá trong `dieu_kien_acl`: TRƯỚC ĐÂY truyền `conversation_id`
+    chỉ SIẾT thêm ở nhánh job_id, còn nhánh hội thoại vẫn OR rộng — 1 fact audio_job không
+    hề gắn `conversation_id` vẫn lọt vào RAG của MỌI hội thoại của cùng user. Giờ
+    `conversation_id` (khi có) phải AND vào toàn bộ điều kiện, không chỉ OR."""
     alice = _user(db_session, "alice2@example.com")
     job = AudioJob(
         user_id=alice.id,
@@ -97,19 +101,27 @@ def test_retrieve_trong_hoi_thoai_van_thay_fact_audio_job(db_session):
     db_session.add(
         ConversationMember(conversation_id=conv.id, user_id=alice.id, joined_at=datetime.now(UTC))
     )
-    db_session.add(
-        Fact(
-            type=FactType.DECISION,
-            content="Alice chốt dùng DeepSeek cho P-034",
-            source_type=FactSourceType.AUDIO_JOB.value,
-            source_id=job.id,
-            created_at=datetime.now(UTC),
-        )
+    fact_ngoai = Fact(
+        type=FactType.DECISION,
+        content="File ngoài chat chốt dùng Modal",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        created_at=datetime.now(UTC),
     )
+    fact_trong = Fact(
+        type=FactType.DECISION,
+        content="Alice chốt dùng DeepSeek cho P-034",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        conversation_id=conv.id,
+        created_at=datetime.now(UTC),
+    )
+    db_session.add_all([fact_ngoai, fact_trong])
     db_session.commit()
 
     hits = retrieve_facts(db_session, alice.id, "DeepSeek", conversation_id=conv.id)
     assert [h.content for h in hits] == ["Alice chốt dùng DeepSeek cho P-034"]
+    assert retrieve_facts(db_session, alice.id, "Modal", conversation_id=conv.id) == []
 
 
 def test_retrieve_theo_job_id_chi_thay_fact_cua_dung_file(db_session):
@@ -216,6 +228,9 @@ def test_fallback_like_them_tu_khong_lien_quan_khong_mat_ket_qua(db_session):
 
 
 def test_fallback_like_xep_hang_theo_so_tu_khop(db_session):
+    """Không truyền `job_id`: query này đi qua `_fallback_like` thật (word-matching), khác
+    `_facts_cua_job` — nhánh đó cố ý trả TOÀN BỘ fact của 1 file, không xếp hạng theo câu hỏi
+    (xem docstring `_facts_cua_job`), nên không phải chỗ đúng để kiểm thứ tự xếp hạng."""
     alice = _user(db_session, "alice6@example.com")
     job = AudioJob(user_id=alice.id, title="job", source_object_key="k", status=AudioJobStatus.DONE)
     db_session.add(job)
@@ -237,12 +252,13 @@ def test_fallback_like_xep_hang_theo_so_tu_khop(db_session):
     db_session.add_all([khop_nhieu, khop_it])
     db_session.commit()
 
-    hits = retrieve_facts(db_session, alice.id, "Lựa chọn công nghệ Java", job_id=job.id)
+    hits = retrieve_facts(db_session, alice.id, "Lựa chọn công nghệ Java")
 
     assert [h.content for h in hits] == [khop_nhieu.content, khop_it.content]
 
 
 def test_fallback_like_khong_co_tu_nao_thi_rong(db_session):
+    """Không truyền `job_id` — lý do xem docstring test phía trên."""
     alice = _user(db_session, "alice7@example.com")
     job = AudioJob(user_id=alice.id, title="job", source_object_key="k", status=AudioJobStatus.DONE)
     db_session.add(job)
@@ -258,6 +274,6 @@ def test_fallback_like_khong_co_tu_nao_thi_rong(db_session):
     )
     db_session.commit()
 
-    hits = retrieve_facts(db_session, alice.id, "???", job_id=job.id)
+    hits = retrieve_facts(db_session, alice.id, "???")
 
     assert hits == []

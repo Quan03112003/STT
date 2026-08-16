@@ -1,0 +1,294 @@
+"use client";
+
+/**
+ * Màn HITL #2 — xem lại 1 lần "điền tự động", sửa tay hoặc chọn Top-5 candidate cho từng
+ * trường, rồi xuất `.docx`. Xem docs/planning/contract_autofill_plan.md §2.4/§2.5.
+ *
+ * Điểm vào: `VoiceAiPanel` (mục "Tạo tài liệu từ mẫu") tạo fill xong sẽ điều hướng tới
+ * `/dashboard/contracts?filledId=...`, route đó (qua `ContractsPageContent`) render
+ * component này với `filledDocumentId` lấy từ query string.
+ */
+
+import { useEffect, useState } from "react";
+
+import { Button } from "@/components/ui/Button";
+import { Icon } from "@/components/ui/Icon";
+import { useAudioSnippet } from "@/hooks/useAudioSnippet";
+import { api, ApiError } from "@/lib/api";
+import { formatDuration } from "@/lib/utils";
+
+import type { FilledDocument, FilledDocumentField } from "@/types/contract";
+
+type Props = {
+  filledDocumentId: string;
+};
+
+/** Đoạn nghe lại cho 1 trường = hợp các mốc citation của nó (min start -> max end) — cùng
+ * cách `FileJobChat.khoangPhat` đã làm cho citation của chat. */
+function phamViNgheLai(field: FilledDocumentField): { startMs: number; endMs: number } | null {
+  if (field.citations.length === 0) return null;
+  const startMs = Math.min(...field.citations.map((c) => c.start_ms));
+  const endMs = Math.max(...field.citations.map((c) => c.end_ms));
+  return { startMs, endMs };
+}
+
+export function FilledDocumentReview({ filledDocumentId }: Props) {
+  const [filled, setFilled] = useState<FilledDocument | null>(null);
+  const [dangTai, setDangTai] = useState(true);
+  const [loi, setLoi] = useState<string | null>(null);
+  const [dangXuat, setDangXuat] = useState(false);
+  const [urlTaiVe, setUrlTaiVe] = useState<string | null>(null);
+
+  // Toàn bộ trường của 1 filled_document luôn cùng 1 audio_job (source_type='audio_job',
+  // xem plan §0) — dùng CHUNG một hook cho mọi nút "Nghe lại", không phải 1 hook/trường.
+  const { phatDoan, doanDangPhat, dangTai: dangTaiAudio } = useAudioSnippet(
+    filled?.source_id ?? "",
+  );
+
+  async function taiLai() {
+    try {
+      const data = await api.getContractFill(filledDocumentId);
+      setFilled(data);
+      setLoi(null);
+    } catch (err) {
+      setLoi(err instanceof ApiError ? err.message : "Không tải được tài liệu");
+    } finally {
+      setDangTai(false);
+    }
+  }
+
+  useEffect(() => {
+    void taiLai();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filledDocumentId]);
+
+  useEffect(() => {
+    if (!filled || filled.status !== "processing") return;
+    const timer = setInterval(() => void taiLai(), 2000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filled?.status]);
+
+  async function xacNhanTruong(field: FilledDocumentField, giaTri: string) {
+    if (!filled || !giaTri.trim()) return;
+    try {
+      const daCapNhat = await api.updateContractFillField(filled.id, field.id, {
+        value: giaTri.trim(),
+        needs_review: false,
+      });
+      setFilled({
+        ...filled,
+        fields: filled.fields.map((f) => (f.id === field.id ? daCapNhat : f)),
+      });
+    } catch (err) {
+      setLoi(err instanceof ApiError ? err.message : "Không lưu được trường này");
+    }
+  }
+
+  async function xuatFile(allowDraft: boolean) {
+    if (!filled) return;
+    setDangXuat(true);
+    setLoi(null);
+    try {
+      const { url } = await api.exportContractFill(filled.id, {
+        format: "docx",
+        allow_draft: allowDraft,
+      });
+      setUrlTaiVe(url);
+      await taiLai();
+    } catch (err) {
+      setLoi(err instanceof ApiError ? err.message : "Không xuất được file");
+    } finally {
+      setDangXuat(false);
+    }
+  }
+
+  if (dangTai) {
+    return <div className="filled-document-review filled-document-review-loading">Đang tải...</div>;
+  }
+  if (!filled) {
+    return <div className="filled-document-review filled-document-review-error">{loi ?? "Không tìm thấy"}</div>;
+  }
+  if (filled.status === "processing") {
+    return (
+      <div className="filled-document-review filled-document-review-loading">
+        <Icon name="clock" size={16} />
+        <span>Đang điền tự động từ facts của cuộc họp...</span>
+      </div>
+    );
+  }
+  if (filled.status === "failed") {
+    return (
+      <div className="filled-document-review filled-document-review-error">
+        <span>Điền tự động thất bại: {filled.error_message ?? "lỗi không rõ"}</span>
+      </div>
+    );
+  }
+
+  const conCanXemLai = filled.fields.some((f) => f.needs_review);
+
+  return (
+    <section className="filled-document-review">
+      <header className="filled-document-review-head">
+        <span className="eyebrow">XEM LẠI HỢP ĐỒNG</span>
+        <h3>{filled.status === "exported" ? "Đã xuất file" : "Xác nhận từng trường trước khi xuất"}</h3>
+      </header>
+
+      {loi ? <p className="form-error">{loi}</p> : null}
+
+      <div className="filled-document-fields">
+        {filled.fields.map((field) => {
+          const doan = phamViNgheLai(field);
+          const dangPhat =
+            doan !== null &&
+            doanDangPhat !== null &&
+            doanDangPhat.startMs === doan.startMs &&
+            doanDangPhat.endMs === doan.endMs;
+          return (
+            <FieldRow
+              key={field.id}
+              field={field}
+              doan={doan}
+              onXacNhan={(giaTri) => void xacNhanTruong(field, giaTri)}
+              onNgheLai={() => {
+                if (doan) void phatDoan(doan.startMs, doan.endMs);
+              }}
+              dangPhat={dangPhat}
+              dangTaiAudio={dangTaiAudio}
+            />
+          );
+        })}
+      </div>
+
+      <footer className="filled-document-review-footer">
+        {urlTaiVe ? (
+          <a href={urlTaiVe} target="_blank" rel="noreferrer" className="button button-primary">
+            <Icon name="download" size={16} />
+            Tải file đã xuất
+          </a>
+        ) : (
+          <>
+            <Button
+              type="button"
+              disabled={conCanXemLai || dangXuat}
+              onClick={() => void xuatFile(false)}
+              title={conCanXemLai ? "Còn trường cần xác nhận" : undefined}
+            >
+              <Icon name="download" size={16} />
+              {dangXuat ? "Đang xuất..." : "Xuất .docx"}
+            </Button>
+            {conCanXemLai ? (
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={dangXuat}
+                onClick={() => void xuatFile(true)}
+              >
+                Xuất bản nháp (còn {filled.fields.filter((f) => f.needs_review).length} trường
+                chưa xác nhận)
+              </Button>
+            ) : null}
+          </>
+        )}
+      </footer>
+    </section>
+  );
+}
+
+function FieldRow({
+  field,
+  doan,
+  onXacNhan,
+  onNgheLai,
+  dangPhat,
+  dangTaiAudio,
+}: {
+  field: FilledDocumentField;
+  doan: { startMs: number; endMs: number } | null;
+  onXacNhan: (giaTri: string) => void;
+  onNgheLai: () => void;
+  dangPhat: boolean;
+  dangTaiAudio: boolean;
+}) {
+  const [giaTri, setGiaTri] = useState(field.value ?? "");
+  const coNgheLai = doan !== null;
+
+  useEffect(() => {
+    setGiaTri(field.value ?? "");
+  }, [field.value]);
+
+  return (
+    <div className={`filled-field-row${field.needs_review ? " filled-field-needs-review" : ""}`}>
+      <div className="filled-field-label">
+        <span>{field.label}</span>
+        {field.needs_review ? (
+          <span className="filled-field-badge filled-field-badge-warn">
+            {Math.round(field.confidence * 100)}%
+          </span>
+        ) : (
+          <span className="filled-field-badge filled-field-badge-ok">
+            <Icon name="check" size={12} />
+          </span>
+        )}
+      </div>
+
+      {field.field_type === "list" ? (
+        <p className="filled-field-hint">
+          Tự động tổng hợp từ dữ liệu cuộc họp (facts đã duyệt) — sửa trực tiếp bên dưới nếu cần.
+        </p>
+      ) : null}
+
+      <div className="filled-field-input-row">
+        {field.field_type === "list" ? (
+          <textarea
+            rows={Math.max(3, giaTri.split("\n").length)}
+            value={giaTri}
+            placeholder={field.value === null ? "Chưa tìm thấy trong cuộc họp" : ""}
+            onChange={(e) => setGiaTri(e.target.value)}
+            onBlur={() => {
+              if (giaTri.trim() && giaTri !== field.value) onXacNhan(giaTri);
+            }}
+          />
+        ) : (
+          <input
+            type="text"
+            value={giaTri}
+            placeholder={field.value === null ? "Chưa tìm thấy trong cuộc họp" : ""}
+            onChange={(e) => setGiaTri(e.target.value)}
+            onBlur={() => {
+              if (giaTri.trim() && giaTri !== field.value) onXacNhan(giaTri);
+            }}
+          />
+        )}
+        {coNgheLai && doan ? (
+          <button
+            type="button"
+            className="filled-field-play"
+            disabled={dangTaiAudio}
+            onClick={onNgheLai}
+            title={dangPhat ? "Dừng" : `Nghe lại (${formatDuration((doan.endMs - doan.startMs) / 1000)})`}
+          >
+            <Icon name={dangPhat ? "stop" : "play"} size={14} />
+            {formatDuration((doan.endMs - doan.startMs) / 1000)}
+          </button>
+        ) : null}
+      </div>
+
+      {field.candidates.length > 1 ? (
+        <div className="filled-field-candidates">
+          {field.candidates.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              className={`filled-field-candidate${c.candidate_value === field.value ? " filled-field-candidate-active" : ""}`}
+              onClick={() => onXacNhan(c.candidate_value)}
+              title={`plausibility ${Math.round(c.plausibility * 100)}%`}
+            >
+              {c.candidate_value}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

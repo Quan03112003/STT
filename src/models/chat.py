@@ -192,6 +192,22 @@ class MessageResponse(BaseModel):
         default=None,
         description="Thời lượng voice tính bằng giây",
     )
+    audio_job_id: uuid.UUID | None = Field(
+        default=None,
+        description="Audio job chạy PhoWhisper/tóm tắt cho voice message",
+    )
+    voice_processing_status: str | None = Field(
+        default=None,
+        description="pending | processing | done | error; NULL với tin nhắn text",
+    )
+    voice_summary: str | None = Field(
+        default=None,
+        description="Tóm tắt của voice sau khi pipeline hoàn tất",
+    )
+    voice_error: str | None = Field(
+        default=None,
+        description="Lỗi xử lý PhoWhisper/tóm tắt nếu có",
+    )
 
     created_at: datetime = Field(
         ...,

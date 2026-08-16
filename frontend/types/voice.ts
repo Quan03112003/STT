@@ -39,6 +39,16 @@ export interface AudioJob {
 
   /** Số người nói đã chọn khi nhận dạng; null = tự nhận dạng. */
   num_speakers: number | null;
+
+  /**
+   * Bật khi job này dùng để tự động điền hợp đồng/biên bản — chặn tóm tắt (409) tới
+   * khi mọi đoạn transcript có độ tin cậy thấp được xác nhận (HITL #1). Đặt/đổi qua
+   * `PATCH /api/v1/voice/jobs/{id}/for-contract`.
+   */
+  for_contract: boolean;
+
+  /** Tên riêng, mã và thuật ngữ ưu tiên cho PhoWhisper. */
+  stt_hotwords: string | null;
 }
 
 
@@ -48,6 +58,16 @@ export interface TranscriptSegmentItem {
   end_ms: number;
   text: string;
   speaker_label: string | null;
+
+  /**
+   * Độ tin cậy STT 0..1. null = đoạn được nhận dạng TRƯỚC khi có tính năng này, hoặc app
+   * Modal đang chạy bản deploy cũ chưa trả `probability`/`avg_logprob` — khi đó không có
+   * badge và HITL #1 không gắn cờ được đoạn nào.
+   */
+  confidence: number | null;
+
+  /** True = dưới ngưỡng, cần người xác nhận/sửa trước khi tóm tắt (HITL #1). */
+  needs_review: boolean;
 }
 
 

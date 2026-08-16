@@ -45,6 +45,10 @@ pgvector>=0.3.0
 # Embedding tiếng Việt self-host (AITeamVN/Vietnamese_Embedding, 1024-d). Thiếu thì RAG chạy full-text.
 sentence-transformers>=3.0.0
 
+# Tính năng hợp đồng — điền mẫu .docx bằng Jinja2, liệt kê biến qua
+# get_undeclared_template_variables() (docs/planning/contract_autofill_plan.md §5.2)
+docxtpl>=0.18.0
+
 # Auth (JWT + hash mật khẩu + Google OAuth2)
 pyjwt>=2.10.0
 bcrypt>=4.2.0

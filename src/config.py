@@ -126,6 +126,19 @@ class Settings(BaseSettings):
     voiceprint_high_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
     voiceprint_top_k: int = Field(default=5, ge=1, le=20)
 
+    # STT confidence (`confidence_scorer.py`) — HITL #1 của tính năng hợp đồng
+    # (docs/planning/contract_autofill_plan.md). confidence = min(word.probability) trong 1
+    # turn (đã bắt cả ca "cả đoạn yếu" lẫn "1 từ/số nghe nhầm giữa câu trôi chảy" trong cùng
+    # một con số). Dưới ngưỡng này -> needs_review. Chỉ áp cho job có `for_contract=True`.
+    stt_confidence_threshold: float = Field(default=0.55, ge=0.0, le=1.0)
+
+    # FieldMapper (`field_mapper.py`) — PR3 tính năng hợp đồng. `plausibility` của candidate
+    # đã QUA `_kiem_tra_verbatim` (candidate không verbatim bị loại trước khi tới ngưỡng này)
+    # >= ngưỡng này -> field khởi tạo needs_review=False (người dùng vẫn sửa được, chỉ là
+    # không bị chặn xuất file ngay). Cùng tinh thần confidence-tier của `FactValidator`
+    # (fact_extractor.py) — KHÔNG bắt xem lại mù quáng mọi trường, chỉ trường thật sự yếu.
+    contract_field_confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
+
     # Database
     database_url: str = "sqlite:///./data/app.db"
     # Cloudflare R2

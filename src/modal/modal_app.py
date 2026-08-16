@@ -16,12 +16,65 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import noisereduce as nr
+import numpy as np
+from scipy.signal import butter, sosfilt
+
 import modal
 
 CUDA_IMAGE = "nvidia/cuda:12.6.2-cudnn-runtime-ubuntu22.04"
-MODEL = "diepho/PhoWhisper-medium-ct2"
+VI_MODEL = "diepho/PhoWhisper-medium-ct2"
+EN_MODEL = "Systran/faster-whisper-medium"
+# Backward-compatible alias used by local tooling/tests.
+MODEL = VI_MODEL
 GPU = "T4"
 SAMPLE_RATE = 16000
+TARGET_SPEECH_RMS_DB = -20.0
+MAX_STT_GAIN_DB = 12.0
+MAX_STT_ATTENUATION_DB = 6.0
+PEAK_CEILING_DB = -1.0
+NOISE_FLOOR_THRESHOLD_DB = -38.0
+SPEECH_LOW_HZ = 80
+SPEECH_HIGH_HZ = 7600
+MEETING_VAD_PARAMETERS = {
+    "threshold": 0.45,
+    "neg_threshold": 0.35,
+    "min_speech_duration_ms": 200,
+    # Meeting speakers often soften the first/last consonant around a pause.
+    # Keep more context around each Silero speech window; faster-whisper merges
+    # padding in short gaps, so timestamps stay monotonic without duplicate text.
+    "min_silence_duration_ms": 700,
+    "speech_pad_ms": 500,
+}
+MEETING_INITIAL_PROMPT = (
+    "Biên bản cuộc họp tiếng Việt đa ngành, có thể xen thuật ngữ tiếng Anh; "
+    "ghi nguyên văn tên người, tổ chức, địa danh, tên sản phẩm, chữ viết tắt và cách viết "
+    "Latin của thuật ngữ như REST API, database, machine learning, KPI. "
+    "Cách ghi số: ngày 14/8/2026, lúc 9:30, "
+    "57,8 km, 29.586 tỷ đồng, 99%, gói J3-1, XL-NG51, quốc lộ 51."
+)
+ENGLISH_MEETING_INITIAL_PROMPT = (
+    "English meeting transcript; preserve names, organizations, product names, "
+    "technical terms, acronyms, dates, times, measurements, currencies, percentages, "
+    "and identifiers exactly as spoken. Use normal punctuation and Arabic numerals."
+)
+ENGLISH_LANGUAGE_THRESHOLD = 0.55
+LANGUAGE_ROUTE_WINDOW_S = 15.0
+LANGUAGE_ROUTE_CONTEXT_S = 0.8
+LANGUAGE_ROUTE_THRESHOLD = 0.70
+BILINGUAL_MEETING_INITIAL_PROMPT = (
+    "Bilingual Vietnamese and English meeting transcript. Preserve the spoken language, "
+    "names, organizations, technical terms, acronyms, dates, numbers, and identifiers."
+)
+RECOVERY_BEAM_SIZE = 8
+RECOVERY_CONTEXT_S = 0.8
+RECOVERY_MIN_GAP_S = 1.4
+RECOVERY_MAX_WORD_DURATION_S = 1.5
+RECOVERY_LONG_WORD_CORE_PAD_S = 1.5
+RECOVERY_MAX_INTERVAL_S = 30.0
+RECOVERY_MAX_INTERVALS = 6
+RECOVERY_MAX_TOTAL_S = 60.0
+AUTO_CONTEXT_SECONDS = 30.0
 DIAR_DIR = "/models/diarization"
 SEG_MODEL = f"{DIAR_DIR}/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"
 EMB_MODEL = f"{DIAR_DIR}/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
@@ -38,7 +91,8 @@ EMB_URL = (
 def _tai_whisper() -> None:
     from faster_whisper import WhisperModel
 
-    WhisperModel(MODEL, device="cpu", compute_type="int8")
+    WhisperModel(VI_MODEL, device="cpu", compute_type="int8")
+    WhisperModel(EN_MODEL, device="cpu", compute_type="int8")
 
 
 def _tai_diarization() -> None:
@@ -58,12 +112,324 @@ def _tai_diarization() -> None:
 
 image = (
     modal.Image.from_registry(CUDA_IMAGE, add_python="3.11")
-    .pip_install("faster-whisper>=1.1.0", "sherpa-onnx>=1.10.0", "numpy")
+    .pip_install(
+        "faster-whisper>=1.2.1",
+        "sherpa-onnx>=1.10.0",
+        "noisereduce>=3.0.3",
+        "numpy",
+        "scipy",
+    )
     .run_function(_tai_whisper)
     .run_function(_tai_diarization)
 )
 
 app = modal.App("p034-stt-gpu", image=image)
+
+
+def _sanitize_pcm(audio: np.ndarray) -> np.ndarray:
+    """Create stable 16 kHz mono PCM while preserving sample positions."""
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1).copy()
+    if pcm.size == 0:
+        return pcm
+    np.nan_to_num(pcm, copy=False, nan=0.0, posinf=0.0, neginf=0.0)
+    pcm -= float(np.mean(pcm, dtype=np.float64))
+    return pcm
+
+
+def _limit_peak(audio: np.ndarray) -> np.ndarray:
+    """Prevent clipping without changing quiet recordings or speaker colour."""
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1).copy()
+    if pcm.size == 0:
+        return pcm
+    ceiling = 10.0 ** (PEAK_CEILING_DB / 20.0)
+    peak = float(np.max(np.abs(pcm)))
+    if peak > ceiling:
+        pcm *= ceiling / peak
+    return pcm.astype(np.float32, copy=False)
+
+
+def estimate_noise_floor_db(audio: np.ndarray) -> float:
+    """Estimate noise from the quietest 10% of 50 ms frames."""
+    frame_size = int(0.05 * SAMPLE_RATE)
+    n_frames = len(audio) // frame_size
+    if n_frames == 0:
+        return -100.0
+    frames = audio[: n_frames * frame_size].reshape(n_frames, frame_size)
+    frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64))
+    noise_rms = float(np.percentile(frame_rms, 10))
+    return 20.0 * np.log10(noise_rms + 1e-10)
+
+
+def detect_background_music(audio: np.ndarray) -> bool:
+    """Detect persistent mid-band energy during otherwise quiet frames."""
+    frame_size = int(0.05 * SAMPLE_RATE)
+    n_frames = len(audio) // frame_size
+    if n_frames < 8:
+        return False
+    frames = audio[: n_frames * frame_size].reshape(n_frames, frame_size)
+    specs = np.abs(np.fft.rfft(frames * np.hanning(frame_size), axis=1))
+    freqs = np.fft.rfftfreq(frame_size, d=1.0 / SAMPLE_RATE)
+    band_energy = np.mean(specs[:, (freqs >= 200) & (freqs <= 2000)], axis=1)
+    quiet = band_energy <= np.percentile(band_energy, 30)
+    if np.count_nonzero(quiet) < 3:
+        return False
+    quiet_level = float(np.median(band_energy[quiet]))
+    peak_level = float(np.percentile(band_energy, 90))
+    return peak_level > 0.0 and quiet_level / (peak_level + 1e-10) > 0.25
+
+
+def _bandpass_speech(audio: np.ndarray) -> np.ndarray:
+    """Remove rumble and frequencies outside the useful speech band."""
+    sos = butter(
+        4,
+        [SPEECH_LOW_HZ, SPEECH_HIGH_HZ],
+        btype="bandpass",
+        fs=SAMPLE_RATE,
+        output="sos",
+    )
+    return sosfilt(sos, audio).astype(np.float32)
+
+
+def _normalize_stt_level(audio: np.ndarray) -> np.ndarray:
+    """Normalize active speech without using silent frames as the target."""
+    pcm = np.asarray(audio, dtype=np.float32).reshape(-1).copy()
+    if pcm.size == 0:
+        return pcm
+
+    frame_size = max(1, int(0.05 * SAMPLE_RATE))
+    n_frames = pcm.size // frame_size
+    if n_frames:
+        frames = pcm[: n_frames * frame_size].reshape(n_frames, frame_size)
+        frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64))
+        noise_rms = float(np.percentile(frame_rms, 20))
+        active_floor = max(noise_rms * 2.0, 10 ** (-50.0 / 20.0))
+        active = frame_rms[frame_rms >= active_floor]
+        speech_rms = float(np.median(active)) if active.size else 0.0
+        if speech_rms == 0.0:
+            fallback = float(np.percentile(frame_rms, 70))
+            if fallback >= 10 ** (-50.0 / 20.0):
+                speech_rms = fallback
+    else:
+        speech_rms = float(np.sqrt(np.mean(pcm * pcm, dtype=np.float64)))
+
+    if speech_rms > 1e-7:
+        current_db = 20.0 * np.log10(speech_rms + 1e-12)
+        gain_db = float(
+            np.clip(
+                TARGET_SPEECH_RMS_DB - current_db,
+                -MAX_STT_ATTENUATION_DB,
+                MAX_STT_GAIN_DB,
+            )
+        )
+        pcm *= 10.0 ** (gain_db / 20.0)
+    return _limit_peak(pcm)
+
+
+def prepare_audio_for_stt(audio: np.ndarray) -> np.ndarray:
+    """Conditionally clean noisy audio, then normalize it for PhoWhisper."""
+    pcm = _sanitize_pcm(audio)
+    if pcm.size == 0:
+        return pcm
+
+    noise_floor_db = estimate_noise_floor_db(pcm)
+    has_music = detect_background_music(pcm)
+    if noise_floor_db > NOISE_FLOOR_THRESHOLD_DB or has_music:
+        pcm = _bandpass_speech(pcm)
+        if has_music:
+            pcm = nr.reduce_noise(
+                y=pcm,
+                sr=SAMPLE_RATE,
+                stationary=True,
+                prop_decrease=0.65,
+                n_fft=2048,
+            )
+        else:
+            pcm = nr.reduce_noise(
+                y=pcm,
+                sr=SAMPLE_RATE,
+                stationary=False,
+                prop_decrease=0.55,
+            )
+    return _normalize_stt_level(pcm)
+
+
+def prepare_audio_for_diarization(audio: np.ndarray) -> np.ndarray:
+    """Sanitize diarization PCM without denoising or loudness boosting."""
+    return _limit_peak(_sanitize_pcm(audio))
+
+
+def _segment_is_reliable(segment) -> bool:
+    """Reject only segments carrying strong decoder-hallucination evidence."""
+    no_speech = getattr(segment, "no_speech_prob", None)
+    avg_logprob = getattr(segment, "avg_logprob", None)
+    compression = getattr(segment, "compression_ratio", None)
+    if compression is not None and float(compression) >= 2.8:
+        return False
+    if avg_logprob is not None and float(avg_logprob) <= -1.5:
+        return False
+    words = getattr(segment, "words", None) or []
+    if len(words) >= 8:
+        timed_words = [
+            word
+            for word in words
+            if getattr(word, "start", None) is not None
+            and getattr(word, "end", None) is not None
+        ]
+        if timed_words:
+            duration = float(timed_words[-1].end) - float(timed_words[0].start)
+        else:
+            duration = float(getattr(segment, "end", 0.0)) - float(
+                getattr(segment, "start", 0.0)
+            )
+        if 0.0 < duration and len(words) / duration >= 8.0:
+            return False
+    return not (
+        no_speech is not None
+        and avg_logprob is not None
+        and float(no_speech) >= 0.75
+        and float(avg_logprob) <= -0.8
+    )
+
+
+def _segment_is_usable_recovery(segment) -> bool:
+    """Accept a second-pass segment unless it still has hard hallucination signs."""
+    words = getattr(segment, "words", None) or []
+    if not words:
+        return False
+    no_speech = float(getattr(segment, "no_speech_prob", 0.0) or 0.0)
+    avg_logprob = float(getattr(segment, "avg_logprob", 0.0) or 0.0)
+    compression = float(getattr(segment, "compression_ratio", 0.0) or 0.0)
+    if no_speech >= 0.9 and avg_logprob <= -1.0:
+        return False
+    if avg_logprob <= -2.0 or compression >= 3.2:
+        return False
+    timed = [
+        word
+        for word in words
+        if getattr(word, "start", None) is not None
+        and getattr(word, "end", None) is not None
+    ]
+    if len(timed) >= 8:
+        duration = float(timed[-1].end) - float(timed[0].start)
+        if duration > 0 and len(timed) / duration >= 8.0:
+            return False
+    return True
+
+
+def _speech_windows(audio: np.ndarray) -> list[tuple[float, float]]:
+    """Return padded Silero speech windows on the original audio timeline."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    chunks = get_speech_timestamps(audio, VadOptions(**MEETING_VAD_PARAMETERS))
+    return [
+        (float(chunk["start"]) / SAMPLE_RATE, float(chunk["end"]) / SAMPLE_RATE)
+        for chunk in chunks
+    ]
+
+
+def _merge_intervals(intervals: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    merged: list[list[float]] = []
+    for start, end in sorted(intervals):
+        if end - start < 0.3:
+            continue
+        if merged and start <= merged[-1][1] + 0.25:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    return [(start, end) for start, end in merged]
+
+
+def _bounded_recovery_intervals(
+    intervals: list[tuple[float, float]],
+    audio_duration_s: float,
+) -> list[tuple[float, float]]:
+    bounded: list[tuple[float, float]] = []
+    total = 0.0
+    for raw_start, raw_end in _merge_intervals(intervals):
+        start = max(0.0, raw_start)
+        end = min(audio_duration_s, raw_end)
+        while end - start > 0.3:
+            part_end = min(end, start + RECOVERY_MAX_INTERVAL_S)
+            duration = part_end - start
+            if (
+                len(bounded) >= RECOVERY_MAX_INTERVALS
+                or total + duration > RECOVERY_MAX_TOTAL_S
+            ):
+                return bounded
+            bounded.append((start, part_end))
+            total += duration
+            start = part_end
+    return bounded
+
+
+def _find_recovery_intervals(
+    accepted_words: list[dict],
+    rejected_segments: list,
+    speech_windows: list[tuple[float, float]],
+    audio_duration_s: float,
+) -> list[tuple[float, float]]:
+    """Find rejected spans and unexplained timestamp gaps inside detected speech."""
+    intervals: list[tuple[float, float]] = []
+    for segment in rejected_segments:
+        start = float(getattr(segment, "start", 0.0) or 0.0)
+        end = float(getattr(segment, "end", start) or start)
+        no_speech = float(getattr(segment, "no_speech_prob", 0.0) or 0.0)
+        if end > start and no_speech < 0.9:
+            intervals.append((start, end))
+
+    ordered_words = sorted(accepted_words, key=lambda word: float(word["start"]))
+    for word in ordered_words:
+        start = float(word["start"])
+        end = float(word["end"])
+        if end - start >= RECOVERY_MAX_WORD_DURATION_S:
+            intervals.append(
+                (
+                    start - RECOVERY_LONG_WORD_CORE_PAD_S,
+                    end + RECOVERY_LONG_WORD_CORE_PAD_S,
+                )
+            )
+
+    for speech_start, speech_end in speech_windows:
+        window_words = [
+            word
+            for word in ordered_words
+            if float(word["end"]) > speech_start
+            and float(word["start"]) < speech_end
+        ]
+        cursor = speech_start
+        for word in window_words:
+            word_start = max(speech_start, float(word["start"]))
+            if word_start - cursor >= RECOVERY_MIN_GAP_S:
+                intervals.append((cursor, word_start))
+            cursor = max(cursor, min(speech_end, float(word["end"])))
+        if speech_end - cursor >= RECOVERY_MIN_GAP_S:
+            intervals.append((cursor, speech_end))
+
+    return _bounded_recovery_intervals(intervals, audio_duration_s)
+
+
+def _merge_word_dicts(primary: list[dict], recovered: list[dict]) -> list[dict]:
+    merged: list[dict] = []
+    for word in sorted([*primary, *recovered], key=lambda item: (item["start"], item["end"])):
+        text = str(word.get("text", "")).strip()
+        if not text:
+            continue
+        duplicate = any(
+            existing["text"].casefold() == text.casefold()
+            and min(float(existing["end"]), float(word["end"]))
+            > max(float(existing["start"]), float(word["start"]))
+            for existing in merged[-3:]
+        )
+        if not duplicate:
+            item = {
+                "text": text,
+                "start": float(word["start"]),
+                "end": float(word["end"]),
+            }
+            if word.get("language"):
+                item["language"] = word["language"]
+            merged.append(item)
+    return merged
 
 
 def _speaker_at(t: float, segs: list[dict]) -> str | None:
@@ -91,6 +457,14 @@ def _nearest_speaker(t: float, segs: list[dict]) -> str:
     return best["speaker"]
 
 
+def _do_tin_cay_toi_thieu(buf: list[dict]) -> float | None:
+    """Nhỏ nhất trong các `probability` của từ đã gộp vào 1 turn — None nếu không có."""
+    xac_suat = [w["probability"] for w in buf if w.get("probability") is not None]
+    if not xac_suat:
+        return None
+    return min(xac_suat)
+
+
 def _assign_turns(words: list[dict], diar: list[dict], merge_gap_s: float) -> list[dict]:
     if not words:
         return []
@@ -101,15 +475,17 @@ def _assign_turns(words: list[dict], diar: list[dict], merge_gap_s: float) -> li
         labeled.append((sp, w))
 
     turns: list[dict] = []
-    cur_sp, buf = labeled[0][0], [labeled[0][1]["text"]]
+    cur_sp, buf = labeled[0][0], [labeled[0][1]]
+    cur_lang = str(labeled[0][1].get("language") or "")
     t0, t1 = float(labeled[0][1]["start"]), float(labeled[0][1]["end"])
     for sp, w in labeled[1:]:
         ws, we = float(w["start"]), float(w["end"])
-        if sp == cur_sp and (ws - t1) <= merge_gap_s:
-            buf.append(w["text"])
+        word_lang = str(w.get("language") or "")
+        if sp == cur_sp and word_lang == cur_lang and (ws - t1) <= merge_gap_s:
+            buf.append(w)
             t1 = max(t1, we)
             continue
-        text = " ".join(x for x in buf if x).strip()
+        text = " ".join(x["text"] for x in buf if x["text"]).strip()
         if text:
             turns.append(
                 {
@@ -117,10 +493,12 @@ def _assign_turns(words: list[dict], diar: list[dict], merge_gap_s: float) -> li
                     "text": text,
                     "start": t0,
                     "duration": max(0.0, t1 - t0),
+                    "confidence": _do_tin_cay_toi_thieu(buf),
+                    "language": cur_lang,
                 }
             )
-        cur_sp, buf, t0, t1 = sp, [w["text"]], ws, we
-    text = " ".join(x for x in buf if x).strip()
+        cur_sp, cur_lang, buf, t0, t1 = sp, word_lang, [w], ws, we
+    text = " ".join(x["text"] for x in buf if x["text"]).strip()
     if text:
         turns.append(
             {
@@ -128,6 +506,8 @@ def _assign_turns(words: list[dict], diar: list[dict], merge_gap_s: float) -> li
                 "text": text,
                 "start": t0,
                 "duration": max(0.0, t1 - t0),
+                "confidence": _do_tin_cay_toi_thieu(buf),
+                "language": cur_lang,
             }
         )
     return turns
@@ -208,7 +588,12 @@ class PhoWhisperGPU:
         from faster_whisper import WhisperModel
 
         t0 = time.perf_counter()
-        self.model = WhisperModel(MODEL, device="cuda", compute_type="int8_float16")
+        self.model_vi = WhisperModel(
+            VI_MODEL, device="cuda", compute_type="int8_float16"
+        )
+        self.model_en = WhisperModel(
+            EN_MODEL, device="cuda", compute_type="int8_float16"
+        )
         self.t_nap = time.perf_counter() - t0
         self.so_lan_goi = 0
 
@@ -247,48 +632,433 @@ class PhoWhisperGPU:
         )
         return sherpa_onnx.OfflineSpeakerDiarization(config)
 
-    def _chay_stt(self, audio, beam_size: int, on_pt):
+    def _detect_language_regions(
+        self, audio, fallback_language: str = "multi"
+    ) -> list[dict]:
+        """Classify the full timeline without trusting only the opening audio."""
+        from faster_whisper.vad import VadOptions
+
+        duration = len(audio) / SAMPLE_RATE
+        if duration <= 0:
+            return []
+        speech = _speech_windows(audio)
+        blocks: list[dict] = []
+        start = 0.0
+        while start < duration:
+            end = min(duration, start + LANGUAGE_ROUTE_WINDOW_S)
+            has_speech = any(
+                min(end, speech_end) - max(start, speech_start) >= 0.3
+                for speech_start, speech_end in speech
+            )
+            detected = ""
+            probability = 0.0
+            language = None
+            detection_error = ""
+            if has_speech:
+                sample_start = max(0, int(start * SAMPLE_RATE))
+                sample_end = min(len(audio), int(end * SAMPLE_RATE))
+                try:
+                    detected, probability, _all_probabilities = (
+                        self.model_en.detect_language(
+                            audio[sample_start:sample_end],
+                            vad_filter=True,
+                            vad_parameters=VadOptions(**MEETING_VAD_PARAMETERS),
+                            language_detection_threshold=LANGUAGE_ROUTE_THRESHOLD,
+                        )
+                    )
+                except Exception as exc:
+                    detected, probability = "", 0.0
+                    detection_error = f"{type(exc).__name__}: {exc}"[:240]
+                detected = str(detected or "").lower()
+                probability = float(probability or 0.0)
+                language = (
+                    detected
+                    if detected in {"vi", "en"}
+                    and probability >= LANGUAGE_ROUTE_THRESHOLD
+                    else (
+                        fallback_language
+                        if fallback_language in {"vi", "en"}
+                        else "multi"
+                    )
+                )
+            blocks.append(
+                {
+                    "start": start,
+                    "end": end,
+                    "language": language,
+                    "detected_language": detected,
+                    "probability": probability,
+                    "has_speech": has_speech,
+                    "detection_error": detection_error,
+                }
+            )
+            start = end
+
+        # Silence carries no language. Attach it to the nearest speech region so
+        # pauses do not create extra model calls or artificial language switches.
+        next_language = None
+        for block in reversed(blocks):
+            if block["language"] is not None:
+                next_language = block["language"]
+            elif next_language is not None:
+                block["language"] = next_language
+        previous_language = None
+        for block in blocks:
+            if block["language"] is None:
+                block["language"] = previous_language or "multi"
+            previous_language = block["language"]
+
+        regions: list[dict] = []
+        for block in blocks:
+            if regions and regions[-1]["language"] == block["language"]:
+                regions[-1]["end"] = block["end"]
+                regions[-1]["blocks"].append(block)
+            else:
+                regions.append(
+                    {
+                        "start": block["start"],
+                        "end": block["end"],
+                        "language": block["language"],
+                        "blocks": [block],
+                    }
+                )
+        return regions
+
+    def _probe_context(self, audio, hotwords: str) -> dict:
+        """Nhận diện ngôn ngữ và giải mã nhanh phần đầu để suy ra ngữ cảnh."""
+        duration = len(audio) / SAMPLE_RATE
+        if duration <= 0:
+            return {
+                "text": "",
+                "language": "vi",
+                "detected_language": "vi",
+                "language_probability": 0.0,
+                "model": VI_MODEL,
+                "audio_duration_s": duration,
+                "probe_duration_s": 0.0,
+            }
+        probe = prepare_audio_for_stt(audio[: int(AUTO_CONTEXT_SECONDS * SAMPLE_RATE)])
         t0 = time.perf_counter()
-        segments, _ = self.model.transcribe(
-            audio,
-            language="vi",
+        segments, info = self.model_en.transcribe(
+            probe,
+            language=None,
             vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 400},
+            vad_parameters=dict(MEETING_VAD_PARAMETERS),
+            beam_size=1,
+            temperature=0.0,
+            condition_on_previous_text=False,
+            no_speech_threshold=0.5,
+            word_timestamps=False,
+            initial_prompt=None,
+            hotwords=None,
+        )
+        text = " ".join((segment.text or "").strip() for segment in segments if (segment.text or "").strip())
+        detected = str(getattr(info, "language", "") or "").lower()
+        probability = float(getattr(info, "language_probability", 0.0) or 0.0)
+        language = (
+            "en"
+            if detected == "en" and probability >= ENGLISH_LANGUAGE_THRESHOLD
+            else "vi"
+        )
+        return {
+            "text": text,
+            "language": language,
+            "detected_language": detected,
+            "language_probability": probability,
+            "model": EN_MODEL if language == "en" else VI_MODEL,
+            "audio_duration_s": duration,
+            "probe_duration_s": time.perf_counter() - t0,
+        }
+
+    def _model_for_language(self, language: str):
+        if language == "en":
+            return self.model_en, ENGLISH_MEETING_INITIAL_PROMPT, "en", EN_MODEL
+        if language == "multi":
+            return (
+                self.model_en,
+                BILINGUAL_MEETING_INITIAL_PROMPT,
+                None,
+                EN_MODEL,
+            )
+        return self.model_vi, MEETING_INITIAL_PROMPT, "vi", VI_MODEL
+
+    def _chay_stt_auto(
+        self,
+        audio,
+        beam_size: int,
+        hotwords: str,
+        on_pt,
+        fallback_language: str = "multi",
+    ):
+        """Route every language region independently and merge on the source timeline."""
+        t0 = time.perf_counter()
+        duration = len(audio) / SAMPLE_RATE
+        prepared = prepare_audio_for_stt(audio)
+        regions = self._detect_language_regions(prepared, fallback_language)
+        if not regions:
+            return [], duration, time.perf_counter() - t0, [], "multi", []
+
+        route_languages = {str(region["language"]) for region in regions}
+        if len(regions) == 1:
+            words, _, _elapsed, recovery, resolved, _ = self._chay_stt(
+                audio,
+                beam_size,
+                hotwords,
+                on_pt,
+                language=str(regions[0]["language"]),
+            )
+            return (
+                words,
+                duration,
+                time.perf_counter() - t0,
+                recovery,
+                resolved,
+                regions,
+            )
+
+        words: list[dict] = []
+        recovery_debug: list[dict] = []
+        for region in regions:
+            core_start = float(region["start"])
+            core_end = float(region["end"])
+            slice_start = max(0.0, core_start - LANGUAGE_ROUTE_CONTEXT_S)
+            slice_end = min(duration, core_end + LANGUAGE_ROUTE_CONTEXT_S)
+            sample_start = int(slice_start * SAMPLE_RATE)
+            sample_end = int(slice_end * SAMPLE_RATE)
+            region_words, _, _, region_recovery, _, _ = self._chay_stt(
+                audio[sample_start:sample_end],
+                beam_size,
+                hotwords,
+                None,
+                language=str(region["language"]),
+            )
+            for word in region_words:
+                shifted = {
+                    "text": word["text"],
+                    "start": slice_start + float(word["start"]),
+                    "end": slice_start + float(word["end"]),
+                    "language": region["language"],
+                }
+                midpoint = (shifted["start"] + shifted["end"]) / 2.0
+                if core_start <= midpoint <= core_end:
+                    words.append(shifted)
+            for item in region_recovery:
+                shifted_item = dict(item)
+                if "start" in shifted_item:
+                    shifted_item["start"] = round(
+                        slice_start + float(shifted_item["start"]), 3
+                    )
+                if "end" in shifted_item:
+                    shifted_item["end"] = round(
+                        slice_start + float(shifted_item["end"]), 3
+                    )
+                shifted_item["language"] = region["language"]
+                recovery_debug.append(shifted_item)
+            if on_pt and duration > 0:
+                on_pt(min(99, int(core_end * 100 / duration)))
+
+        resolved = next(iter(route_languages)) if len(route_languages) == 1 else "mixed"
+        return (
+            _merge_word_dicts(words, []),
+            duration,
+            time.perf_counter() - t0,
+            recovery_debug,
+            resolved,
+            regions,
+        )
+
+    def _chay_stt(
+        self, audio, beam_size: int, hotwords: str, on_pt, language: str = "vi"
+    ):
+        if language == "auto" or language.startswith("auto_"):
+            fallback_language = language.removeprefix("auto_")
+            if fallback_language == "auto":
+                fallback_language = "multi"
+            return self._chay_stt_auto(
+                audio,
+                beam_size,
+                hotwords,
+                on_pt,
+                fallback_language=fallback_language,
+            )
+        t0 = time.perf_counter()
+        stt_audio = prepare_audio_for_stt(audio)
+        route_language = language
+        model, initial_prompt, decode_language, _model_name = (
+            self._model_for_language(route_language)
+        )
+        segments, _ = model.transcribe(
+            stt_audio,
+            language=decode_language,
+            vad_filter=True,
+            vad_parameters=dict(MEETING_VAD_PARAMETERS),
             beam_size=beam_size,
             temperature=0.0,
             condition_on_previous_text=False,
             no_speech_threshold=0.5,
+            compression_ratio_threshold=2.4,
             word_timestamps=True,
+            initial_prompt=initial_prompt,
+            hotwords=hotwords or None,
         )
         do_dai = len(audio) / SAMPLE_RATE
         words = []
+        rejected_segments = []
         moc = -1
         for s in segments:
-            for w in s.words or []:
-                words.append(
-                    {
-                        "text": w.word.strip(),
-                        "start": float(w.start),
-                        "end": float(w.end),
-                    }
-                )
+            if _segment_is_reliable(s):
+                for w in s.words or []:
+                    words.append(
+                        {
+                            "text": w.word.strip(),
+                            "start": float(w.start),
+                            "end": float(w.end),
+                            "language": route_language,
+                            "probability": float(w.probability),
+                        }
+                    )
+            else:
+                rejected_segments.append(s)
             if do_dai > 0 and on_pt:
                 pt = min(99, int(float(s.end) * 100 / do_dai))
                 if pt > moc:
                     moc = pt
                     on_pt(pt)
-        return words, do_dai, time.perf_counter() - t0
+        intervals = _find_recovery_intervals(
+            words,
+            rejected_segments,
+            _speech_windows(stt_audio),
+            do_dai,
+        )
+        recovered = []
+        replacement_cores = []
+        recovery_debug = []
+        for core_start, core_end in intervals:
+            slice_start = max(0.0, core_start - RECOVERY_CONTEXT_S)
+            slice_end = min(do_dai, core_end + RECOVERY_CONTEXT_S)
+            sample_start = int(slice_start * SAMPLE_RATE)
+            sample_end = int(slice_end * SAMPLE_RATE)
+            retry_segments, _ = model.transcribe(
+                stt_audio[sample_start:sample_end],
+                language=decode_language,
+                vad_filter=False,
+                beam_size=max(beam_size, RECOVERY_BEAM_SIZE),
+                temperature=0.0,
+                condition_on_previous_text=False,
+                no_speech_threshold=0.6,
+                compression_ratio_threshold=2.8,
+                word_timestamps=True,
+                initial_prompt=initial_prompt,
+                hotwords=hotwords or None,
+            )
+            interval_recovered = []
+            retry_debug = []
+            for segment in retry_segments:
+                usable = _segment_is_usable_recovery(segment)
+                retry_debug.append(
+                    {
+                        "text": " ".join(
+                            word.word.strip()
+                            for word in (segment.words or [])
+                            if word.word.strip()
+                        )[:300],
+                        "usable": usable,
+                        "avg_logprob": float(
+                            getattr(segment, "avg_logprob", 0.0) or 0.0
+                        ),
+                        "no_speech_prob": float(
+                            getattr(segment, "no_speech_prob", 0.0) or 0.0
+                        ),
+                        "compression_ratio": float(
+                            getattr(segment, "compression_ratio", 0.0) or 0.0
+                        ),
+                    }
+                )
+                if not usable:
+                    continue
+                for word in segment.words or []:
+                    text = word.word.strip()
+                    if not text:
+                        continue
+                    start = slice_start + float(word.start)
+                    end = slice_start + float(word.end)
+                    midpoint = (start + end) / 2.0
+                    if core_start <= midpoint <= core_end:
+                        interval_recovered.append(
+                            {
+                                "text": text,
+                                "start": start,
+                                "end": end,
+                                "language": route_language,
+                            }
+                        )
+            existing = [
+                word
+                for word in words
+                if core_start
+                <= (float(word["start"]) + float(word["end"])) / 2.0
+                <= core_end
+            ]
+            if interval_recovered and (
+                not existing or len(interval_recovered) > len(existing)
+            ):
+                recovered.extend(interval_recovered)
+                if existing:
+                    replacement_cores.append((core_start, core_end))
+            recovery_debug.append(
+                {
+                    "start": round(core_start, 3),
+                    "end": round(core_end, 3),
+                    "existing": " ".join(word["text"] for word in existing),
+                    "accepted": " ".join(
+                        word["text"] for word in interval_recovered
+                    ),
+                    "replaced": bool(
+                        interval_recovered
+                        and (not existing or len(interval_recovered) > len(existing))
+                    ),
+                    "retry_segments": retry_debug,
+                }
+            )
+        if replacement_cores:
+            words = [
+                word
+                for word in words
+                if not any(
+                    core_start
+                    <= (float(word["start"]) + float(word["end"])) / 2.0
+                    <= core_end
+                    for core_start, core_end in replacement_cores
+                )
+            ]
+        words = _merge_word_dicts(words, recovered)
+        return (
+            words,
+            do_dai,
+            time.perf_counter() - t0,
+            recovery_debug,
+            route_language,
+            [
+                {
+                    "start": 0.0,
+                    "end": do_dai,
+                    "language": route_language,
+                    "blocks": [],
+                }
+            ],
+        )
 
     def _chay_diarize(self, audio, num_speakers: int, threshold: float, merge_gap_s: float, on_pt):
         t0 = time.perf_counter()
         engine = self._engine(num_speakers, threshold)
+        diar_audio = prepare_audio_for_diarization(audio)
 
         def _cb(done: int, total: int) -> int:
             if on_pt and total > 0:
                 on_pt(min(99, int(done * 100 / total)))
             return 0
 
-        raw = engine.process(audio, callback=_cb).sort_by_start_time()
+        raw = engine.process(diar_audio, callback=_cb).sort_by_start_time()
         segs = [
             {
                 "speaker": f"SPEAKER_{int(r.speaker):02d}",
@@ -308,7 +1078,9 @@ class PhoWhisperGPU:
             on_pt(100)
         return segs, time.perf_counter() - t0
 
-    def _chay(self, audio_bytes: bytes, beam_size: int):
+    def _chay(
+        self, audio_bytes: bytes, beam_size: int, hotwords: str, language: str = "vi"
+    ):
         from faster_whisper.audio import decode_audio
 
         lan_dau = self.so_lan_goi == 0
@@ -319,32 +1091,39 @@ class PhoWhisperGPU:
         t0 = time.perf_counter()
         audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
         t_decode = time.perf_counter() - t0
-        do_dai = len(audio) / SAMPLE_RATE
-        t0 = time.perf_counter()
-        words = []
-        moc = -1
-        segments, _ = self.model.transcribe(
-            audio,
-            language="vi",
-            vad_filter=True,
-            vad_parameters={"min_silence_duration_ms": 400},
-            beam_size=beam_size,
-            temperature=0.0,
-            condition_on_previous_text=False,
-            no_speech_threshold=0.5,
-            word_timestamps=True,
-        )
-        for s in segments:
-            for w in s.words or []:
-                words.append(
-                    {"text": w.word.strip(), "start": float(w.start), "end": float(w.end)}
-                )
-            if do_dai > 0:
-                pt = min(99, int(float(s.end) * 100 / do_dai))
-                if pt > moc:
-                    moc = pt
-                    yield {"loai": "tien_do", "phan_tram": pt}
-        t_gpu = time.perf_counter() - t0
+        progress = {"value": 0}
+        lock = threading.Lock()
+
+        def set_progress(value: int) -> None:
+            with lock:
+                progress["value"] = int(value)
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(
+                self._chay_stt,
+                audio,
+                beam_size,
+                hotwords,
+                set_progress,
+                language,
+            )
+            last_progress = -1
+            while not future.done():
+                with lock:
+                    current = progress["value"]
+                if current > last_progress:
+                    last_progress = current
+                    yield {"loai": "tien_do", "phan_tram": current}
+                time.sleep(0.4)
+            (
+                words,
+                do_dai,
+                t_gpu,
+                recovery_debug,
+                resolved_language,
+                language_regions,
+            ) = future.result()
+        model_name = EN_MODEL if resolved_language in {"en", "multi", "mixed"} else VI_MODEL
         yield {
             "loai": "ket_qua",
             "words": words,
@@ -356,6 +1135,10 @@ class PhoWhisperGPU:
             "container_lanh": lan_dau,
             "gpu": GPU,
             "beam_size": beam_size,
+            "language": resolved_language,
+            "model": model_name,
+            "language_regions": language_regions,
+            "recovery": recovery_debug,
         }
 
     def _pipeline(
@@ -365,6 +1148,8 @@ class PhoWhisperGPU:
         num_speakers: int,
         cluster_threshold: float,
         merge_gap_s: float,
+        hotwords: str,
+        language: str = "vi",
     ):
         from faster_whisper.audio import decode_audio
 
@@ -388,7 +1173,14 @@ class PhoWhisperGPU:
 
         t_wall0 = time.perf_counter()
         with ThreadPoolExecutor(max_workers=2) as pool:
-            fut_stt = pool.submit(self._chay_stt, audio, beam_size, dat("stt"))
+            fut_stt = pool.submit(
+                self._chay_stt,
+                audio,
+                beam_size,
+                hotwords,
+                dat("stt"),
+                language,
+            )
             fut_diar = pool.submit(
                 self._chay_diarize,
                 audio,
@@ -406,7 +1198,14 @@ class PhoWhisperGPU:
                         "diarize": tien_do["diarize"],
                     }
                 time.sleep(0.4)
-            words, audio_dur, stt_s = fut_stt.result()
+            (
+                words,
+                audio_dur,
+                stt_s,
+                recovery_debug,
+                resolved_language,
+                language_regions,
+            ) = fut_stt.result()
             diar, diarize_s = fut_diar.result()
         wall_s = time.perf_counter() - t_wall0
 
@@ -425,21 +1224,51 @@ class PhoWhisperGPU:
             "diarize_s": diarize_s,
             "wall_s": wall_s,
             "parallel": True,
+            "recovery": recovery_debug,
             "container_lanh": lan_dau,
             "gpu": GPU,
             "t_nap_model_s": self.t_nap if lan_dau else 0.0,
+            "language": resolved_language,
+            "model": (
+                EN_MODEL
+                if resolved_language in {"en", "multi", "mixed"}
+                else VI_MODEL
+            ),
+            "language_regions": language_regions,
         }
 
     @modal.method()
-    def transcribe(self, audio_bytes: bytes, beam_size: int = 5) -> dict:
-        for buoc in self._chay(audio_bytes, beam_size):
+    def probe_context(self, audio_bytes: bytes, hotwords: str = "") -> dict:
+        from faster_whisper.audio import decode_audio
+
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+        audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+        return self._probe_context(audio, hotwords)
+
+    @modal.method()
+    def transcribe(
+        self,
+        audio_bytes: bytes,
+        beam_size: int = 5,
+        hotwords: str = "",
+        language: str = "vi",
+    ) -> dict:
+        for buoc in self._chay(audio_bytes, beam_size, hotwords, language):
             if buoc["loai"] == "ket_qua":
                 return buoc
         raise RuntimeError("không nhận được kết quả")
 
     @modal.method()
-    def transcribe_stream(self, audio_bytes: bytes, beam_size: int = 5):
-        yield from self._chay(audio_bytes, beam_size)
+    def transcribe_stream(
+        self,
+        audio_bytes: bytes,
+        beam_size: int = 5,
+        hotwords: str = "",
+        language: str = "vi",
+    ):
+        yield from self._chay(audio_bytes, beam_size, hotwords, language)
 
     @modal.method()
     def pipeline_stream(
@@ -449,6 +1278,8 @@ class PhoWhisperGPU:
         num_speakers: int = -1,
         cluster_threshold: float = 0.72,
         merge_gap_s: float = 0.8,
+        hotwords: str = "",
+        language: str = "vi",
     ):
         yield from self._pipeline(
             audio_bytes,
@@ -456,21 +1287,48 @@ class PhoWhisperGPU:
             num_speakers,
             cluster_threshold,
             merge_gap_s,
+            hotwords,
+            language,
         )
 
 
 @app.local_entrypoint()
-def main(audio: str, beam_size: int = 5, lan: int = 1) -> None:
+def main(audio: str, beam_size: int = 5, lan: int = 1, hotwords: str = "") -> None:
     du_lieu = Path(audio).read_bytes()
     print(f"file: {audio} · {len(du_lieu) / 1024 / 1024:.1f} MB · beam={beam_size}\n")
     may = PhoWhisperGPU()
     for i in range(1, lan + 1):
         t0 = time.perf_counter()
         kq = None
-        for buoc in may.pipeline_stream.remote_gen(du_lieu, beam_size=beam_size):
+        for buoc in may.pipeline_stream.remote_gen(
+            du_lieu,
+            beam_size=beam_size,
+            hotwords=hotwords,
+        ):
             if buoc.get("loai") == "tien_do":
                 print(f"  tiến độ stt={buoc.get('stt')}% diarize={buoc.get('diarize')}%")
             else:
                 kq = buoc
         assert kq is not None
         print(f"--- lần {i} --- wall={time.perf_counter() - t0:.1f}s turns={len(kq['turns'])}")
+        from jiwer import Compose, RemoveMultipleSpaces, RemovePunctuation, Strip, ToLowerCase
+
+        from src.services.transcript_postprocess import clean_transcript_text
+
+        raw_text = kq["text"]
+        clean_text = clean_transcript_text(raw_text)
+        reference_path = Path(audio).with_suffix(".md")
+        if reference_path.is_file():
+            import jiwer
+
+            normalize = Compose(
+                [ToLowerCase(), RemovePunctuation(), RemoveMultipleSpaces(), Strip()]
+            )
+            reference = normalize(reference_path.read_text(encoding="utf-8"))
+            raw = normalize(raw_text)
+            clean = normalize(clean_text)
+            print(
+                f"WER raw={jiwer.wer(reference, raw):.2%} "
+                f"clean={jiwer.wer(reference, clean):.2%} "
+                f"CER clean={jiwer.cer(reference, clean):.2%}"
+            )

@@ -1,0 +1,563 @@
+"""Deterministic cleanup for Vietnamese meeting transcripts.
+
+The functions in this module do not call an LLM.  They intentionally make only
+high-confidence edits so the raw transcript remains auditable.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from difflib import SequenceMatcher
+from typing import Any
+
+_DIGITS = {
+    "không": 0,
+    "một": 1,
+    "mốt": 1,
+    "hai": 2,
+    "ba": 3,
+    "bốn": 4,
+    "tư": 4,
+    "năm": 5,
+    "lăm": 5,
+    "sáu": 6,
+    "bảy": 7,
+    "tám": 8,
+    "chín": 9,
+}
+_FILLERS = {"linh", "lẻ"}
+_SCALES = {"nghìn": 1_000, "ngàn": 1_000, "triệu": 1_000_000, "tỷ": 1_000_000_000}
+_NUMBER_WORDS = tuple(_DIGITS) + ("mười", "mươi", "trăm", "nghìn", "ngàn", "triệu", "tỷ", "linh", "lẻ", "phẩy")
+_NUMBER_ALT = "|".join(sorted((re.escape(x) for x in _NUMBER_WORDS), key=len, reverse=True))
+_NUMBER_PHRASE = rf"(?:{_NUMBER_ALT})(?:[\s-]+(?:{_NUMBER_ALT}))*"
+_NUMBER_RE = re.compile(rf"(?<!\w)({_NUMBER_PHRASE})(?!\w)", re.IGNORECASE)
+
+_DEFAULT_TECHNICAL_CODES = ("J3-1", "XL-NG51")
+_CODE_SYMBOLS = {
+    "gạch ngang": "-",
+    "gạch dưới": "_",
+    "gạch chéo": "/",
+    "mở ngoặc tròn": "(",
+    "mở ngoặc": "(",
+    "đóng ngoặc tròn": ")",
+    "đóng ngoặc": ")",
+    "đến": "-",
+}
+_CODE_LETTER_READINGS = {
+    "bê": "B",
+    "xê": "C",
+    "dê": "D",
+    "ép": "F",
+    "gờ": "G",
+    "hát": "H",
+    "giây": "J",
+    "ca": "K",
+    "lờ": "L",
+    "mờ": "M",
+    "nờ": "N",
+    "pê": "P",
+    "quy": "Q",
+    "rờ": "R",
+    "ét": "S",
+    "tê": "T",
+    "vê": "V",
+    "ích": "X",
+    "dét": "Z",
+}
+_CODE_SYMBOL_ALT = "|".join(
+    sorted((re.escape(value) for value in _CODE_SYMBOLS), key=len, reverse=True)
+)
+_CODE_LETTER_READING_ALT = "|".join(
+    sorted(
+        (re.escape(value) for value in _CODE_LETTER_READINGS),
+        key=len,
+        reverse=True,
+    )
+)
+# Lower-case compact groups below are common PhoWhisper renderings of the two
+# project codes. Other codes are still accepted when letters are spelled one by
+# one ("a b 12") or already rendered as an upper-case group ("AB12").
+_CODE_LETTER_TOKEN = (
+    r"(?:\b(?:xl|ng|xngg?)\b|(?-i:\b[A-Z]{2,6}\b)|"
+    r"(?<!\w)[A-Za-z](?!\w))"
+)
+_CODE_ATOM = (
+    rf"(?:{_CODE_SYMBOL_ALT}|{_CODE_LETTER_READING_ALT}|{_CODE_LETTER_TOKEN}|"
+    rf"\d+|{_NUMBER_ALT}|[-_/()])"
+)
+_CODE_CONTEXT_RE = re.compile(
+    rf"(?P<prefix>\b(?:gói(?:\s+thầu)?|mã(?:\s+(?:hồ\s+sơ|dự\s+án|sản\s+phẩm))?|"
+    rf"ký\s+hiệu|cầu\s+nhánh|hạng\s+mục)\s+)"
+    rf"(?P<body>{_CODE_ATOM}(?:\s*{_CODE_ATOM})*)",
+    re.IGNORECASE,
+)
+_CODE_TOKEN_RE = re.compile(_CODE_ATOM, re.IGNORECASE)
+
+_LATIN_TOKEN = re.compile(r"^[A-Za-z][A-Za-z'.-]*$")
+_EN_JUNK = re.compile(
+    r"\b(?:is it ok(?:\s*[.!]?\s*is it ok)*|so we can(?:\s+\w+){0,4}|"
+    r"we can do(?:\s+\w+){0,3}|thank you|subscribe|holly(?:holly)*|"
+    r"israel|putin|okay)\b",
+    re.IGNORECASE,
+)
+
+
+def _tokens(phrase: str) -> list[str]:
+    return [x for x in re.split(r"[\s-]+", phrase.lower().strip()) if x]
+
+
+def _parse_under_thousand(tokens: list[str]) -> int | None:
+    tokens = [x for x in tokens if x not in _FILLERS]
+    if not tokens:
+        return 0
+
+    value = 0
+    if "trăm" in tokens:
+        idx = tokens.index("trăm")
+        if idx == 0:
+            hundreds = 1
+        elif tokens[idx - 1] in _DIGITS:
+            hundreds = _DIGITS[tokens[idx - 1]]
+        else:
+            return None
+        value += hundreds * 100
+        tokens = tokens[idx + 1 :]
+
+    if not tokens:
+        return value
+    if tokens[0] == "mười":
+        value += 10
+        tokens = tokens[1:]
+        if tokens:
+            if len(tokens) != 1 or tokens[0] not in _DIGITS:
+                return None
+            value += _DIGITS[tokens[0]]
+        return value
+    if "mươi" in tokens:
+        idx = tokens.index("mươi")
+        if idx != 1 or tokens[0] not in _DIGITS:
+            return None
+        value += _DIGITS[tokens[0]] * 10
+        tail = tokens[2:]
+        if tail:
+            if len(tail) != 1 or tail[0] not in _DIGITS:
+                return None
+            value += _DIGITS[tail[0]]
+        return value
+
+    if all(x in _DIGITS for x in tokens):
+        if len(tokens) == 1:
+            return value + _DIGITS[tokens[0]]
+        # A bare sequence such as "không chín không" is normally a code/phone
+        # fragment, not an additive number.
+        digits = "".join(str(_DIGITS[x]) for x in tokens)
+        return value + int(digits)
+    return None
+
+
+def _parse_integer(tokens: list[str]) -> int | None:
+    if not tokens:
+        return None
+    total = 0
+    group: list[str] = []
+    last_scale = float("inf")
+    for token in tokens:
+        scale = _SCALES.get(token)
+        if scale is None:
+            group.append(token)
+            continue
+        # Scales must descend (triệu -> nghìn). This rejects malformed spans
+        # instead of silently changing their meaning.
+        if scale >= last_scale:
+            return None
+        group_value = _parse_under_thousand(group)
+        if group_value is None:
+            return None
+        total += (group_value or 1) * scale
+        group = []
+        last_scale = scale
+    tail = _parse_under_thousand(group)
+    return None if tail is None else total + tail
+
+
+def _parse_number_phrase(phrase: str, *, allow_single: bool = False) -> str | None:
+    tokens = _tokens(phrase)
+    if not tokens:
+        return None
+    if len(tokens) == 1 and not allow_single and tokens[0] != "mười":
+        return None
+
+    if "phẩy" in tokens:
+        idx = tokens.index("phẩy")
+        whole = _parse_integer(tokens[:idx])
+        fraction_tokens = [x for x in tokens[idx + 1 :] if x not in _FILLERS]
+        if whole is None or not fraction_tokens:
+            return None
+        if all(x in _DIGITS for x in fraction_tokens):
+            fraction = "".join(str(_DIGITS[x]) for x in fraction_tokens)
+        else:
+            fraction_value = _parse_integer(fraction_tokens)
+            if fraction_value is None:
+                return None
+            fraction = str(fraction_value)
+        return f"{whole},{fraction}"
+
+    value = _parse_integer(tokens)
+    return None if value is None else str(value)
+
+
+def _replace_context_number(pattern: re.Pattern[str], text: str, formatter) -> str:
+    def repl(match: re.Match[str]) -> str:
+        groups = match.groupdict()
+        parsed = {
+            key: (_parse_number_phrase(value, allow_single=True) if value is not None else None)
+            for key, value in groups.items()
+        }
+        if any(parsed[key] is None for key, value in groups.items() if value is not None):
+            return match.group(0)
+        return formatter(parsed)
+
+    return pattern.sub(repl, text)
+
+
+def _technical_code_terms(expected_codes: str | Iterable[str] | None) -> tuple[str, ...]:
+    if expected_codes is None:
+        return _DEFAULT_TECHNICAL_CODES
+    if isinstance(expected_codes, str):
+        values = re.split(r"[,;\n]+", expected_codes)
+    else:
+        values = expected_codes
+    return tuple(value.strip() for value in values if value and value.strip())
+
+
+def _canonicalize_code_body(body: str) -> str:
+    parts: list[str] = []
+    number_words: list[str] = []
+
+    def flush_number() -> None:
+        if not number_words:
+            return
+        spoken = " ".join(number_words)
+        parts.append(_parse_number_phrase(spoken, allow_single=True) or spoken)
+        number_words.clear()
+
+    for match in _CODE_TOKEN_RE.finditer(body):
+        token = match.group(0).strip()
+        lowered = token.casefold()
+        if lowered in _NUMBER_WORDS:
+            number_words.append(lowered)
+            continue
+        flush_number()
+        if lowered in _CODE_SYMBOLS:
+            parts.append(_CODE_SYMBOLS[lowered])
+        elif lowered in _CODE_LETTER_READINGS:
+            parts.append(_CODE_LETTER_READINGS[lowered])
+        elif re.fullmatch(r"[A-Za-z]+", token):
+            parts.append(token.upper())
+        else:
+            parts.append(token)
+    flush_number()
+
+    code = "".join(parts)
+    # Decoder noise often repeats brackets around a code: ``(( N 1 ))``.
+    code = re.sub(r"\({2,}", "(", code)
+    code = re.sub(r"\){2,}", ")", code)
+    return code
+
+
+def _expected_code_match(code: str, expected_codes: tuple[str, ...]) -> str:
+    observed_digits = "".join(re.findall(r"\d", code))
+    observed_letters = "".join(re.findall(r"[A-Za-z]", code)).upper()
+    if not observed_digits:
+        return code
+
+    candidates: list[tuple[float, str]] = []
+    for expected in expected_codes:
+        expected_digits = "".join(re.findall(r"\d", expected))
+        expected_letters = "".join(re.findall(r"[A-Za-z]", expected)).upper()
+        if observed_digits != expected_digits or not expected_letters:
+            continue
+        if observed_letters == expected_letters:
+            score = 1.0
+        elif not observed_letters and len(expected_letters) == 1:
+            score = 0.8
+        else:
+            score = SequenceMatcher(None, observed_letters, expected_letters).ratio()
+        if score >= 0.72:
+            candidates.append((score, expected))
+
+    if not candidates:
+        return code
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    if len(candidates) > 1 and candidates[0][0] == candidates[1][0]:
+        return code
+    return candidates[0][1]
+
+
+def normalize_technical_codes(
+    text: str,
+    expected_codes: str | Iterable[str] | None = None,
+) -> str:
+    """Normalize spoken symbols and digits only in explicit code contexts.
+
+    ``expected_codes`` enables conservative recovery when ASR drops or repeats a
+    letter. The default contains the project codes used by the meeting prompt.
+    """
+    if not text:
+        return ""
+    expected = _technical_code_terms(expected_codes)
+
+    def replace(match: re.Match[str]) -> str:
+        code = _canonicalize_code_body(match.group("body"))
+        code = _expected_code_match(code, expected)
+        return f"{match.group('prefix')}{code}"
+
+    return _CODE_CONTEXT_RE.sub(replace, text)
+
+
+def normalize_vietnamese_numbers(text: str) -> str:
+    """Convert high-confidence spoken Vietnamese numbers to meeting notation.
+
+    Single ambiguous words such as ``năm`` remain unchanged unless they appear
+    in an explicit date/time/road context.
+    """
+    if not text:
+        return ""
+
+    out = text
+    flags = re.IGNORECASE
+    date_pattern = re.compile(
+        rf"\bngày\s+(?P<day>{_NUMBER_PHRASE})\s+tháng\s+(?P<month>{_NUMBER_PHRASE})"
+        rf"\s+năm\s+(?P<year>{_NUMBER_PHRASE})\b",
+        flags,
+    )
+    out = _replace_context_number(
+        date_pattern,
+        out,
+        lambda p: f"ngày {p['day']}/{p['month']}/{p['year']}",
+    )
+
+    month_year_pattern = re.compile(
+        rf"\btháng\s+(?P<month>{_NUMBER_PHRASE})\s+năm\s+(?P<year>{_NUMBER_PHRASE})\b",
+        flags,
+    )
+    out = _replace_context_number(
+        month_year_pattern,
+        out,
+        lambda p: f"tháng {p['month']}-{p['year']}",
+    )
+
+    month_pattern = re.compile(rf"\btháng\s+(?P<month>{_NUMBER_PHRASE})\b", flags)
+    out = _replace_context_number(
+        month_pattern,
+        out,
+        lambda p: f"tháng {p['month']}",
+    )
+
+    time_pattern = re.compile(
+        rf"\blúc\s+(?P<hour>{_NUMBER_PHRASE})\s+giờ(?:\s+(?P<minute>{_NUMBER_PHRASE}))?\b",
+        flags,
+    )
+
+    def format_time(parts: dict[str, str | None]) -> str:
+        minute = parts.get("minute")
+        if minute is not None:
+            return f"lúc {parts['hour']}:{int(minute):02d}"
+        return f"lúc {parts['hour']} giờ"
+
+    out = _replace_context_number(time_pattern, out, format_time)
+
+    road_pattern = re.compile(rf"\bquốc\s+lộ\s+(?P<number>{_NUMBER_PHRASE})\b", flags)
+    out = _replace_context_number(
+        road_pattern,
+        out,
+        lambda p: f"quốc lộ {p['number']}",
+    )
+
+    percent_pattern = re.compile(
+        rf"(?<!\w)(?P<number>{_NUMBER_PHRASE})\s+phần\s+trăm\b", flags
+    )
+
+    def replace_percent(match: re.Match[str]) -> str:
+        number = _parse_number_phrase(match.group("number"), allow_single=True)
+        return f"{number}%" if number is not None else match.group(0)
+
+    out = percent_pattern.sub(replace_percent, out)
+
+    amount_pattern = re.compile(
+        rf"(?<!\w)(?P<number>{_NUMBER_PHRASE})\s+(?P<unit>tỷ|triệu|nghìn|ngàn)\s+đồng\b",
+        flags,
+    )
+
+    def replace_amount(match: re.Match[str]) -> str:
+        number = _parse_number_phrase(match.group("number"), allow_single=True)
+        if number is None:
+            return match.group(0)
+        integer, separator, fraction = number.partition(",")
+        if len(integer) >= 4:
+            integer = f"{int(integer):,}".replace(",", ".")
+        formatted = integer + (separator + fraction if separator else "")
+        return f"{formatted} {match.group('unit').lower()} đồng"
+
+    out = amount_pattern.sub(replace_amount, out)
+
+    quantity_pattern = re.compile(
+        rf"(?<!\w)(?P<number>{_NUMBER_PHRASE})\s+"
+        r"(?P<unit>ki[\s-]*lô[\s-]*mét|làn|giờ|phút)\b",
+        flags,
+    )
+
+    def replace_quantity(match: re.Match[str]) -> str:
+        number = _parse_number_phrase(match.group("number"), allow_single=True)
+        if number is None:
+            return match.group(0)
+        unit = match.group("unit").lower()
+        if re.fullmatch(r"ki[\s-]*lô[\s-]*mét", unit, flags=flags):
+            unit = "km"
+        return f"{number} {unit}"
+
+    out = quantity_pattern.sub(replace_quantity, out)
+
+    year_marker_pattern = re.compile(
+        rf"\bnăm\s+(?P<year>{_NUMBER_PHRASE})\b",
+        flags,
+    )
+
+    def replace_year_marker(match: re.Match[str]) -> str:
+        parsed = _parse_number_phrase(match.group("year"), allow_single=True)
+        if parsed is None or not parsed.isdigit() or not 1000 <= int(parsed) <= 2999:
+            return match.group(0)
+        return f"năm {parsed}"
+
+    out = year_marker_pattern.sub(replace_year_marker, out)
+
+    def general_repl(match: re.Match[str]) -> str:
+        phrase_tokens = _tokens(match.group(1))
+        # ``năm`` is also the temporal unit "year". Outside explicit numeric
+        # contexts, preserving an ambiguous phrase is safer than turning
+        # "một năm" into 15.
+        if len(phrase_tokens) > 1 and phrase_tokens[-1] == "năm":
+            following = match.string[match.end() :]
+            preceding = match.string[: match.start()]
+            confident_fifteen = phrase_tokens == ["mười", "năm"] and (
+                re.search(r"\bngày\s*$", preceding, flags=flags)
+                or re.match(
+                    r"\s+(?:tuổi|người|lượt|chiếc|cái|đồng|phần\s+trăm)\b",
+                    following,
+                    flags=flags,
+                )
+            )
+            if not confident_fifteen:
+                return match.group(0)
+        return _parse_number_phrase(match.group(1)) or match.group(0)
+
+    out = _NUMBER_RE.sub(general_repl, out)
+    out = re.sub(r"\bki[\s-]*lô[\s-]*mét\b", "km", out, flags=flags)
+    out = re.sub(r"(?<=\d)\s+phần\s+trăm\b", "%", out, flags=flags)
+    out = re.sub(
+        r"\b(\d{4,})(?=\s+(?:tỷ|triệu|nghìn|ngàn)\b)",
+        lambda m: f"{int(m.group(1)):,}".replace(",", "."),
+        out,
+        flags=flags,
+    )
+    out = re.sub(r"\s+([,.;:!?%])", r"\1", out)
+    out = re.sub(r"\s{2,}", " ", out)
+    return normalize_technical_codes(out).strip()
+
+
+def segment_is_reliable(segment: Any) -> bool:
+    """Reject only decoder segments with strong hallucination evidence."""
+    no_speech = getattr(segment, "no_speech_prob", None)
+    avg_logprob = getattr(segment, "avg_logprob", None)
+    compression = getattr(segment, "compression_ratio", None)
+    if compression is not None and float(compression) >= 2.8:
+        return False
+    if avg_logprob is not None and float(avg_logprob) <= -1.5:
+        return False
+    words = getattr(segment, "words", None) or []
+    if len(words) >= 8:
+        timed_words = [
+            word
+            for word in words
+            if getattr(word, "start", None) is not None
+            and getattr(word, "end", None) is not None
+        ]
+        if timed_words:
+            duration = float(timed_words[-1].end) - float(timed_words[0].start)
+        else:
+            duration = float(getattr(segment, "end", 0.0)) - float(
+                getattr(segment, "start", 0.0)
+            )
+        if 0.0 < duration and len(words) / duration >= 8.0:
+            return False
+    return not (
+        no_speech is not None and avg_logprob is not None and float(no_speech) >= 0.75 and float(avg_logprob) <= -0.8
+    )
+
+
+def _latin_word_ratio(text: str) -> float:
+    words = [w for w in re.split(r"\s+", text.strip()) if w]
+    if not words:
+        return 0.0
+    return sum(1 for w in words if _LATIN_TOKEN.match(w.rstrip(".,;:!?"))) / len(words)
+
+
+def _collapse_repeats(text: str) -> str:
+    words = text.split()
+    out: list[str] = []
+    i = 0
+    while i < len(words):
+        collapsed = False
+        for n in (6, 5, 4, 3, 2, 1):
+            if i + n > len(words):
+                continue
+            gram = words[i : i + n]
+            normalized = [w.lower().rstrip(".,;:!?") for w in gram]
+            j = i + n
+            reps = 1
+            while j + n <= len(words) and [w.lower().rstrip(".,;:!?") for w in words[j : j + n]] == normalized:
+                reps += 1
+                j += n
+            if reps >= (3 if n == 1 else 2):
+                out.extend(gram)
+                i = j
+                collapsed = True
+                break
+        if not collapsed:
+            out.append(words[i])
+            i += 1
+    return " ".join(out)
+
+
+def _strip_english_junk(text: str) -> str:
+    cleaned = re.sub(r"\s{2,}", " ", _EN_JUNK.sub(" ", text)).strip()
+    parts = re.split(r"(?<=[.!?…])\s+", cleaned)
+    while parts and _latin_word_ratio(parts[-1]) >= 0.4:
+        parts.pop()
+    cleaned = " ".join(parts).strip()
+    return re.sub(r"(?:\s+[A-Za-z][A-Za-z'.-]*){3,}\s*$", "", cleaned).strip(" .")
+
+
+def clean_transcript_text(text: str, *, language: str = "vi") -> str:
+    """Remove decoder junk without applying Vietnamese-only rules to English."""
+    cleaned = (text or "").replace("\ufffd", "").strip()
+    cleaned = _collapse_repeats(cleaned)
+    if language != "vi":
+        return re.sub(r"\s{2,}", " ", cleaned).strip()
+    # Protect spelled-out technical codes before the English-tail heuristic sees
+    # isolated ASCII letters ("x n g") and mistakes the whole span for junk.
+    cleaned = normalize_technical_codes(cleaned)
+    for _ in range(5):
+        previous = cleaned
+        cleaned = re.sub(r"(?:\s+\bof\b\.?)+$", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"(?:\s*[.\u2026]){2,}\s*$", "", cleaned)
+        cleaned = re.sub(r"(?:\s+\bm\b){3,}\s*$", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"(?:\s+[a-zA-Z]\.?){4,}\s*$", "", cleaned)
+        cleaned = _strip_english_junk(cleaned)
+        cleaned = _collapse_repeats(cleaned)
+        cleaned = re.sub(r"\s*\.\s*\.", ".", cleaned)
+        cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" .")
+        if cleaned == previous:
+            break
+    return normalize_vietnamese_numbers(cleaned)

@@ -25,6 +25,40 @@ function chuanHoaNhan(label: string): string {
 }
 
 
+/**
+ * Badge độ tin cậy STT cho một đoạn (HITL #1).
+ *
+ * `confidence === null` -> KHÔNG hiện gì: đoạn nhận dạng trước khi có tính năng, hoặc app
+ * Modal đang chạy bản deploy cũ. Hiện "0%" trong ca đó sẽ nói dối người dùng rằng máy nghe
+ * rất tệ, trong khi thực tế là chưa đo được.
+ */
+function BadgeDoTinCay({ segment }: { segment: TranscriptSegmentItem }) {
+  if (segment.confidence === null) {
+    return null;
+  }
+
+  const phanTram = Math.round(segment.confidence * 100);
+
+  if (!segment.needs_review) {
+    return (
+      <span className="tx-seg-conf tx-seg-conf-ok" title="Máy nghe rõ đoạn này">
+        {phanTram}%
+      </span>
+    );
+  }
+
+  return (
+    <span
+      className="tx-seg-conf tx-seg-conf-warn"
+      title="Máy nghe không rõ đoạn này — hãy nghe lại và sửa nếu sai"
+    >
+      <Icon name="bell" size={10} />
+      {phanTram}%
+    </span>
+  );
+}
+
+
 type RoleRow = {
   /** Mã chuẩn dùng làm key UI / gửi rename. */
   canonical: string;
@@ -58,8 +92,35 @@ export function TranscriptEditor({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dangPhat, setDangPhat] = useState<string | null>(null);
+  const [dangXacNhanHet, setDangXacNhanHet] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement>(null);
+
+  const soDoanCanXemLai = useMemo(
+    function demDoanCanXemLai() {
+      let dem = 0;
+      for (const s of segments) {
+        if (s.needs_review) dem += 1;
+      }
+      return dem;
+    },
+    [segments],
+  );
+
+  async function xacNhanHetCacDoanConLai() {
+    setSaveError(null);
+    setDangXacNhanHet(true);
+    try {
+      await api.confirmTranscriptReviews(jobId);
+      await onSaved();
+    } catch (err) {
+      setSaveError(
+        err instanceof ApiError ? err.message : "Không xác nhận được các đoạn còn lại",
+      );
+    } finally {
+      setDangXacNhanHet(false);
+    }
+  }
 
   useEffect(() => {
     let huy = false;
@@ -250,8 +311,20 @@ export function TranscriptEditor({
       <section className="tx-segments">
         <header className="tx-segments-head">
           <b>Sửa nội dung từng đoạn</b>
-          <span>{segments.length} đoạn</span>
+          <span>
+            {soDoanCanXemLai > 0
+              ? `${soDoanCanXemLai}/${segments.length} đoạn máy nghe không rõ`
+              : `${segments.length} đoạn`}
+          </span>
         </header>
+
+        {soDoanCanXemLai > 0 && (
+          <p className="tx-review-hint">
+            <Icon name="bell" size={13} />
+            Các đoạn viền vàng có độ tin cậy thấp — nghe lại và sửa nếu sai.
+            Sửa xong đoạn nào là đoạn đó tự được xác nhận.
+          </p>
+        )}
 
         <div className="tx-segments-list">
           {segments.map((s) => {
@@ -259,7 +332,10 @@ export function TranscriptEditor({
             const dangNghe = dangPhat === key;
             const who = tenHienThi(s.speaker_label);
             return (
-              <div key={s.id} className="tx-seg-row">
+              <div
+                key={s.id}
+                className={`tx-seg-row${s.needs_review ? " tx-seg-needs-review" : ""}`}
+              >
                 <button
                   type="button"
                   className={`tx-play tx-play-sm ${dangNghe ? "is-playing" : ""}`}
@@ -274,6 +350,7 @@ export function TranscriptEditor({
                   <div className="tx-seg-meta">
                     <time>{mmss(s.start_ms)}</time>
                     {who ? <span className="tx-seg-who">{who}</span> : null}
+                    <BadgeDoTinCay segment={s} />
                   </div>
                   <textarea
                     value={texts[s.id] ?? s.text}
@@ -293,6 +370,26 @@ export function TranscriptEditor({
       {saveError && <p className="tx-editor-error">{saveError}</p>}
 
       <div className="tx-editor-actions">
+        {/* Lối thoát bắt buộc (kế hoạch §2.2): ASR không bao giờ đạt 100%, luôn còn vài đoạn
+            dưới ngưỡng dù người dùng đọc thấy vẫn đúng. Không có nút này thì cổng 409 khoá
+            bước tóm tắt vĩnh viễn. */}
+        {soDoanCanXemLai > 0 && (
+          <button
+            type="button"
+            className="button button-ghost button-md tx-confirm-all"
+            onClick={function bamXacNhanHet() {
+              void xacNhanHetCacDoanConLai();
+            }}
+            disabled={saving || dangXacNhanHet}
+            title="Giữ nguyên nội dung, chỉ đánh dấu đã xem xong"
+          >
+            <Icon name="check" size={14} />
+            {dangXacNhanHet
+              ? "Đang xác nhận..."
+              : `Tôi đã xem, bỏ qua ${soDoanCanXemLai} cảnh báo còn lại`}
+          </button>
+        )}
+
         <button
           type="button"
           className="button button-secondary button-md"

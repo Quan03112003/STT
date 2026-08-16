@@ -5,7 +5,6 @@ Align + parallel: chữ ≈ STT thuần, wall ≈ max(diarize, stt). Không LLM.
 
 from __future__ import annotations
 
-import re
 import threading
 import time
 from collections.abc import Callable
@@ -18,6 +17,7 @@ from faster_whisper.audio import decode_audio
 
 from src.config import get_settings
 from src.services.diarization import DiarizationSegment, diarize_audio, models_ready
+from src.services.transcript_postprocess import clean_transcript_text
 from src.services.transcription import (
     SAMPLE_RATE,
     TimedWord,
@@ -32,6 +32,10 @@ class SpeakerTurn:
     text: str
     start: float
     duration: float
+    # Nhỏ nhất trong các `TimedWord.confidence` đã gộp vào turn này — "mắt xích yếu nhất",
+    # đúng tinh thần HITL #1: 1 từ/số nghe nhầm giữa 1 câu trôi chảy là chỗ nguy hiểm nhất
+    # (xem `confidence_scorer.py`). None nếu không có từ nào có confidence (fallback segment).
+    confidence: float | None = None
 
     def to_dict(self) -> dict:
         return {
@@ -39,6 +43,7 @@ class SpeakerTurn:
             "text": self.text,
             "start": round(self.start, 3),
             "duration": round(self.duration, 3),
+            "confidence": self.confidence,
         }
 
 
@@ -63,94 +68,8 @@ class DiarizeSTTResult:
         return self.diarize_s + self.stt_s
 
 
-_LATIN_TOKEN = re.compile(r"^[A-Za-z][A-Za-z'.-]*$")
-_EN_JUNK = re.compile(
-    r"\b(?:is it ok(?:\s*[.!]?\s*is it ok)*|so we can(?:\s+\w+){0,4}|"
-    r"we can do(?:\s+\w+){0,3}|thank you|subscribe|holly(?:holly)*|"
-    r"israel|putin|okay)\b",
-    re.IGNORECASE,
-)
-
-
-def _latin_word_ratio(text: str) -> float:
-    words = [w for w in re.split(r"\s+", text.strip()) if w]
-    if not words:
-        return 0.0
-    n = sum(1 for w in words if _LATIN_TOKEN.match(w.rstrip(".,;:!?")))
-    return n / len(words)
-
-
-def _collapse_repeats(text: str) -> str:
-    words = text.split()
-    out: list[str] = []
-    i = 0
-    while i < len(words):
-        collapsed = False
-        for n in (6, 5, 4, 3, 2, 1):
-            if i + n > len(words):
-                continue
-            gram = words[i : i + n]
-            j = i + n
-            reps = 1
-            while j + n <= len(words) and [
-                w.lower().rstrip(".,;:!?") for w in words[j : j + n]
-            ] == [w.lower().rstrip(".,;:!?") for w in gram]:
-                reps += 1
-                j += n
-            min_reps = 3 if n == 1 else 2
-            if reps >= min_reps:
-                out.extend(gram)
-                i = j
-                collapsed = True
-                break
-        if not collapsed:
-            out.append(words[i])
-            i += 1
-    t = " ".join(out)
-    t = re.sub(
-        r"\b(\S+)\.(?:\s+\1\.)+\s+\1\b",
-        r"\1",
-        t,
-        flags=re.IGNORECASE,
-    )
-    t = re.sub(r"\b(\S+)\.(?:\s+\1\.)+", r"\1.", t, flags=re.IGNORECASE)
-    return t
-
-
-def _strip_english_junk(text: str) -> str:
-    t = _EN_JUNK.sub(" ", text)
-    t = re.sub(r"\s{2,}", " ", t).strip()
-    parts = re.split(r"(?<=[.!?…])\s+", t)
-    while parts and _latin_word_ratio(parts[-1]) >= 0.4:
-        parts.pop()
-    t = " ".join(parts).strip()
-    t = re.sub(r"(?:\s+[A-Za-z][A-Za-z'.-]*){3,}\s*$", "", t)
-    return t.strip(" .")
-
-
 def _clean_stt_text(text: str) -> str:
-    t = (text or "").replace("\ufffd", "").strip()
-    t = _collapse_repeats(t)
-    for _ in range(5):
-        prev = t
-        t = re.sub(r"(?:\s+\bof\b\.?)+$", "", t, flags=re.IGNORECASE)
-        t = re.sub(r"(?:\s*[.\u2026]){2,}\s*$", "", t)
-        t = re.sub(r"(?:\s+\bm\b){3,}\s*$", "", t, flags=re.IGNORECASE)
-        t = re.sub(r"(?:\s+[a-zA-Z]\.?){4,}\s*$", "", t)
-        t = _strip_english_junk(t)
-        t = _collapse_repeats(t)
-        t = re.sub(
-            r"\.\s+(?:[a-zA-Zàáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]{1,2}\.\s*){2,}\S.*$",
-            ".",
-            t,
-            flags=re.IGNORECASE,
-        )
-        t = re.sub(r"\s*\.\s*\.", ".", t)
-        t = re.sub(r"\s{2,}", " ", t)
-        t = t.strip(" .")
-        if t == prev:
-            break
-    return t
+    return clean_transcript_text(text)
 
 
 def _speaker_at(t: float, diar_segs: list[DiarizationSegment]) -> str | None:
@@ -178,6 +97,14 @@ def _nearest_speaker(t: float, diar_segs: list[DiarizationSegment]) -> str:
     return best.speaker
 
 
+def _do_tin_cay_toi_thieu(words: list[TimedWord]) -> float | None:
+    """Nhỏ nhất trong các `word.confidence` đã gộp vào 1 turn — None nếu không từ nào có."""
+    xac_suat = [w.confidence for w in words if w.confidence is not None]
+    if not xac_suat:
+        return None
+    return min(xac_suat)
+
+
 def _assign_words_to_turns(
     words: list[TimedWord],
     diar_segs: list[DiarizationSegment],
@@ -196,7 +123,7 @@ def _assign_words_to_turns(
 
     turns: list[SpeakerTurn] = []
     cur_sp = labeled[0][0]
-    buf = [labeled[0][1].text]
+    buf = [labeled[0][1]]
     t0 = labeled[0][1].start
     t1 = labeled[0][1].end
 
@@ -204,10 +131,10 @@ def _assign_words_to_turns(
         gap = w.start - t1
         same = sp == cur_sp and gap <= merge_gap_s
         if same:
-            buf.append(w.text)
+            buf.append(w)
             t1 = max(t1, w.end)
             continue
-        text = _clean_stt_text(" ".join(buf))
+        text = _clean_stt_text(" ".join(x.text for x in buf))
         if text:
             turns.append(
                 SpeakerTurn(
@@ -215,13 +142,14 @@ def _assign_words_to_turns(
                     text=text,
                     start=t0,
                     duration=max(0.0, t1 - t0),
+                    confidence=_do_tin_cay_toi_thieu(buf),
                 )
             )
         cur_sp = sp
-        buf = [w.text]
+        buf = [w]
         t0, t1 = w.start, w.end
 
-    text = _clean_stt_text(" ".join(buf))
+    text = _clean_stt_text(" ".join(x.text for x in buf))
     if text:
         turns.append(
             SpeakerTurn(
@@ -229,6 +157,7 @@ def _assign_words_to_turns(
                 text=text,
                 start=t0,
                 duration=max(0.0, t1 - t0),
+                confidence=_do_tin_cay_toi_thieu(buf),
             )
         )
     return turns
@@ -238,6 +167,7 @@ def _stt_words(
     audio: np.ndarray,
     audio_path: str | None = None,
     on_progress: Callable[[int], None] | None = None,
+    hotwords: str | None = None,
 ) -> tuple[list[TimedWord], float]:
     """STT ra danh sách từ kèm mốc thời gian. Chạy tại máy hay trên Modal tuỳ `stt_backend`.
 
@@ -254,7 +184,11 @@ def _stt_words(
             raise ValueError("backend 'modal' cần audio_path để gửi file gốc")
         from src.services.stt_modal import transcribe_file_modal
 
-        words, _full, _dur, _so_do = transcribe_file_modal(audio_path, on_progress=on_progress)
+        words, _full, _dur, _so_do = transcribe_file_modal(
+            audio_path,
+            on_progress=on_progress,
+            hotwords=hotwords,
+        )
         # `modal_app.py` cố ý chặn trần 99% trong lúc GPU còn chạy (100% chỉ nên có
         # nghĩa "kết quả đã về tay"). Nhánh local tự báo 100 sau khi transcribe_pcm_words
         # trả về (dòng dưới) — nhánh Modal BỊ THIẾU bước này, nên trước đây đứng mãi ở
@@ -267,6 +201,7 @@ def _stt_words(
         audio,
         vad_filter=settings.diarization_stt_vad,
         use_glossary_prompt=False,
+        hotwords=hotwords,
         on_progress=on_progress,
     )
     if on_progress:
@@ -299,6 +234,7 @@ def diarize_and_transcribe(
     *,
     num_speakers: int | None = None,
     cluster_threshold: float | None = None,
+    hotwords: str | None = None,
     on_progress: Callable[[dict[str, int]], None] | None = None,
 ) -> DiarizeSTTResult:
     """Diarize ∥ PhoWhisper → gán speaker theo word timestamps.
@@ -318,6 +254,7 @@ def diarize_and_transcribe(
             str(path),
             num_speakers=num_speakers,
             cluster_threshold=cluster_threshold,
+            hotwords=hotwords,
             on_progress=on_progress,
         )
 
@@ -365,7 +302,13 @@ def diarize_and_transcribe(
                 cluster_threshold=cluster_threshold,
                 on_progress=_dat("diarize"),
             )
-            fut_stt = pool.submit(_stt_words, audio, str(path), _dat("stt"))
+            fut_stt = pool.submit(
+                _stt_words,
+                audio,
+                str(path),
+                _dat("stt"),
+                hotwords,
+            )
 
             # Thay vì .result() chặn thẳng: chờ theo nhịp 2s để còn đẩy tiến độ ra ngoài.
             cho_xong = [fut_diar, fut_stt]
@@ -385,7 +328,7 @@ def diarize_and_transcribe(
             on_progress=_dat("diarize"),
         )
         _bao_ra_ngoai()
-        words, stt_s = _stt_words(audio, str(path), _dat("stt"))
+        words, stt_s = _stt_words(audio, str(path), _dat("stt"), hotwords)
         _bao_ra_ngoai()
     wall_s = time.perf_counter() - wall0
 

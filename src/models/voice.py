@@ -127,6 +127,21 @@ class AudioJobResponse(BaseModel):
         le=20,
     )
 
+    for_contract: bool = Field(
+        default=False,
+        description=(
+            "Bật cho job dùng để tự động điền hợp đồng/biên bản — chỉ job này bị chặn "
+            "POST .../summarize (409) khi còn đoạn transcript needs_review=True (HITL #1). "
+            "Đặt lúc tạo job hoặc qua PATCH .../for-contract."
+        ),
+    )
+
+    stt_hotwords: str | None = Field(
+        default=None,
+        description="Tên riêng, mã và thuật ngữ ưu tiên khi nhận dạng giọng nói.",
+        max_length=180,
+    )
+
 
 class TranscriptSegmentItem(BaseModel):
     """Một đoạn transcript có mốc thời gian, để FE tua đúng chỗ trong audio gốc."""
@@ -146,6 +161,20 @@ class TranscriptSegmentItem(BaseModel):
         description=(
             "Luôn None với file MP3 đơn — Phase 1 "
             "không làm speaker diarization."
+        ),
+    )
+    confidence: float | None = Field(
+        default=None,
+        description=(
+            "Độ tin cậy STT (0..1) — min(word.probability) của đoạn. "
+            "None = job cũ trước HITL #1, hoặc không đo được."
+        ),
+    )
+    needs_review: bool = Field(
+        default=False,
+        description=(
+            "True = confidence dưới ngưỡng, nên xác nhận/sửa trước khi tóm tắt. "
+            "Chỉ CHẶN thật (409) khi AudioJobResponse.for_contract=True."
         ),
     )
 
@@ -188,6 +217,28 @@ class TranscriptResponse(BaseModel):
             "Chỉ có giá trị sau PUT có đặt tên người nói — rỗng ở GET thường. "
             "Mỗi phần tử ứng với một nhãn thô vừa được đặt tên trong request này."
         ),
+    )
+
+
+class ForContractUpdateRequest(BaseModel):
+    """Body của `PATCH /voice/jobs/{job_id}/for-contract`."""
+
+    for_contract: bool = Field(
+        ...,
+        description="True = bật chặn HITL #1 cho job này (xem AudioJobResponse.for_contract)",
+    )
+
+
+class ConfirmReviewsResponse(BaseModel):
+    """Kết quả `POST /voice/jobs/{job_id}/transcript/confirm-reviews` (lối thoát HITL #1)."""
+
+    confirmed: int = Field(
+        ...,
+        description="Số đoạn vừa được hạ cờ needs_review trong lần bấm này",
+    )
+    remaining: int = Field(
+        ...,
+        description="Số đoạn còn cần xem lại — luôn 0 sau khi xác nhận hàng loạt thành công",
     )
 
 
