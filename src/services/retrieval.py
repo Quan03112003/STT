@@ -314,9 +314,13 @@ def _fallback_like(
     if not tu_list:
         return []
 
-    dieu_kien_tu = [
-        Fact.content.ilike(f"%{_LIKE_META.sub(r'\\\1', tu)}%", escape="\\") for tu in tu_list
-    ]
+    dieu_kien_tu = []
+
+    for tu in tu_list:
+        tu_escaped = _LIKE_META.sub(r"\\\1", tu)
+        dieu_kien_tu.append(
+            Fact.content.ilike(f"%{tu_escaped}%", escape="\\")
+        )
     stmt = (
         select(Fact)
         .where(dieu_kien_acl(user_id, conversation_id, job_id))

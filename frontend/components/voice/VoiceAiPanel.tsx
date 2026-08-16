@@ -326,19 +326,56 @@ export function VoiceAiPanel({
     null,
   );
 
+  /* Danh sách file có thể thu gọn độc lập ở chế độ bình thường. */
+  const [
+    fileSidebarCollapsed,
+    setFileSidebarCollapsed,
+  ] = useState(false);
+
+  /* Chat chỉ xuất hiện khi người dùng bấm icon chatbot. */
+  const [
+    chatOpen,
+    setChatOpen,
+  ] = useState(false);
+
 
   /*
-   * false:
-   * File list bên trái + kết quả dạng cũ.
+   * false: hiển thị danh sách file.
+   * true: chỉ ẩn hoàn toàn danh sách file để tăng không gian.
    *
-   * true:
-   * Ẩn file list
-   * Transcript | Summary chia 2 cột.
+   * Lưu ý: trạng thái này KHÔNG thay đổi phần xử lý,
+   * transcript, summary hay chatbot.
    */
   const [
     moRongKetQua,
     setMoRongKetQua,
   ] = useState(false);
+
+
+  /* =======================================================
+     FILE SIDEBAR STATE
+  ======================================================= */
+
+  useEffect(() => {
+    try {
+      setFileSidebarCollapsed(
+        window.localStorage.getItem("vinavoice-file-sidebar-collapsed") === "true",
+      );
+    } catch {
+      // localStorage không khả dụng cũng không ảnh hưởng chức năng chính.
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        "vinavoice-file-sidebar-collapsed",
+        String(fileSidebarCollapsed),
+      );
+    } catch {
+      // Bỏ qua lỗi localStorage.
+    }
+  }, [fileSidebarCollapsed]);
 
 
   /* =======================================================
@@ -382,6 +419,9 @@ export function VoiceAiPanel({
           setDangSuaTranscript(
             false,
           );
+
+          setChatOpen(false);
+          setMoRongKetQua(false);
         }
 
         setJobs(
@@ -512,6 +552,10 @@ export function VoiceAiPanel({
   useEffect(() => {
     setHotwordsInput(job?.stt_hotwords ?? "");
   }, [job?.id, job?.stt_hotwords]);
+
+  useEffect(() => {
+    setChatOpen(false);
+  }, [job?.id]);
 
   /*
    * Đổi sang file khác -> mẫu .docx vừa upload cho file cũ không còn liên quan
@@ -755,8 +799,8 @@ export function VoiceAiPanel({
             ? "voice-ai-workspace-expanded"
             : ""
         } ${
-          job && !moRongKetQua
-            ? "has-file-chat"
+          fileSidebarCollapsed && !moRongKetQua
+            ? "voice-file-sidebar-collapsed"
             : ""
         }`
       }
@@ -768,248 +812,157 @@ export function VoiceAiPanel({
 
       {!moRongKetQua && (
         <aside
-          className="
-            panel
-            voice-ai-list
-            voice-library
-          "
+          className={`panel voice-ai-list voice-library ${
+            fileSidebarCollapsed ? "collapsed" : ""
+          }`}
         >
+          {fileSidebarCollapsed ? (
+            <div className="voice-library-collapsed">
+              <button
+                type="button"
+                className="voice-library-expand-button"
+                onClick={() => setFileSidebarCollapsed(false)}
+                title="Mở danh sách file"
+                aria-label="Mở danh sách file"
+              >
+                <Icon name="arrow-right" size={18} />
+              </button>
 
-          <div className="voice-library-header">
-
-            <div>
-              <span className="eyebrow">
-                FILE ĐÃ TẢI LÊN
-              </span>
-
-              <h3>
-                Chọn file để xử lý
-              </h3>
-
-              <p>
-                Chọn một file trong
-                danh sách để chuyển
-                thành văn bản và tóm tắt.
-              </p>
-            </div>
-
-
-            <button
-              type="button"
-              className="voice-ai-refresh"
-              onClick={() =>
-                void napDanhSach()
-              }
-              title="Tải lại danh sách"
-            >
-              <Icon
-                name="retry"
-                size={15}
-              />
-            </button>
-
-          </div>
-
-
-          {loading && (
-            <div className="voice-library-loading">
-
-              <span className="voice-ai-spinner" />
-
-              <small>
-                Đang tải danh sách...
-              </small>
-
-            </div>
-          )}
-
-
-          {listError && (
-            <p className="voice-ai-error">
-              {listError}
-            </p>
-          )}
-
-
-          {!loading
-            && !jobs.length
-            && (
-              <div className="voice-library-empty">
-
-                <span>
-                  <Icon
-                    name="audio"
-                    size={22}
-                  />
-                </span>
-
-                <b>
-                  Chưa có file
-                </b>
-
-                <small>
-                  Hãy tải một file
-                  ở phần phía trên.
-                </small>
-
+              <div className="voice-library-collapsed-icon" title="File đã tải lên">
+                <Icon name="audio" size={19} />
               </div>
-            )}
 
+              <span className="voice-library-collapsed-count">{jobs.length}</span>
 
-          <ul className="voice-ai-items">
+              {job && (
+                <button
+                  type="button"
+                  className="voice-library-current-file"
+                  title={job.title}
+                  onClick={() => setFileSidebarCollapsed(false)}
+                >
+                  <Icon name="files" size={17} />
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="voice-library-header">
+                <div>
+                  <span className="eyebrow">FILE ĐÃ TẢI LÊN</span>
+                  <h3>Chọn file để xử lý</h3>
+                  <p>
+                    Chọn một file trong danh sách để chuyển thành văn bản và tóm tắt.
+                  </p>
+                </div>
 
-            {jobs.map(
-              (item) => {
-
-                const active =
-                  item.id === job?.id;
-
-                return (
-                  <li
-                    key={item.id}
-                    className="voice-file-row"
+                <div className="voice-library-header-actions">
+                  <button
+                    type="button"
+                    className="voice-ai-refresh"
+                    onClick={() => void napDanhSach()}
+                    title="Tải lại danh sách"
                   >
+                    <Icon name="retry" size={15} />
+                  </button>
 
-                    <button
-                      type="button"
-                      className={
-                        `voice-ai-item voice-file-card ${
-                          active
-                            ? "active"
-                            : ""
-                        }`
-                      }
-                      onClick={() =>
-                        void select(item)
-                      }
-                    >
+                  <button
+                    type="button"
+                    className="voice-library-collapse-button"
+                    onClick={() => setFileSidebarCollapsed(true)}
+                    title="Thu gọn danh sách file"
+                    aria-label="Thu gọn danh sách file"
+                  >
+                    <Icon name="arrow-left" size={16} />
+                  </button>
+                </div>
+              </div>
 
-                      <span className="voice-ai-item-icon">
-                        <Icon
-                          name="audio"
-                          size={17}
-                        />
-                      </span>
+              {loading && (
+                <div className="voice-library-loading">
+                  <span className="voice-ai-spinner" />
+                  <small>Đang tải danh sách...</small>
+                </div>
+              )}
 
+              {listError && <p className="voice-ai-error">{listError}</p>}
 
-                      <span className="voice-ai-item-body">
+              {!loading && !jobs.length && (
+                <div className="voice-library-empty">
+                  <span><Icon name="audio" size={22} /></span>
+                  <b>Chưa có file</b>
+                  <small>Hãy tải một file ở phần phía trên.</small>
+                </div>
+              )}
 
-                        <b>
-                          {item.title}
-                        </b>
+              <ul className="voice-ai-items">
+                {jobs.map((item) => {
+                  const active = item.id === job?.id;
 
-                        <small>
-                          {
-                            NHAN_TRANG_THAI[
-                              item.status
-                            ]
-                          }
-
-                          {item.duration_sec
-                            ? ` · ${
-                              mmss(
-                                item.duration_sec
-                                * 1000,
-                              )
-                            }`
-                            : ""}
-                        </small>
-
-                      </span>
-
-
-                      <span className="voice-file-progress-icons">
-
-                        <span
-                          className={
-                            item.has_transcript
-                              ? "done"
-                              : ""
-                          }
-                          title={
-                            item.has_transcript
-                              ? "Đã có transcript"
-                              : "Chưa chuyển thành văn bản"
-                          }
-                        >
-                          {item.has_transcript ? (
-                            <Icon
-                              name="check"
-                              size={12}
-                            />
-                          ) : (
-                            "T"
-                          )}
+                  return (
+                    <li key={item.id} className="voice-file-row">
+                      <button
+                        type="button"
+                        className={`voice-ai-item voice-file-card ${active ? "active" : ""}`}
+                        onClick={() => void select(item)}
+                      >
+                        <span className="voice-ai-item-icon">
+                          <Icon name="audio" size={17} />
                         </span>
 
-
-                        <span
-                          className={
-                            item.has_summary
-                              ? "done"
-                              : ""
-                          }
-                          title={
-                            item.has_summary
-                              ? "Đã tóm tắt"
-                              : "Chưa tóm tắt AI"
-                          }
-                        >
-                          {item.has_summary ? (
-                            <Icon
-                              name="check"
-                              size={12}
-                            />
-                          ) : (
-                            "AI"
-                          )}
+                        <span className="voice-ai-item-body">
+                          <b>{item.title}</b>
+                          <small>
+                            {NHAN_TRANG_THAI[item.status]}
+                            {item.duration_sec ? ` · ${mmss(item.duration_sec * 1000)}` : ""}
+                          </small>
                         </span>
 
-                      </span>
+                        <span className="voice-file-progress-icons">
+                          <span
+                            className={item.has_transcript ? "done" : ""}
+                            title={
+                              item.has_transcript
+                                ? "Đã có transcript"
+                                : "Chưa chuyển thành văn bản"
+                            }
+                          >
+                            {item.has_transcript ? <Icon name="check" size={12} /> : "T"}
+                          </span>
 
-                    </button>
+                          <span
+                            className={item.has_summary ? "done" : ""}
+                            title={item.has_summary ? "Đã tóm tắt" : "Chưa tóm tắt AI"}
+                          >
+                            {item.has_summary ? <Icon name="check" size={12} /> : "AI"}
+                          </span>
+                        </span>
+                      </button>
 
-
-                    <button
-                      type="button"
-                      className="voice-file-delete"
-                      onClick={() =>
-                        void xoaFile(item)
-                      }
-                      disabled={
-                        deletingId
-                        === item.id
-                      }
-                      title={
-                        item.status
-                        === "processing"
-                          ? "Dừng xử lý và xóa file"
-                          : "Xóa file"
-                      }
-                      aria-label={
-                        `Xóa ${item.title}`
-                      }
-                    >
-                      {deletingId
-                        === item.id
-                        ? (
+                      <button
+                        type="button"
+                        className="voice-file-delete"
+                        onClick={() => void xoaFile(item)}
+                        disabled={deletingId === item.id}
+                        title={
+                          item.status === "processing"
+                            ? "Dừng xử lý và xóa file"
+                            : "Xóa file"
+                        }
+                        aria-label={`Xóa ${item.title}`}
+                      >
+                        {deletingId === item.id ? (
                           <span className="voice-ai-spinner" />
-                        )
-                        : (
-                          <Icon
-                            name="trash"
-                            size={14}
-                          />
+                        ) : (
+                          <Icon name="trash" size={14} />
                         )}
-                    </button>
-
-                  </li>
-                );
-              },
-            )}
-
-          </ul>
-
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
         </aside>
       )}
 
@@ -1105,31 +1058,22 @@ export function VoiceAiPanel({
                 <button
                   type="button"
                   className="voice-ai-expand-button"
-                  onClick={() =>
-                    setMoRongKetQua(
-                      (current) =>
-                        !current,
-                    )
-                  }
+                  onClick={() => setMoRongKetQua((current) => !current)}
                   title={
                     moRongKetQua
                       ? "Hiện lại danh sách file"
-                      : "Ẩn danh sách file và mở rộng kết quả"
+                      : "Ẩn danh sách file"
                   }
                 >
                   <span
                     className="voice-ai-expand-icon"
                     aria-hidden="true"
                   >
-                    {moRongKetQua
-                      ? "⊟"
-                      : "⛶"}
+                    {moRongKetQua ? "⊟" : "⛶"}
                   </span>
 
                   <span>
-                    {moRongKetQua
-                      ? "Thu gọn"
-                      : "Phóng to"}
+                    {moRongKetQua ? "Thu gọn" : "Phóng to"}
                   </span>
                 </button>
 
@@ -1685,19 +1629,19 @@ export function VoiceAiPanel({
             {/* =================================================
                 RESULT CONTENT
 
-                NORMAL:
+                Bình thường:
                 Transcript
                 Summary
 
-                EXPANDED:
-                Transcript | Summary
+                Khi mở chatbot:
+                Transcript | Summary | Chat
             ================================================= */}
 
             <div
               className={
                 `voice-ai-content-layout ${
-                  moRongKetQua
-                    ? "voice-ai-content-layout-expanded"
+                  chatOpen
+                    ? "voice-ai-content-layout-with-chat"
                     : ""
                 }`
               }
@@ -2075,6 +2019,17 @@ export function VoiceAiPanel({
 
               </div>
 
+              {chatOpen && (
+                <div className="voice-ai-content-column voice-ai-chat-column">
+                  <FileJobChat
+                    jobId={job.id}
+                    jobTitle={job.title}
+                    ready={job.has_summary}
+                    onClose={() => setChatOpen(false)}
+                  />
+                </div>
+              )}
+
             </div>
 
           </>
@@ -2084,15 +2039,33 @@ export function VoiceAiPanel({
 
 
       {/* ===================================================
-          CHAT THEO FILE
+          FLOATING CHATBOT
       =================================================== */}
 
-      {job && !moRongKetQua && (
-        <FileJobChat
-          jobId={job.id}
-          jobTitle={job.title}
-          ready={Boolean(job.has_summary)}
-        />
+      {job && (
+        <button
+          type="button"
+          className={`file-chat-floating-button ${chatOpen ? "active" : ""}`}
+          onClick={() => {
+            if (chatOpen) {
+              setChatOpen(false);
+              return;
+            }
+
+            setChatOpen(true);
+          }}
+          aria-label={chatOpen ? "Đóng chatbot" : "Hỏi AI về file này"}
+          title={chatOpen ? "Đóng chatbot" : "Hỏi AI về file này"}
+        >
+          {chatOpen ? (
+            <Icon name="close" size={20} />
+          ) : (
+            <>
+              <Icon name="sparkles" size={20} />
+              <span className="file-chat-floating-dot" />
+            </>
+          )}
+        </button>
       )}
 
     </section>

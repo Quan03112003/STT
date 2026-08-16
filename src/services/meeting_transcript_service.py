@@ -217,55 +217,35 @@ def replace_meeting_transcript(
     return get_meeting_transcript(db, user, meeting_id)
 
 
-def ingest_speaker_audio(
+def ingest_speaker_audio_from_path(
     db: Session,
     user: User,
     meeting_id: uuid.UUID,
-    audio_bytes: bytes,
+    audio_path: Path,
     *,
-    filename: str | None = None,
     offset_ms: int = 0,
-) -> MeetingTranscriptResponse:
-    """STT audio mic của 1 user → ghi `transcript_segments` với `speaker_user_id` chắc chắn.
-
-    Mỗi người 1 track (upload từ FE) → không cần diarization. Ghi đè segment cũ của đúng user đó.
-    `offset_ms`: mốc bắt đầu file so với `meetings.started_at` (ms).
-    """
+) -> list[dict[str, object]]:
+    """STT từ file đã lưu (ưu tiên MP3) → ghi `transcript_segments` + trả segment có start/end_ms."""
     meeting = meeting_service._load_meeting(db, meeting_id)
     _require_meeting_member(meeting, user)
 
     allowed = _participant_user_ids(meeting)
     if user.id not in allowed:
         raise ForbiddenError("Bạn không thuộc cuộc họp này")
-
-    if not audio_bytes:
-        raise BadRequestError("File audio trống")
     if offset_ms < 0:
         raise BadRequestError("offset_ms phải >= 0")
+    if not audio_path.is_file():
+        raise BadRequestError("File audio không tồn tại")
 
-    # Import muộn — tránh bắt buộc noisereduce/whisper khi chỉ dùng meeting/LiveKit/MP3
     from src.services.transcription import transcribe_audio_with_segments
 
-    suffix = Path(filename or "speaker.webm").suffix or ".webm"
-    tmp_path: Path | None = None
     try:
-        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-            tmp.write(audio_bytes)
-            tmp_path = Path(tmp.name)
-
-        _result, timed = transcribe_audio_with_segments(str(tmp_path))
+        _result, timed = transcribe_audio_with_segments(str(audio_path))
     except Exception as exc:
         logger.exception("STT speaker audio failed meeting=%s user=%s", meeting_id, user.id)
         raise BadRequestError(f"Không nhận dạng được giọng nói: {exc}") from exc
-    finally:
-        if tmp_path is not None:
-            try:
-                tmp_path.unlink(missing_ok=True)
-            except Exception:
-                pass
 
     label = _speaker_label(meeting, user)
-
     db.execute(
         delete(TranscriptSegment).where(
             TranscriptSegment.meeting_id == meeting_id,
@@ -273,6 +253,7 @@ def ingest_speaker_audio(
         )
     )
 
+    saved: list[dict[str, object]] = []
     for seg in timed:
         text = seg.text.strip()
         if not text:
@@ -292,12 +273,46 @@ def ingest_speaker_audio(
                 speaker_user_id=user.id,
             )
         )
+        saved.append({"start_ms": start_ms, "end_ms": end_ms, "text_raw": text})
 
     db.commit()
     logger.info(
         "Ingested %s speaker segments meeting=%s user=%s",
-        len(timed),
+        len(saved),
         meeting_id,
         user.id,
     )
+    return saved
+
+
+def ingest_speaker_audio(
+    db: Session,
+    user: User,
+    meeting_id: uuid.UUID,
+    audio_bytes: bytes,
+    *,
+    filename: str | None = None,
+    offset_ms: int = 0,
+) -> MeetingTranscriptResponse:
+    """STT audio mic của 1 user → ghi `transcript_segments` với `speaker_user_id` chắc chắn.
+
+    Mỗi người 1 track (upload từ FE) → không cần diarization. Ghi đè segment cũ của đúng user đó.
+    `offset_ms`: mốc bắt đầu file so với `meetings.started_at` (ms).
+    """
+    if not audio_bytes:
+        raise BadRequestError("File audio trống")
+
+    suffix = Path(filename or "speaker.mp3").suffix or ".mp3"
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            tmp.write(audio_bytes)
+            tmp_path = Path(tmp.name)
+        ingest_speaker_audio_from_path(db, user, meeting_id, tmp_path, offset_ms=offset_ms)
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except Exception:
+                pass
     return get_meeting_transcript(db, user, meeting_id)

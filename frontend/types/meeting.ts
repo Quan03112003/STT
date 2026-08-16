@@ -62,6 +62,8 @@ export type MeetingSpeakerRecording = {
   download_url: string;
   file_size_bytes: number | null;
   filename: string;
+  start_ms: number;
+  end_ms: number;
 };
 
 export type MeetingTranscriptSpeaker = {
@@ -95,6 +97,23 @@ export type MeetingTranscript = {
   status: string;
   speakers: MeetingTranscriptSpeaker[];
   blocks: MeetingTranscriptBlock[];
+};
+
+export type LiveMeetingSummary = {
+  meeting_id: string;
+  title: string;
+  status: string;
+  segment_count: number;
+  start_ms: number;
+  end_ms: number;
+  overview: string | null;
+  items: Array<{ topic?: string; content?: string; evidence?: unknown[] }>;
+  highlights: Array<{ start_ms?: number; end_ms?: number; label?: string }>;
+  facts: Array<{ type?: string; content?: string; needs_review?: boolean }>;
+  fact_warnings: string[];
+  pipeline_error: string | null;
+  progress_stage?: string | null;
+  progress_pct?: number;
 };
 
 export type MeetingInvite = {
