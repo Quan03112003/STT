@@ -1,21 +1,36 @@
-1. Những điểm hợp lý
-Chặn dữ liệu ở tầng truy vấn (SQL-Level HITL & ACL): Việc hệ thống lồng ghép trực tiếp điều kiện NOT facts.needs_review vào chung với logic phân quyền (ACL) ngay trong câu lệnh truy vấn cơ sở dữ liệu là một tư duy bảo mật rất chuẩn xác (Defense in Depth). Nó triệt tiêu hoàn toàn rủi ro dữ liệu chưa được kiểm duyệt lọt qua các bộ lọc trên tầng Application (Python).
-MD+ 1
-Chiến lược Local STT bảo vệ quyền riêng tư: Việc quyết định sử dụng mô hình mã nguồn mở PhoWhisper chạy hoàn toàn trên máy chủ nội bộ (Local) thay vì đẩy các file ghi âm họp nhạy cảm lên API của bên thứ ba (như OpenAI) là một quyết định kiến trúc xuất sắc, giải quyết triệt để bài toán bảo mật dữ liệu doanh nghiệp.
-MD
-Bảo mật thông tin hệ thống (Sanitization): Các kỹ thuật như trả về lỗi 500 chung chung thay vì lộ Stack Trace, dùng mã lỗi 404 thay vì 403 để che giấu sự tồn tại của tài nguyên, và ép LLM trả về cấu trúc Pydantic nghiêm ngặt là những "thói quen vệ sinh mã nguồn" rất chuyên nghiệp.
-MD
-2. Những điểm chưa hợp lý và rủi ro tiềm ẩn
-Đánh giá thấp độ nguy hiểm của Prompt Injection:
-Vấn đề: Tài liệu thừa nhận việc nối trực tiếp {query} hoặc {message} của người dùng vào hệ thống là một điểm yếu. Tuy nhiên, lập luận rằng "ACL hạn chế blast radius" (nghĩa là dù bị hack thì user cũng chỉ phá được dữ liệu của chính họ) là tư duy an toàn thụ động.
-MD+ 1
-Rủi ro: Kẻ tấn công (malicious user) hoàn toàn có thể dùng kỹ thuật Jailbreak để ép LLM xuất ra các mã độc (XSS payload), link phishing, hoặc sinh ra các JSON rác cực lớn để tấn công từ chối dịch vụ (DoS) ứng dụng của bạn.
-Lưu trữ dữ liệu cực kỳ nhạy cảm trên Local Disk:
-Vấn đề: Mặc dù tài liệu có nhận thức được đây là rủi ro và khuyên dùng S3/R2 presigned URL, nhưng kiến trúc hiện tại vẫn đang ghi các file .mp3 và file transcript.json trực tiếp lên ổ cứng máy chủ ở thư mục data/meeting_recordings/.
-MD+ 1
-Rủi ro: Trong phân loại dữ liệu của chính bạn, file ghi âm là cấp độ "Rất nhạy cảm". Nếu máy chủ bị lỗ hổng (ví dụ: Path Traversal), toàn bộ bí mật kinh doanh của các cuộc họp sẽ bị kẻ xấu tải về dễ dàng vì chúng không được mã hóa ở trạng thái nghỉ (Data at Rest Encryption).
-MD
-Sự thiếu đồng bộ trong cơ chế Human-In-The-Loop (HITL):
-Vấn đề: Bạn đang áp dụng HITL cực kỳ khắt khe ở tầng dưới cùng (duyệt từng fact trích xuất), nhưng lại bỏ ngỏ hoàn toàn khâu duyệt transcript gốc của cuộc họp.
-MD+ 1
-Rủi ro: Nếu mô hình STT nhận diện sai lệch một con số nghiêm trọng (ví dụ: 50 triệu thành 500 triệu), và bản transcript đó không được ai soát lỗi, các Agent phía sau có thể bị tiêm nhiễm dữ liệu sai lệch ngay từ đầu nguồn.
+# Security.md — đối chiếu code P-034 (cập nhật sau khi làm 3 phase)
+
+Đây là bài nhận xét [docs/plo6-an-toan-va-kiem-soat-ai.md](../docs/plo6-an-toan-va-kiem-soat-ai.md), không phải đặc tả. Dưới đây là **đúng / thiếu / thừa** so với repo.
+
+## 1. Điểm hợp lý — đã có sẵn, không phải do phase security tạo mới
+
+- **ACL + HITL trong SQL:** `dieu_kien_acl()` và CTE `allowed` có `AND NOT f.needs_review` (`src/services/retrieval.py`). Fact `needs_review=True` không vào RAG. UI vẫn hiện fact chờ duyệt — không “triệt tiêu tầng Application”.
+- **STT:** mặc định PhoWhisper **local**. `stt_backend=modal` thì **gửi audio sang Modal**. Transcript vẫn đưa LLM ngoài. LiveKit Cloud thấy media lúc họp. Không “nội bộ hoàn toàn / triệt để”.
+- **500:** `"Có lỗi xảy ra, vui lòng thử lại."` — không lộ stack (`src/core/exceptions.py`).
+- **404 che ID:** fact/job sẵn có. Họp: hook `src/security/acl_404.py` đổi 403 “không có quyền cuộc họp” → 404. Sai mật khẩu / không phải host vẫn 403.
+- **Pydantic:** Fact Extractor / Query Rewriter. RAG answer vẫn text tự do — đã **sanitize XSS + cắt độ dài** ở `sanitize_llm_output`.
+
+## 2. Rủi ro trong bài nhận xét — đã bổ sung (file mới `src/security/`)
+
+| Rủi ro trong security.md | Đã làm | Chưa làm (cố ý) |
+|---|---|---|
+| Jailbreak / nối `{query}` | Chặn mẫu + max 2000 ký tự trước `handle_chat` | Không sửa `rag_answer.py` (agent node) |
+| XSS / phishing từ LLM | Chặn `<script>`, `javascript:`, `onerror` ở input; gỡ khỏi output RAG | Không phải WAF/classifier |
+| JSON rác / DoS | Cắt câu trả lời > 8000 ký tự | Không rate-limit HTTP |
+| MP3 + JSON trên disk | Không ghi `{user_id}.json`; path phải UUID; R2 nếu có; retention 90 ngày | Không mã hóa disk (at-rest) |
+| HITL chỉ ở fact, bỏ transcript | Host duyệt + sửa `text_raw` (vd 500 triệu → 50 triệu) trước tóm tắt | Không duyệt từng câu; không HITL upload MP3 (đã có fact review) |
+
+Gắn hook: 2 dòng cuối `src/api/endpoints/meeting_summary.py` — không sửa `routes.py` / `chat_service.py` / agent graph.
+
+UI soát: `/dashboard/meetings/{id}/review`.
+
+## 3. Ảnh hưởng code khác
+
+- **Bọc** `handle_chat`, `generate_rag_answer`, `get/start/summarize` meeting summary, `_require_member`, `get_meeting`, `_write_meta`, lưu/tải MP3.
+- Test cũ truyền `db=None` vẫn chạy (coi như đã duyệt).
+- Câu chat thường không đổi. Injection → 400.
+- Người ngoài phòng: 404 thay 403 (chỉ câu “không có quyền cuộc họp”).
+
+## 4. Test dữ liệu
+
+`tests/test_security_cases.py` + các file `test_prompt_guard`, `test_transcript_review`, `test_meeting_recording_security`, `test_retrieval`, `test_facts`.

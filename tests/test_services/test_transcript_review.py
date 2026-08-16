@@ -1,0 +1,110 @@
+"""HITL transcript: chưa duyệt thì không tóm tắt; user khác không duyệt được."""
+
+import uuid
+
+import pytest
+
+from src.core.exceptions import NotFoundError
+from src.db.enums import MeetingStatus, UserRole
+from src.db.models import Meeting, TranscriptSegment, User
+from src.security.install import install_security_hooks
+from src.security.transcript_review import (
+    ReviewTranscriptRequest,
+    TranscriptSegmentEdit,
+    is_reviewed,
+    review_transcript,
+)
+from src.services import meeting_summary_service
+
+
+def _user(db, email: str) -> User:
+    user = User(email=email, full_name=email.split("@")[0], role=UserRole.USER, is_active=True)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def _meeting(db, host: User) -> Meeting:
+    meeting = Meeting(
+        host_id=host.id,
+        title="Họp bảo mật",
+        room_name=f"PHONG-{uuid.uuid4().hex[:8]}",
+        status=MeetingStatus.ENDED,
+    )
+    db.add(meeting)
+    db.commit()
+    db.refresh(meeting)
+    return meeting
+
+
+def test_chua_duyet_thi_summary_waiting_review(db_session, monkeypatch, tmp_path):
+    install_security_hooks()
+    host = _user(db_session, "host-hitl@example.com")
+    meeting = _meeting(db_session, host)
+    db_session.add(
+        TranscriptSegment(
+            meeting_id=meeting.id,
+            start_ms=0,
+            end_ms=1000,
+            text_raw="Nam chốt hạn 50 triệu",
+        )
+    )
+    db_session.commit()
+
+    monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
+    monkeypatch.setattr(meeting_summary_service.meeting_service, "_load_meeting", lambda db, mid: meeting)
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_transcript_service,
+        "_require_meeting_member",
+        lambda m, u: None,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_transcript_service,
+        "_load_segments",
+        lambda db, mid: db_session.query(TranscriptSegment).filter_by(meeting_id=meeting.id).all(),
+    )
+
+    out = meeting_summary_service.get_meeting_summary(db_session, host, meeting.id)
+    assert out.status == "waiting_review"
+
+    started = meeting_summary_service.start_meeting_summary(db_session, host, meeting.id)
+    assert started.status == "waiting_review"
+    assert is_reviewed(db_session, meeting.id) is False
+
+
+def test_host_duyet_va_sua_text(db_session):
+    host = _user(db_session, "host-duyet@example.com")
+    meeting = _meeting(db_session, host)
+    db_session.add(
+        TranscriptSegment(
+            meeting_id=meeting.id,
+            start_ms=0,
+            end_ms=2000,
+            text_raw="500 triệu",
+            speaker_user_id=host.id,
+        )
+    )
+    db_session.commit()
+
+    out = review_transcript(
+        db_session,
+        host,
+        meeting.id,
+        ReviewTranscriptRequest(
+            segments=[TranscriptSegmentEdit(start_ms=0, speaker_user_id=host.id, text_raw="50 triệu")]
+        ),
+    )
+    assert out.updated_segments == 1
+    assert is_reviewed(db_session, meeting.id) is True
+    row = db_session.query(TranscriptSegment).filter_by(meeting_id=meeting.id).one()
+    assert row.text_raw == "50 triệu"
+
+
+def test_user_khac_khong_duyet_duoc(db_session):
+    host = _user(db_session, "host-acl@example.com")
+    other = _user(db_session, "khach-acl@example.com")
+    meeting = _meeting(db_session, host)
+
+    with pytest.raises(NotFoundError):
+        review_transcript(db_session, other, meeting.id, ReviewTranscriptRequest())
