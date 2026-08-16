@@ -13,9 +13,10 @@ $HookFile = '.git/hooks/pre-push'
 $HookBody = @'
 #!/usr/bin/env bash
 
-# Pre-push: sweep recent Antigravity / Gemini prompts, then submit AI logs.
+# Pre-push: sweep recent IDE prompts, then submit AI logs.
 
 bash scripts/_pyrun.sh scripts/log_antigravity.py --auto || true
+bash scripts/_pyrun.sh scripts/log_codex_vscode.py --auto || true
 bash scripts/_pyrun.sh scripts/submit_log.py || true
 exit 0
 '@

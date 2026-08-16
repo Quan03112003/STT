@@ -1,12 +1,12 @@
 {
-  "version": "1.0",
   "hooks": {
     "UserPromptSubmit": [
       {
         "hooks": [
           {
             "name": "log-prompt",
-            "command": "bash scripts/_pyrun.sh scripts/log_hook.py --tool=codex",
+            "type": "command",
+            "command": "cmd.exe /d /c C:/Users/nguye/AppData/Local/Programs/Python/Python311/python.exe E:/AIVIN/P-034/scripts/log_hook.py --tool=codex",
             "timeout": 10
           }
         ]
@@ -17,7 +17,8 @@
         "hooks": [
           {
             "name": "log-stop",
-            "command": "bash scripts/_pyrun.sh scripts/log_hook.py --tool=codex",
+            "type": "command",
+            "command": "cmd.exe /d /c C:/Users/nguye/AppData/Local/Programs/Python/Python311/python.exe E:/AIVIN/P-034/scripts/log_hook.py --tool=codex",
             "timeout": 10
           }
         ]

@@ -156,6 +156,12 @@ def normalize(data: dict, tool: str) -> dict | None:
 
 
 def main():
+    # Hooks launched by IDE integrations do not always inherit the repository
+    # as their working directory. Anchor git detection and the default
+    # `.ai-log` path to the repository that contains this script.
+    repo_root = Path(__file__).resolve().parent.parent
+    os.chdir(repo_root)
+
     # Read stdin as UTF-8 explicitly. On Windows, sys.stdin defaults to the
     # system code page (e.g. cp1252), which corrupts non-Latin1 prompts
     # (Vietnamese, CJK, emoji) into mojibake. The hook payload is always UTF-8.
@@ -180,9 +186,30 @@ def main():
     with open(log_file, "a", encoding="utf-8") as f:
         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
-    # Output valid JSON (required by some tools like Gemini)
-    print(json.dumps({"status": "logged"}))
+    # Codex only accepts documented lifecycle-hook output fields. Returning
+    # an unknown field such as {"status": "logged"} makes an otherwise
+    # successful hook appear as failed. Other integrations keep the legacy
+    # acknowledgement they already consume.
+    if tool == "codex":
+        print(json.dumps({"continue": True}))
+    else:
+        print(json.dumps({"status": "logged"}))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as exc:
+        # Codex otherwise collapses every unexpected exception into the
+        # unhelpful message "hook exited with code 1". Surface a concise
+        # diagnostic while allowing the chat turn to continue.
+        is_codex = any(arg.lower() == "--tool=codex" for arg in sys.argv[1:])
+        if is_codex:
+            print(json.dumps({
+                "continue": True,
+                "systemMessage": (
+                    f"AI log hook failed: {type(exc).__name__}: {exc}"
+                ),
+            }, ensure_ascii=False))
+        else:
+            raise
