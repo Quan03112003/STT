@@ -151,12 +151,15 @@ Giải mã được nhờ ngữ cảnh (nhưng **không sửa tự động** —
 
 Ghi lại để không ai thử lại.
 
+> **Phạm vi đo**: §4a chạy trên **đoạn mẫu 3 phút**; §4b đo cả trên 3 phút **và** trên
+> **toàn bộ 28 phút** (§4c) — hai lần cho cùng kết luận.
+
 ### 4a. Nới trần khuếch đại — LÀM TỆ HƠN
 
 Phát hiện `MAX_STT_GAIN_DB = 12` chặn khuếch đại, trong khi file cần **+14,2 dB** (RMS
 -34,2 → mục tiêu -20). Trông như bug rõ ràng.
 
-Đo thật trên đoạn 3 phút:
+Đo trên đoạn 3 phút:
 
 | Mức | Kết quả |
 |---|---|
@@ -189,6 +192,39 @@ Phân tích ở mức từ: bản khử nhiễu **mất** từ hợp lệ (`ngh�
 `toàn`) và **thêm** từ vô nghĩa (`cháng`, `lõng`, `trĩnh`).
 
 **Đã hoàn nguyên.** Giữ hàm `estimate_snr_db` để chẩn đoán, không dùng cho quyết định.
+
+### 4c. Kiểm chứng lại 4b trên TOÀN BỘ 28 phút
+
+Kết luận §4b ban đầu chỉ dựa trên đoạn mẫu 3 phút — chưa đủ, vì file thật có nhiều người
+nói và nhiều mức âm lượng. Chạy lại cả 28 phút qua production, hai bản (khử nhiễu sẵn
+bằng chính hàm của `modal_app` vs không):
+
+**So từ khoá của bài giảng** (mất từ khoá = mất thông tin):
+
+| Từ khoá | Không khử | Có khử | |
+|---|---|---|---|
+| `cuộc họp` | **54** | 49 | mất 5 |
+| `quyết định` | **38** | 36 | mất 2 |
+| `vấn đề` | **72** | 70 | mất 2 |
+| `kết luận` | **8** | 6 | mất 2 |
+| 6 từ khoá còn lại | — | — | bằng nhau |
+
+**So nội dung câu**:
+
+| Không khử nhiễu | Có khử nhiễu |
+|---|---|
+| "điểm **kết luận** học phải để giải quyết được **một** vấn đề" | "học để giải quyết được vấn đề" — **mất "kết luận"** |
+| "cũng sẽ có kết luận **đúng không?**" | "phải cẩn thận cho **đúng mẫu**" — **bịa** |
+| "ra kết quả **không** mong muốn" | "ra kết quả **như** mong muốn" — **nghĩa ngược lại** |
+
+Ca cuối nghiêm trọng nhất: khử nhiễu làm **đảo ngược ý** của người nói.
+
+→ Kết luận §4b được xác nhận trên toàn file, không phải hiện tượng của riêng đoạn mẫu.
+
+⚠️ **Bẫy đo lường đã mắc**: lần đầu tôi dùng chỉ số "số âm tiết không phải tiếng Việt hợp
+lệ" qua `_is_vietnamese_syllable`. Hàm đó **không nhận âm tiết có dấu**, nên đếm cả `biết`,
+`buổi`, `bàn` là "từ lạ" — ra 5.095 vs 5.039, một con số vô nghĩa. Chỉ số tự chế phải được
+kiểm tra trên dữ liệu biết trước, nếu không nó tạo ra vẻ khách quan giả.
 
 ### Bài học chung từ 4a và 4b
 
