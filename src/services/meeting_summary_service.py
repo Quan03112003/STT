@@ -14,6 +14,7 @@ import threading
 import uuid
 from pathlib import Path
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from src.agents.formatting import parse_transcript, to_meeting_format
@@ -21,7 +22,8 @@ from src.agents.meeting_graph import run_meeting_pipeline
 from src.agents.nodes.fact_extractor import extract_facts
 from src.core.exceptions import BadRequestError
 from src.core.logging import get_logger
-from src.db.models import User
+from src.db.enums import ClaimType, FactSourceType
+from src.db.models import Citation, Fact, SummaryItem, User
 from src.db.session import SessionLocal
 from src.models.meeting_summary import LiveMeetingSummaryResponse
 from src.services import meeting_service, meeting_transcript_service
@@ -209,6 +211,38 @@ def _run_summary_job(user_id: uuid.UUID, meeting_id: uuid.UUID) -> None:
         db.close()
 
 
+def _xoa_ket_qua_meeting(db: Session, meeting_id: uuid.UUID) -> None:
+    """Xoá claims cũ của meeting; citation đa hình phải bị xoá trước claim."""
+    fact_ids = select(Fact.id).where(
+        Fact.source_type == FactSourceType.MEETING.value,
+        Fact.source_id == meeting_id,
+    )
+    db.execute(
+        delete(Citation).where(
+            Citation.claim_type == ClaimType.FACT,
+            Citation.claim_id.in_(fact_ids),
+        )
+    )
+    db.execute(
+        delete(Fact).where(
+            Fact.source_type == FactSourceType.MEETING.value,
+            Fact.source_id == meeting_id,
+        )
+    )
+
+    summary_item_ids = select(SummaryItem.id).where(
+        SummaryItem.meeting_id == meeting_id
+    )
+    db.execute(
+        delete(Citation).where(
+            Citation.claim_type == ClaimType.SUMMARY_ITEM,
+            Citation.claim_id.in_(summary_item_ids),
+        )
+    )
+    db.execute(delete(SummaryItem).where(SummaryItem.meeting_id == meeting_id))
+    db.flush()
+
+
 def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMeetingSummaryResponse:
     """Gộp mọi speaker theo start_ms → chạy multi-agent → lưu summary.json."""
     meeting = meeting_service._load_meeting(db, meeting_id)
@@ -309,6 +343,7 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
     )
     payload = asyncio.run(_chay())
     id_theo_ma = {f"S{i}": row.id for i, row in enumerate(source_rows)}
+    _xoa_ket_qua_meeting(db, meeting.id)
     _ghi_ket_qua(
         db,
         PipelinePersistenceTarget.meeting(meeting.id),

@@ -106,11 +106,10 @@ class TemplateField(Base):
 
 
 class FilledDocument(CreatedAtMixin, Base):
-    """1 lần "điền tự động" — 1 mẫu + 1 nguồn dữ liệu (audio job). Xem
-    docs/planning/contract_autofill_plan.md §3. PR3 CHỈ hỗ trợ `source_type='audio_job'` —
-    đúng phạm vi thật của Fact Extractor hiện tại (cùng quyết định đã ghi ở
-    `FactReviewService.lay_fact_cua_toi`: `fact_extractor_node` chưa từng tạo fact nguồn
-    'meeting'). Validate ở `ContractFillService`, không phải CHECK constraint DB.
+    """1 lần "điền tự động" — 1 mẫu + 1 nguồn `audio_job` hoặc `meeting` đã có facts.
+
+    Validate loại nguồn ở `CreateFillRequest`/`ContractFillService`, không dùng CHECK
+    constraint DB để giữ quy ước source đa hình có thể mở rộng.
     """
 
     __tablename__ = "filled_documents"
@@ -125,7 +124,7 @@ class FilledDocument(CreatedAtMixin, Base):
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
 
-    # 'audio_job' | 'meeting' (chưa hỗ trợ, xem docstring) — String thuần, xem lý do ở đầu file.
+    # 'audio_job' | 'meeting' — String thuần, xem lý do ở đầu file.
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
 

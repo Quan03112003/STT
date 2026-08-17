@@ -35,6 +35,13 @@ from collections.abc import Iterable
 from datetime import date
 
 
+def bo_dau(text: str, *, ke_ca_chu_d: bool = False) -> str:
+    """Bỏ dấu tiếng Việt; tuỳ chọn đổi cả ``đ`` khi người gọi cần so từ khoá."""
+    tach = unicodedata.normalize("NFD", text.lower())
+    ket_qua = "".join(ky_tu for ky_tu in tach if not unicodedata.combining(ky_tu))
+    return ket_qua.replace("đ", "d") if ke_ca_chu_d else ket_qua
+
+
 class VietnameseDateGrounding:
     """Bộ phân tích ngày tháng tiếng Việt nói — không giữ trạng thái, mọi method đều thuần."""
 
@@ -54,8 +61,7 @@ class VietnameseDateGrounding:
     @staticmethod
     def _bo_dau(text: str) -> str:
         """Bỏ dấu tiếng Việt để so khớp bền hơn với lỗi chính tả của ASR."""
-        tach = unicodedata.normalize("NFD", text.lower())
-        return "".join(ky_tu for ky_tu in tach if not unicodedata.combining(ky_tu))
+        return bo_dau(text)
 
     @classmethod
     def _doc_so(cls, tokens: list[str], vi_tri: int) -> tuple[int | None, int]:

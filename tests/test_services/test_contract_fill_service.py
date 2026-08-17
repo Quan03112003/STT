@@ -6,6 +6,7 @@ logic thật của service (ACL, DB write, gate xuất file).
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
 import pytest
@@ -14,7 +15,14 @@ from docx import Document
 from src.agents.nodes import field_mapper as fm
 from src.agents.nodes.field_mapper import DanhSachTruongDaDienTho, TruongDaDienTho, UngVienTruong
 from src.core.exceptions import BadRequestError, ConflictError, NotFoundError
-from src.db.enums import CitationSourceType, ClaimType, FactSourceType, UserRole
+from src.db.enums import (
+    CitationSourceType,
+    ClaimType,
+    DocumentType,
+    FactSourceType,
+    MeetingStatus,
+    UserRole,
+)
 from src.db.models import (
     AudioJob,
     Citation,
@@ -22,6 +30,8 @@ from src.db.models import (
     Fact,
     FilledDocument,
     FilledDocumentField,
+    Meeting,
+    MeetingParticipant,
     TemplateField,
     TranscriptSegment,
     User,
@@ -187,7 +197,7 @@ def test_tao_moi_nguon_meeting_bi_tu_choi(db_session, monkeypatch):
     template = _template(db_session, user)
     db_session.commit()
 
-    with pytest.raises(BadRequestError):
+    with pytest.raises(NotFoundError):
         ContractFillService(db_session).tao_moi(
             user.id, template_id=template.id, source_type="meeting", source_id=uuid.uuid4()
         )
@@ -354,6 +364,115 @@ def test_fill_document_job_bo_qua_fact_chua_duyet(db_session, monkeypatch):
     field = db_session.query(FilledDocumentField).filter_by(filled_document_id=filled.id).one()
     assert field.value is None
     assert field.needs_review is True
+
+
+def test_fill_document_job_meeting_dien_ten_ngay_va_bo_fact_chua_duyet(
+    db_session, monkeypatch
+):
+    monkeypatch.setattr(cfs, "SessionLocal", lambda: _SessionKhongDong(db_session))
+    storage, _ = _gan_fake(monkeypatch)
+
+    host = _user(db_session, "host-minutes@example.com")
+    host.full_name = "Nguyễn Văn An"
+    member = _user(db_session, "member-minutes@example.com")
+    member.full_name = "Trần Thị Bình"
+    started_at = datetime(2026, 8, 17, 9, 30, tzinfo=UTC)
+    meeting = Meeting(
+        host_id=host.id,
+        title="Họp kế hoạch quý",
+        room_name=f"PHONG-{uuid.uuid4().hex[:8]}",
+        status=MeetingStatus.ENDED,
+        started_at=started_at,
+        ended_at=started_at + timedelta(minutes=75),
+    )
+    db_session.add(meeting)
+    db_session.flush()
+    db_session.add(
+        MeetingParticipant(
+            meeting_id=meeting.id,
+            person_id=uuid.uuid4(),
+            user_id=member.id,
+            joined_at=started_at,
+        )
+    )
+    db_session.add_all(
+        [
+            TranscriptSegment(
+                meeting_id=meeting.id,
+                start_ms=0,
+                end_ms=1000,
+                text_raw="Host mở đầu",
+                speaker_label="SPEAKER_00",
+                speaker_user_id=host.id,
+            ),
+            TranscriptSegment(
+                meeting_id=meeting.id,
+                start_ms=1000,
+                end_ms=2000,
+                text_raw="Bình phát biểu",
+                speaker_label="SPEAKER_01",
+                speaker_user_id=member.id,
+            ),
+            Fact(
+                type="decision",
+                content="Dùng phương án đã duyệt",
+                source_type=FactSourceType.MEETING.value,
+                source_id=meeting.id,
+                needs_review=False,
+            ),
+            Fact(
+                type="decision",
+                content="Không được đưa vào biên bản",
+                source_type=FactSourceType.MEETING.value,
+                source_id=meeting.id,
+                needs_review=True,
+            ),
+        ]
+    )
+    template = _template(db_session, host)
+    template.document_type = DocumentType.MINUTES.value
+    storage.da_upload[template.storage_object_key] = _docx_bytes(
+        "{{ ds_nguoi_tham_du }} | {{ ngay_hop }} | {{ ds_quyet_dinh }}"
+    )
+    _template_field(db_session, template, "ds_nguoi_tham_du", order=0)
+    _template_field(db_session, template, "ngay_hop", order=1)
+    _template_field(db_session, template, "ds_quyet_dinh", order=2)
+    filled = FilledDocument(
+        template_id=template.id,
+        user_id=host.id,
+        source_type=FactSourceType.MEETING.value,
+        source_id=meeting.id,
+        status="processing",
+    )
+    db_session.add(filled)
+    db_session.commit()
+
+    fill_document_job(filled.id)
+
+    updated = db_session.get(FilledDocument, filled.id)
+    assert updated.status == "ready"
+    fields = {
+        field.template_field.field_key: field.value
+        for field in db_session.query(FilledDocumentField)
+        .filter_by(filled_document_id=filled.id)
+        .all()
+    }
+    assert fields["ds_nguoi_tham_du"] == (
+        "- Host - Nguyễn Văn An\n- Member - Trần Thị Bình"
+    )
+    assert fields["ngay_hop"] == "17/08/2026"
+    assert fields["ds_quyet_dinh"] == "- Dùng phương án đã duyệt"
+    assert "Không được đưa vào biên bản" not in fields["ds_quyet_dinh"]
+
+    ContractFillService(db_session).xuat_ban(host.id, filled.id)
+    exported = db_session.get(FilledDocument, filled.id)
+    doc = Document(BytesIO(storage.da_upload[exported.exported_object_key]))
+    rendered = "\n".join(paragraph.text for paragraph in doc.paragraphs)
+    assert "Host - Nguyễn Văn An" in rendered
+    assert "Member - Trần Thị Bình" in rendered
+    assert "17/08/2026" in rendered
+    assert "Dùng phương án đã duyệt" in rendered
+    assert "Không được đưa vào biên bản" not in rendered
 
 
 # ---------------------------------------------------------------------------

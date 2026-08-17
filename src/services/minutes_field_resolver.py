@@ -34,13 +34,22 @@ from __future__ import annotations
 import unicodedata
 import uuid
 from datetime import datetime
+from typing import Protocol
 
 from src.agents.nodes.field_mapper import FilledFieldResult
 from src.core.logging import get_logger
 from src.db.enums import FactType
-from src.db.models import AudioJob, Fact, SummaryItem, TemplateField, TranscriptSegment
+from src.db.models import Fact, SummaryItem, TemplateField, TranscriptSegment
 
 logger = get_logger(__name__)
+
+
+class MinutesSource(Protocol):
+    """Metadata tối thiểu mà resolver cần, không phụ thuộc ORM nguồn."""
+
+    title: str
+    created_at: datetime | None
+    duration_sec: int | None
 
 # --- Bộ từ khoá dành riêng: field_key (đã chuẩn hoá) -> tên "vai" nội bộ ---
 #
@@ -126,7 +135,7 @@ class MinutesFieldResolver:
     def __init__(
         self,
         *,
-        job: AudioJob,
+        job: MinutesSource,
         facts: list[Fact],
         segments: list[TranscriptSegment],
         summary_items: list[SummaryItem],
@@ -198,12 +207,10 @@ class MinutesFieldResolver:
     # ------------------------------------------------------- từng vai một method
 
     def _ngay_hop(self) -> str | None:
-        """Lấy `audio_jobs.created_at` — thời điểm UPLOAD file, không phải thời điểm họp thật.
+        """Ngày nguồn: audio dùng lúc upload; meeting dùng `meetings.started_at` thật.
 
-        Sai lệch có thật khi người dùng upload file ghi âm cũ. Chấp nhận ở V1 vì hệ thống
-        KHÔNG CÓ nguồn nào biết ngày họp thật (file mp3 không mang metadata đó, và đoán từ lời
-        nói là đúng thứ suy diễn mà cả tính năng này tránh). Người dùng sửa tay ở màn HITL #2 —
-        đó chính là lý do màn đó tồn tại.
+        File ghi âm cũ vẫn có thể lệch vì MP3 không mang metadata ngày họp; người dùng sửa tay
+        trường hợp đó ở HITL #2. Meeting trực tuyến không có sai lệch này.
         """
         tao_luc = self._job.created_at
         if not isinstance(tao_luc, datetime):
@@ -228,9 +235,9 @@ class MinutesFieldResolver:
     def _nguoi_tham_du(self) -> str | None:
         """Người nói distinct theo thứ tự XUẤT HIỆN trong cuộc họp, không phải theo bảng chữ cái.
 
-        Ưu tiên tên thật (`speaker_person_id` -> `persons.full_name`), chưa nhận ra thì dùng
-        nhãn thô `SPEAKER_01`. CỐ Ý không lọc bỏ nhãn thô: bỏ đi thì biên bản thiếu người mà
-        không ai biết; để lại thì người dùng thấy ngay và sửa ở màn transcript.
+        Ưu tiên tên thật từ `persons` (audio) hoặc nhãn thành viên dựng từ `users` (meeting),
+        chưa nhận ra thì dùng nhãn thô `SPEAKER_01`. CỐ Ý không lọc bỏ nhãn thô: bỏ đi thì
+        biên bản thiếu người mà không ai biết; để lại thì người dùng thấy ngay để sửa.
         """
         ten_theo_thu_tu: list[str] = []
         da_thay: set[str] = set()
@@ -250,6 +257,11 @@ class MinutesFieldResolver:
         person_id = getattr(seg, "speaker_person_id", None)
         if person_id is not None:
             ten = self._ten_nguoi.get(person_id)
+            if ten:
+                return ten
+        speaker_user_id = getattr(seg, "speaker_user_id", None)
+        if speaker_user_id is not None:
+            ten = self._ten_nguoi.get(speaker_user_id)
             if ten:
                 return ten
         nhan = (seg.speaker_label or "").strip()

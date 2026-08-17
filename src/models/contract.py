@@ -63,14 +63,16 @@ class CreateFillRequest(BaseModel):
     """Body `POST /contracts/fill`."""
 
     template_id: uuid.UUID
-    source_type: Literal["audio_job"] = Field(
+    source_type: Literal["audio_job", "meeting"] = Field(
         ...,
         description=(
-            "Chỉ 'audio_job' ở PR3 — Fact Extractor hiện chưa từng tạo fact nguồn 'meeting' "
-            "(xem FactReviewService.lay_fact_cua_toi), nên 'meeting' sẽ luôn rỗng facts."
+            "Nguồn facts dùng để điền: file ghi âm đã tóm tắt ('audio_job') hoặc cuộc họp "
+            "trực tuyến đã tóm tắt ('meeting')."
         ),
     )
-    source_id: uuid.UUID = Field(..., description="ID audio_job đã tóm tắt xong (có facts)")
+    source_id: uuid.UUID = Field(
+        ..., description="ID audio_job hoặc meeting đã tóm tắt xong (có facts)"
+    )
 
 
 class FieldCandidateResponse(BaseModel):

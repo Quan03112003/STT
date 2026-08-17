@@ -536,6 +536,12 @@ async def extract_facts(
     theo_block = await asyncio.gather(*(run(b) for b in blocks))
     gop = [f for nhom in theo_block for f in nhom]
 
+    if len(blocks) > 1:
+        from src.agents.nodes.conclusion_consolidator import ConclusionConsolidator
+
+        de_xuat = await ConclusionConsolidator(segments, blocks).de_xuat(gop)
+        gop.extend(ExtractedFact.model_validate(fact.model_dump()) for fact in de_xuat)
+
     facts, canh_bao = validate_fact_evidence(gop, segments)
     facts, them = _khur_trung_trong_lan(facts)
     canh_bao.extend(them)

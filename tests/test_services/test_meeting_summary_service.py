@@ -117,6 +117,7 @@ def test_summarize_sap_xep_start_ms_va_luu_json(monkeypatch, tmp_path):
     monkeypatch.setattr(meeting_summary_service, "run_meeting_pipeline", fake_pipeline)
     monkeypatch.setattr(meeting_summary_service, "extract_facts", fake_facts)
     monkeypatch.setattr(meeting_summary_service, "_ghi_ket_qua", lambda *args: None)
+    monkeypatch.setattr(meeting_summary_service, "_xoa_ket_qua_meeting", lambda *args: None)
     monkeypatch.setattr("src.security.install.require_reviewed_or_400", lambda db, mid: None)
     monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
 
@@ -196,7 +197,7 @@ def test_summarize_persist_fact_summary_va_citation_cho_meeting(
     )
     db_session.add(meeting)
     db_session.flush()
-    segment = TranscriptSegment(
+    first_segment = TranscriptSegment(
         meeting_id=meeting.id,
         start_ms=0,
         end_ms=1500,
@@ -204,7 +205,14 @@ def test_summarize_persist_fact_summary_va_citation_cho_meeting(
         speaker_label="Host Meeting",
         speaker_user_id=user.id,
     )
-    db_session.add(segment)
+    second_segment = TranscriptSegment(
+        meeting_id=meeting.id,
+        start_ms=1500,
+        end_ms=3000,
+        text_raw="Lan nhận viết tài liệu",
+        speaker_label="Lan",
+    )
+    db_session.add_all([first_segment, second_segment])
     db_session.add(
         MeetingTranscriptReview(
             meeting_id=meeting.id,
@@ -215,7 +223,6 @@ def test_summarize_persist_fact_summary_va_citation_cho_meeting(
     db_session.commit()
 
     async def fake_pipeline(_transcript, **_kwargs):
-        evidence = [{"segment_id": "S0", "quote": "chốt dùng DeepSeek"}]
         return {
             "summary": {
                 "overview": "Nhóm chốt dùng DeepSeek.",
@@ -223,7 +230,9 @@ def test_summarize_persist_fact_summary_va_citation_cho_meeting(
                     {
                         "topic": "Quyết định",
                         "content": "Nhóm chốt dùng DeepSeek",
-                        "evidence": evidence,
+                        "evidence": [
+                            {"segment_id": "S0", "quote": "chốt dùng DeepSeek"}
+                        ],
                     }
                 ],
             },
@@ -231,8 +240,10 @@ def test_summarize_persist_fact_summary_va_citation_cho_meeting(
             "facts": [
                 {
                     "type": "decision",
-                    "content": "Nhóm chốt dùng DeepSeek",
-                    "evidence": evidence,
+                    "content": "Lan nhận viết tài liệu",
+                    "evidence": [
+                        {"segment_id": "S1", "quote": "Lan nhận viết tài liệu"}
+                    ],
                 }
             ],
             "highlights": [],
@@ -257,7 +268,7 @@ def test_summarize_persist_fact_summary_va_citation_cho_meeting(
     monkeypatch.setattr(
         meeting_summary_service.meeting_transcript_service,
         "_load_segments",
-        lambda db, mid: [segment],
+        lambda db, mid: [first_segment, second_segment],
     )
     monkeypatch.setattr(meeting_summary_service, "run_meeting_pipeline", fake_pipeline)
     monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
@@ -282,6 +293,36 @@ def test_summarize_persist_fact_summary_va_citation_cho_meeting(
     )
     assert summary_item is not None
     assert summary_item.job_id is None
+    summary_citation = db_session.scalar(
+        select(Citation).where(Citation.claim_type == ClaimType.SUMMARY_ITEM)
+    )
+    fact_citation = db_session.scalar(
+        select(Citation).where(Citation.claim_type == ClaimType.FACT)
+    )
+    assert summary_citation is not None
+    assert summary_citation.source_id == first_segment.id
+    assert fact_citation is not None
+    assert fact_citation.source_id == second_segment.id
+
+    meeting_summary_service.summarize_meeting(db_session, user, meeting.id)
+
+    assert (
+        db_session.scalar(
+            select(func.count()).select_from(Fact).where(
+                Fact.source_type == FactSourceType.MEETING.value,
+                Fact.source_id == meeting.id,
+            )
+        )
+        == 1
+    )
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(SummaryItem)
+            .where(SummaryItem.meeting_id == meeting.id)
+        )
+        == 1
+    )
     assert (
         db_session.scalar(
             select(func.count())
@@ -290,3 +331,111 @@ def test_summarize_persist_fact_summary_va_citation_cho_meeting(
         )
         == 2
     )
+
+
+def test_citation_bo_qua_segment_rong_khong_lech_id(db_session, monkeypatch, tmp_path):
+    user = User(
+        email="meeting-citation-gap@example.com",
+        full_name="Host Citation Gap",
+        role=UserRole.USER,
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.flush()
+    meeting = Meeting(
+        host_id=user.id,
+        title="Họp có đoạn rỗng",
+        room_name=f"PHONG-{uuid.uuid4().hex[:8]}",
+        status=MeetingStatus.ENDED,
+    )
+    db_session.add(meeting)
+    db_session.flush()
+    first_segment = TranscriptSegment(
+        meeting_id=meeting.id,
+        start_ms=0,
+        end_ms=1000,
+        text_raw="Mở đầu cuộc họp",
+        speaker_label="Host",
+    )
+    empty_segment = TranscriptSegment(
+        meeting_id=meeting.id,
+        start_ms=1000,
+        end_ms=2000,
+        text_raw=" ",
+        speaker_label="Host",
+    )
+    quoted_segment = TranscriptSegment(
+        meeting_id=meeting.id,
+        start_ms=2000,
+        end_ms=3000,
+        text_raw="Lan nhận viết tài liệu",
+        speaker_label="Lan",
+    )
+    db_session.add_all([first_segment, empty_segment, quoted_segment])
+    db_session.add(
+        MeetingTranscriptReview(
+            meeting_id=meeting.id,
+            reviewed_at=datetime.now(UTC),
+            reviewed_by=user.id,
+        )
+    )
+    db_session.commit()
+
+    async def fake_pipeline(_transcript, **_kwargs):
+        return {
+            "summary": None,
+            "critique": [],
+            "facts": [
+                {
+                    "type": "commitment",
+                    "content": "Lan nhận viết tài liệu",
+                    "evidence": [
+                        {"segment_id": "S1", "quote": "Lan nhận viết tài liệu"}
+                    ],
+                }
+            ],
+            "highlights": [],
+            "pipeline_error": None,
+        }
+
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_service,
+        "_load_meeting",
+        lambda db, mid: meeting,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_service,
+        "_duration_sec",
+        lambda _meeting: 3,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_transcript_service,
+        "_require_meeting_member",
+        lambda _meeting, _user: None,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_transcript_service,
+        "_load_segments",
+        lambda db, mid: [first_segment, empty_segment, quoted_segment],
+    )
+    monkeypatch.setattr(meeting_summary_service, "run_meeting_pipeline", fake_pipeline)
+    monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
+    monkeypatch.setattr("src.services.embedding.gan_embedding_facts", lambda db, rows: None)
+
+    meeting_summary_service.summarize_meeting(db_session, user, meeting.id)
+
+    fact = db_session.scalar(
+        select(Fact).where(
+            Fact.source_type == FactSourceType.MEETING.value,
+            Fact.source_id == meeting.id,
+        )
+    )
+    assert fact is not None
+    citation = db_session.scalar(
+        select(Citation).where(
+            Citation.claim_type == ClaimType.FACT,
+            Citation.claim_id == fact.id,
+        )
+    )
+    assert citation is not None
+    assert citation.source_id == quoted_segment.id
