@@ -1,31 +1,45 @@
 # 13 — Nút cổ chai diarization & lộ trình tối ưu
 
-> Cập nhật: **2026-08-17**. Tài liệu này chẩn đoán **nút cổ chai thật** của pipeline 5.1 và
-> đề ra lộ trình sửa theo thứ tự ưu tiên. Nối tiếp [12 — Tiến độ dự án](12-tien-do-du-an.md) §8
-> (dòng "Diarization là nút cổ chai — chưa tối ưu").
+> ⚠️ **KẾT LUẬN CỦA TÀI LIỆU NÀY ĐÃ LỖI THỜI (cập nhật 2026-08-18).**
+> Sau khi §2 Bước 1 được áp dụng, diarization nhanh lên ~5,5 lần và **NÚT CỔ CHAI ĐÃ ĐỔI
+> SANG STT**. Đọc §0 mới bên dưới trước khi dùng bất kỳ con số nào trong tài liệu này.
+>
+> Cập nhật gốc: 2026-08-17. Nối tiếp [12 — Tiến độ dự án](12-tien-do-du-an.md) §8.
 >
 > Nguyên tắc ràng buộc: **không đổi sang model to hơn**. Mọi hướng dưới đây giữ nguyên
 > PhoWhisper-medium + sherpa-onnx, chỉ sửa cách *gọi* chúng.
 
 ---
 
-## 0. Kết luận ngắn
+## 0. Kết luận ngắn — BẢN CẬP NHẬT 2026-08-18
 
-**PhoWhisper KHÔNG phải nút cổ chai.** Đo thật (tài liệu 12 §2-3):
+**Nút cổ chai giờ là STT, không phải diarization.** Đo thật trên file họp 28,3 phút và
+file 14,6 phút, qua đúng đường production (`diarize_and_transcribe_modal`):
 
-| Bước | Tốc độ | Chạy ở đâu |
-|---|---|---|
-| STT PhoWhisper | **0,05× realtime** | GPU T4 (Modal) |
-| Diarization sherpa-onnx | **0,69× realtime** | CPU (cùng container Modal) |
+| Bước | Trước khi sửa CPU | Sau khi sửa CPU | Chạy ở đâu |
+|---|---|---|---|
+| Diarization sherpa-onnx | 0,69× realtime | **~0,10× realtime** | CPU (cùng container) |
+| STT PhoWhisper | 0,05× realtime¹ | **~0,21× realtime** | GPU T4 |
 
-Hai bước chạy **song song** (`ThreadPoolExecutor`, `modal_app.py:_pipeline`), nên:
+¹ Con số 0,05× cũ đo STT chạy **một mình**. Trong pipeline thật, STT chạy song song với
+diarization và bị GIL cản — xem §5.
 
-```
-wall_time ≈ max(diarize, stt) = diarize
-```
+Hai bước vẫn chạy song song, nên `wall ≈ max(diarize, stt)`. Nhưng vế lớn hơn **đã đổi**:
+giờ là STT. Diarization xong trước rồi ngồi chờ STT, chứ không phải ngược lại.
 
-File 1 giờ → chờ ~41 phút, trong đó STT xong ở phút thứ 3 rồi **ngồi không 38 phút**.
-Tối ưu STT thêm nữa = 0 giá trị. Toàn bộ đòn bẩy nằm ở diarization.
+**Thời gian thật người dùng phải chờ** (file họp 28,3 phút, đo qua đường production):
+
+| | Giá trị |
+|---|---|
+| Tổng thời gian chờ | **402,6s ≈ 6 phút 43 giây** (0,24× realtime) |
+| Diarization xong ở | giây 299 — lúc đó STT mới **54%** |
+| Còn phải chờ thêm | **168s ≈ 2 phút 48** (36% tổng thời gian) |
+
+Chi tiết và bằng chứng GIL: §5d.
+
+**Hệ quả cho lộ trình**: §2 Bước 2 (chỉ diarize vùng có tiếng nói) và Bước 4 (chia file
+song song) **không còn giá trị** — chúng tối ưu vế đã không còn là nút cổ chai. Muốn giảm
+wall-time nữa thì phải nhìn vào STT.
 
 ---
 
@@ -175,7 +189,92 @@ tinh thần đó:
 
 | Ý tưởng | Vì sao không |
 |---|---|
-| Đổi PhoWhisper-medium sang bản lớn hơn | STT đã nhanh 14× so với nút cổ chai; làm nặng thêm mà không giải quyết vấn đề |
-| Tối ưu thêm phần STT | Chạy song song, `wall = max(...)` — STT đã xong sớm và ngồi chờ |
+| Đổi PhoWhisper-medium sang bản lớn hơn | Làm nặng thêm và **chậm thêm** — STT nay là nút cổ chai (§0) |
+| ~~Tối ưu thêm phần STT~~ | ⚠️ **ĐÃ ĐẢO NGƯỢC**: dòng này viết khi diarization còn là nút cổ chai. Nay STT mới là bên chậm hơn — tối ưu STT là hướng ĐÚNG |
 | Bỏ diarization cho nhanh | Mất tính năng tách người nói — vốn là giá trị cốt lõi của biên bản họp |
 | Chỉnh `diarization_num_threads` trong `src/config.py` khi đang chạy `stt_backend=modal` | Nhánh Modal hard-code riêng, không đọc setting này (§1a) |
+| Giảm `num_threads` để "nhường CPU cho STT" | Đo thật: giảm luồng làm **chậm cả hai** (§5) |
+
+---
+
+## 5. Vì sao nút cổ chai đổi — đo thật 2026-08-18
+
+### 5a. Bước 1 hiệu quả hơn dự kiến, và còn nới được nữa
+
+Bảng đo trong §2 Bước 1 chọn `num_threads=8` — nhưng phép đo đó chạy diarization **một
+mình**, rồi áp kết quả vào pipeline nơi nó chạy **song song với STT**. Đo lại đúng bối
+cảnh (file 14,6 phút, trong pipeline thật):
+
+| Luồng | stt_s | diarize_s | wall_s |
+|---|---|---|---|
+| 2 | 303,4 | 213,5 | 303,4 |
+| 4 | 221,2 | 130,8 | 221,3 |
+| **8** ← mức cũ | 204,4 | 114,2 | 204,5 |
+| 12 | 194,0 | 104,6 | 194,2 |
+| **16** ← chọn | **187,5** | **98,7** | **187,8** |
+
+Nâng thêm `cpu` 8.0 → 16.0: wall **181,2s**. Mức 24 luồng không giúp thêm (183,1s).
+
+**Ngược hẳn với ghi chú cũ** ("vượt quá số core thì tranh chấp làm chậm hơn"): càng nhiều
+luồng thì **cả hai** càng nhanh. Diễn giải: diarization xong sớm thì thôi giữ GIL, STT
+được chạy tự do phần còn lại — luồng ít khiến diarization kéo dài và cản STT lâu hơn.
+
+Tổng cộng so mốc gốc (`cpu=8`, 8 luồng): **204,5s → 181,2s**, nhanh hơn ~11%.
+
+### 5b. STT bị GIL cản — chưa xử lý được
+
+| | Thời gian |
+|---|---|
+| STT chạy **một mình** (`transcribe_stream`) | **112,7s** |
+| STT trong pipeline (song song diarization) | **187,5s** |
+
+Chênh **~75 giây**. Song song vẫn hơn tuần tự (181,2s vs ~212s) nên giữ kiến trúc, nhưng
+hiệu suất song song còn thấp — lý tưởng phải bằng `max(113, 91) = 113s`.
+
+Phần chênh do GIL của Python: sherpa-onnx giữ GIL khi tính, faster-whisper cần GIL để
+giải mã. Hướng khả dĩ là tách diarization sang **tiến trình riêng** thay vì luồng — thay
+đổi kiến trúc, chưa làm.
+
+### 5d. Đo trên file họp thật 28,3 phút — bằng chứng GIL rõ nhất
+
+Theo dõi mốc tiến độ theo thời gian trong **một lần chạy duy nhất**
+(`.tmp/do_sau_diarize.py`), tách thành hai pha:
+
+```
+wall_s  = 402,6s   (≈ 6 phút 43 giây cho file 28,3 phút → 0,24× realtime)
+stt_s   = 402,2s
+diar_s  = 238,9s
+
+diarization xong ở giây 299 — lúc đó STT mới 54%
+  pha 1 (cả hai chạy) : 299s
+  pha 2 (chỉ còn STT) : 168s   ← 36% tổng thời gian chờ
+```
+
+**Tốc độ STT trong hai pha:**
+
+| Pha | Tốc độ | |
+|---|---|---|
+| Pha 1 — song song diarization | **0,18 %/giây** | |
+| Pha 2 — chạy một mình | **0,27 %/giây** | **nhanh hơn 1,5 lần** |
+
+Đây là bằng chứng trực tiếp nhất: cùng một lần chạy, cùng file, cùng container — chỉ khác
+ở chỗ diarization đã xong hay chưa. STT nhanh hơn 50% khi được chạy tự do.
+
+**Hệ quả thực tế cho người dùng**: sau khi thanh "tách người nói" đã đầy 100%, vẫn phải
+chờ thêm **~2 phút 48** nữa cho một file 28 phút.
+
+**Ước tính nếu tách được diarization sang tiến trình riêng** (bỏ tranh chấp GIL): STT chạy
+ở tốc độ pha 2 suốt cả file → `100 / 0,27 ≈ 370s`, và diarization chạy song song thật sự
+→ wall ≈ **370s** thay vì 402,6s. Tiết kiệm ~8%. Không nhiều — nút cổ chai thật vẫn là bản
+thân tốc độ STT, không phải tranh chấp.
+
+### 5c. Bốn giả thuyết đã bị đo bác bỏ
+
+Ghi lại để không thử lại:
+
+| Giả thuyết | Thực tế đo được |
+|---|---|
+| Bước dò ngôn ngữ tốn ~7 phút | **14,7 giây** cho file 14,6 phút |
+| Recovery pass làm chậm | Chỉ 1 khoảng, giới hạn cứng 60s |
+| `beam_size` là đòn bẩy | 5→1 chỉ giảm 16%, không đáng đổi độ chính xác |
+| Hai luồng tranh chấp CPU | Giảm luồng làm **chậm hơn** cả hai (§5a) |
