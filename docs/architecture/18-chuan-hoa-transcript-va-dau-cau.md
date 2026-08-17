@@ -23,6 +23,87 @@ Bắt được **78%** lỗi "họp"→"học". 204/204 test pass.
 
 ---
 
+## 0b. Pipeline hoạt động thế nào — toàn cảnh
+
+> Mục này viết ra vì các mục dưới mô tả từng bước rời rạc, dễ hiểu nhầm thứ tự. Mọi đường
+> dẫn file/hàm dưới đây đã đối chiếu với code, không viết từ trí nhớ.
+
+Hệ thống có **hai giai đoạn chạy riêng**, người dùng bấm hai nút khác nhau:
+
+```
+GIAI ĐOẠN 1 — voice-to-text        (POST /voice/jobs/{id}/transcribe)
+  R2 → Modal GPU → hậu xử lý luật → transcript_segments.text_raw
+                                                    text_cleaned = NULL
+
+GIAI ĐOẠN 2 — tóm tắt              (POST /voice/jobs/{id}/summarize)
+  text_raw → Curator (LLM) → text_cleaned → Analyst → Critic → Highlighter
+                                          `→ Fact Extractor
+```
+
+**Đây là chỗ dễ hiểu nhầm nhất**: chạy xong giai đoạn 1 thì `text_cleaned` vẫn **NULL**.
+Transcript người dùng đọc lúc đó là **bản thô đã qua luật**, chưa qua LLM. Muốn có bản
+tốt nhất phải chạy tiếp giai đoạn 2.
+
+### Giai đoạn 1 — chi tiết từng bước
+
+| # | Bước | Ở đâu | Chạy trên |
+|---|---|---|---|
+| 1 | Tải file gốc từ R2 | `audio_pipeline_service.py:99` | worker |
+| 2 | Cắt 30s đầu, probe ngôn ngữ + hotword | `stt_modal.py:_cat_dau_file`, `_detect_audio_hotwords` | Modal GPU |
+| 3 | Tiền xử lý audio (sanitize, bandpass, chuẩn mức) | `modal_app.py:prepare_audio_for_stt` | Modal |
+| 4 | **STT** PhoWhisper ∥ **diarization** sherpa-onnx | `modal_app.py:_pipeline` | GPU ∥ CPU, song song |
+| 5 | Ghép speaker vào từng chữ theo mốc thời gian | `modal_app.py:_assign_turns` | Modal |
+| 6 | Sửa thực thể theo lexicon | `stt_modal.py:45` `correct_meeting_entities` | worker |
+| 7 | **Hậu xử lý bằng luật** | `stt_modal.py:46` `clean_transcript_text` | worker |
+| 8 | Lưu `text_raw` | `audio_pipeline_service.py:_ghi_transcript` | worker |
+
+Bước 7 là nơi mọi thứ ở §1 và §2 của doc này chạy — thứ tự bên trong `clean_transcript_text`:
+
+```
+gom lặp → chuẩn hoá mã kỹ thuật → cắt đuôi tiếng Anh rác → viết tắt đọc rời
+→ rút gọn tên thành phố → chuẩn dấu thanh → sửa "học"→"họp" (§1)
+→ chuẩn hoá số → chấm câu (§2) → viết hoa đầu câu
+```
+
+Chấm câu đặt **sau cùng** có chủ đích: các bước trên khớp theo cụm từ liền mạch, chèn dấu
+vào sớm sẽ cắt cụm và làm chúng trượt.
+
+### Giai đoạn 2 — chi tiết
+
+| # | Agent | Đọc | Ghi |
+|---|---|---|---|
+| 1 | **Curator** | `text_raw` | `text_cleaned` |
+| 2 | **Analyst** ∥ **Fact Extractor** | `text_cleaned` | tóm tắt + trích dẫn / facts |
+| 3 | **Critic** | tóm tắt | độ tin cậy |
+| 4 | **Highlighter** | tóm tắt | mốc đoạn nổi bật |
+
+Hai nhánh sau Curator độc lập: Fact Extractor dùng `add_edge` thường nên lỗi ở nhánh tóm
+tắt không chặn nó, và ngược lại.
+
+### Hai lớp làm sạch — vì sao cần cả hai
+
+| | Luật (giai đoạn 1) | Curator (giai đoạn 2) |
+|---|---|---|
+| Chi phí | 0đ | ~1.000đ/giờ họp |
+| Luôn chạy | ✅ kể cả khi chỉ cần transcript | ❌ chỉ khi bấm tóm tắt |
+| Tất định | ✅ cùng input → cùng output | ❌ LLM có thể khác nhau mỗi lần |
+| Dấu phẩy | ❌ cố ý không làm (rủi ro cắt sai) | ✅ 0 → 290 |
+| `học`→`họp` | 78% (13 chỗ còn) | mọi vị trí |
+| Sửa ngữ pháp | ❌ | ✅ |
+| Thuật ngữ tiếng Anh | ❌ | ✅ 3 tầng, có guard chống bịa |
+
+Luật xử lý phần **chắc chắn đúng** và miễn phí; Curator xử lý phần **cần hiểu ngữ cảnh**.
+Không xung đột: Curator nhận `text_raw` (bản thô), không nhận đầu ra của luật — nên luật
+sai cũng không lan sang Curator.
+
+### Nơi hotword tham gia
+
+Hotword đi vào ở **bước 2 và 4** của giai đoạn 1 — tức tác động lúc **model đang nhận
+dạng**, không phải sửa sau. Đó là lý do nó hiệu quả hơn hẳn hậu xử lý (§6): sửa sai sau
+khi đã nghe nhầm bao giờ cũng khó hơn nghe đúng ngay từ đầu.
+
+---
+
 ## 1. Sửa "họp" bị nhận thành "học"
 
 ### Vấn đề
