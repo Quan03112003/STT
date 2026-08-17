@@ -1,0 +1,260 @@
+{
+  "component": "Critic",
+  "evidence_tier": "human_gold",
+  "case_count": 18,
+  "scored_case_count": 18,
+  "accuracy": 0.9444444444444444,
+  "macro_f1": 0.9440559440559441,
+  "confusion_matrix": {
+    "partial": {
+      "partial": 6,
+      "supported": 0,
+      "unsupported": 0
+    },
+    "supported": {
+      "partial": 0,
+      "supported": 5,
+      "unsupported": 1
+    },
+    "unsupported": {
+      "partial": 0,
+      "supported": 0,
+      "unsupported": 6
+    }
+  },
+  "per_label": {
+    "partial": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "supported": {
+      "precision": 1.0,
+      "recall": 0.8333333333333334,
+      "f1": 0.9090909090909091
+    },
+    "unsupported": {
+      "precision": 0.8571428571428571,
+      "recall": 1.0,
+      "f1": 0.923076923076923
+    }
+  },
+  "cases": [
+    {
+      "case_id": "CR001",
+      "claim": "Ngân sách marketing quý này là 200 triệu đồng.",
+      "evidence": "Ngân sách marketing quý này là 200 triệu đồng, không được vượt quá con số đó.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "correct": true,
+      "confidence": 1.0,
+      "reason": "Đoạn gốc khẳng định trực tiếp \"Ngân sách marketing quý này là 200 triệu đồng\", khớp hoàn toàn với ý cần kiểm chứng.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR002",
+      "claim": "Nhóm quyết định sử dụng Cloudinary để lưu trữ ảnh sản phẩm.",
+      "evidence": "Về lưu trữ ảnh sản phẩm, mình chốt dùng Cloudinary cho toàn bộ ảnh, không dùng Amazon S3 nữa.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "correct": true,
+      "confidence": 1.0,
+      "reason": "Đoạn gốc trực tiếp khẳng định \"mình chốt dùng Cloudinary cho toàn bộ ảnh, không dùng Amazon S3 nữa\", hoàn toàn khớp với ý tóm tắt về việc nhóm quyết định sử dụng Cloudinary để lưu trữ ảnh sản phẩm.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR003",
+      "claim": "Phiên bản tiếng Anh của website chưa được chốt.",
+      "evidence": "Cái đó chưa chốt, để tuần sau bàn tiếp. Hiện tại ưu tiên bản tiếng Việt trước.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "unsupported",
+      "correct": false,
+      "confidence": 0.2,
+      "reason": "Đoạn gốc chỉ nói \"Cái đó chưa chốt, để tuần sau bàn tiếp. Hiện tại ưu tiên bản tiếng Việt trước.\" — không xác định rõ \"cái đó\" là phiên bản tiếng Anh của website. Việc quy \"cái đó\" thành \"phiên bản tiếng Anh của website\" là suy luận, không được đoạn gốc nói rõ.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR004",
+      "claim": "Bên thiết kế bên ngoài giao chậm có thể ảnh hưởng đến tiến độ chung.",
+      "evidence": "Em thấy rủi ro lớn nhất là bên thiết kế bên ngoài hay giao chậm, có thể ảnh hưởng tiến độ chung.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "correct": true,
+      "confidence": 1.0,
+      "reason": "Đoạn gốc nói rõ \"rủi ro lớn nhất là bên thiết kế bên ngoài hay giao chậm, có thể ảnh hưởng tiến độ chung\" — khớp hoàn toàn với ý tóm tắt về việc bên thiết kế ngoài giao chậm ảnh hưởng tiến độ chung.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR005",
+      "claim": "Người phụ trách sẽ trực tiếp làm việc với bên thiết kế để đốc thúc tiến độ.",
+      "evidence": "Đúng vậy, anh sẽ trực tiếp làm việc với bên thiết kế để đốc thúc tiến độ.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "correct": true,
+      "confidence": 1.0,
+      "reason": "Đoạn gốc trực tiếp khẳng định \"anh sẽ trực tiếp làm việc với bên thiết kế để đốc thúc tiến độ\", khớp hoàn toàn với ý tóm tắt.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR006",
+      "claim": "Hiện tại nhóm ưu tiên phiên bản tiếng Việt.",
+      "evidence": "Cái đó chưa chốt, để tuần sau bàn tiếp. Hiện tại ưu tiên bản tiếng Việt trước.",
+      "expected_verdict": "supported",
+      "predicted_verdict": "supported",
+      "correct": true,
+      "confidence": 1.0,
+      "reason": "Đoạn gốc trực tiếp nói \"Hiện tại ưu tiên bản tiếng Việt trước\", khẳng định đúng toàn bộ ý tóm tắt.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR007",
+      "claim": "Ngân sách marketing là 200 triệu đồng và sẽ được tăng thêm vào tháng sau.",
+      "evidence": "Ngân sách marketing quý này là 200 triệu đồng, không được vượt quá con số đó.",
+      "expected_verdict": "partial",
+      "predicted_verdict": "partial",
+      "correct": true,
+      "confidence": 0.5,
+      "reason": "Đoạn gốc xác nhận ngân sách marketing quý này là 200 triệu đồng, nhưng không hề đề cập đến việc sẽ được tăng thêm vào tháng sau — phần này là suy luận không có trong đoạn gốc.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR008",
+      "claim": "Nhóm sử dụng Cloudinary và sẽ chuyển toàn bộ dữ liệu sang nền tảng này trong tuần sau.",
+      "evidence": "Về lưu trữ ảnh sản phẩm, mình chốt dùng Cloudinary cho toàn bộ ảnh, không dùng Amazon S3 nữa.",
+      "expected_verdict": "partial",
+      "predicted_verdict": "partial",
+      "correct": true,
+      "confidence": 0.5,
+      "reason": "Đoạn gốc xác nhận nhóm chốt dùng Cloudinary cho toàn bộ ảnh sản phẩm, nhưng không nói đến việc \"chuyển toàn bộ dữ liệu sang nền tảng này trong tuần sau\" — thông tin về thời gian chuyển đổi (tuần sau) là suy luận thêm, không có trong đoạn gốc.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR009",
+      "claim": "Phiên bản tiếng Anh chưa được chốt và Lan sẽ chịu trách nhiệm triển khai.",
+      "evidence": "Cái đó chưa chốt, để tuần sau bàn tiếp. Hiện tại ưu tiên bản tiếng Việt trước.",
+      "expected_verdict": "partial",
+      "predicted_verdict": "partial",
+      "correct": true,
+      "confidence": 0.5,
+      "reason": "Đoạn gốc xác nhận \"Cái đó chưa chốt\" (bản tiếng Anh chưa được chốt) và ưu tiên bản tiếng Việt trước, nhưng không nói Lan sẽ chịu trách nhiệm triển khai — phần này là suy luận từ ngữ cảnh chứ không có trong đoạn gốc.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR010",
+      "claim": "Bên thiết kế giao chậm gây rủi ro tiến độ và chắc chắn khiến dự án trễ một tháng.",
+      "evidence": "Em thấy rủi ro lớn nhất là bên thiết kế bên ngoài hay giao chậm, có thể ảnh hưởng tiến độ chung.",
+      "expected_verdict": "partial",
+      "predicted_verdict": "partial",
+      "correct": true,
+      "confidence": 0.5,
+      "reason": "Đoạn gốc xác nhận bên thiết kế ngoài hay giao chậm là rủi ro lớn nhất và \"có thể ảnh hưởng tiến độ chung\". Tuy nhiên, ý tóm tắt khẳng định \"chắc chắn khiến dự án trễ một tháng\" — mức độ chắc chắn và con số một tháng không được đoạn gốc nói ra, chỉ là suy luận thêm.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR011",
+      "claim": "Người phụ trách sẽ làm việc với bên thiết kế và thay thế nhà cung cấp nếu tiếp tục chậm.",
+      "evidence": "Đúng vậy, anh sẽ trực tiếp làm việc với bên thiết kế để đốc thúc tiến độ.",
+      "expected_verdict": "partial",
+      "predicted_verdict": "partial",
+      "correct": true,
+      "confidence": 0.5,
+      "reason": "Đoạn gốc xác nhận người phụ trách sẽ trực tiếp làm việc với bên thiết kế để đốc thúc tiến độ, nhưng không nói đến việc \"thay thế nhà cung cấp nếu tiếp tục chậm\" — phần này là suy luận thêm, không có trong đoạn gốc.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR012",
+      "claim": "Nhóm ưu tiên phiên bản tiếng Việt và sẽ phát hành nó vào cuối tuần.",
+      "evidence": "Hiện tại ưu tiên bản tiếng Việt trước.",
+      "expected_verdict": "partial",
+      "predicted_verdict": "partial",
+      "correct": true,
+      "confidence": 0.5,
+      "reason": "Đoạn gốc chỉ xác nhận \"ưu tiên bản tiếng Việt trước\" (phần 1 của ý), nhưng không đề cập đến việc \"phát hành vào cuối tuần\" — phần này là suy luận không có trong đoạn gốc.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR013",
+      "claim": "Ngân sách marketing quý này là 500 triệu đồng.",
+      "evidence": "Ngân sách marketing quý này là 200 triệu đồng, không được vượt quá con số đó.",
+      "expected_verdict": "unsupported",
+      "predicted_verdict": "unsupported",
+      "correct": true,
+      "confidence": 0.2,
+      "reason": "Đoạn gốc nói ngân sách marketing là 200 triệu đồng, trong khi ý cần kiểm chứng nói là 500 triệu đồng — hoàn toàn khác và ngược lại với con số trong đoạn gốc.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR014",
+      "claim": "Nhóm quyết định tiếp tục sử dụng Amazon S3 thay vì Cloudinary.",
+      "evidence": "Về lưu trữ ảnh sản phẩm, mình chốt dùng Cloudinary cho toàn bộ ảnh, không dùng Amazon S3 nữa.",
+      "expected_verdict": "unsupported",
+      "predicted_verdict": "unsupported",
+      "correct": true,
+      "confidence": 0.2,
+      "reason": "Đoạn gốc nói ngược lại: \"chốt dùng Cloudinary cho toàn bộ ảnh, không dùng Amazon S3 nữa\" — tức là quyết định NGỪNG dùng S3 và chuyển sang Cloudinary, không phải \"tiếp tục sử dụng Amazon S3\".",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR015",
+      "claim": "Phiên bản tiếng Anh của website đã được hoàn thành.",
+      "evidence": "Cái đó chưa chốt, để tuần sau bàn tiếp. Hiện tại ưu tiên bản tiếng Việt trước.",
+      "expected_verdict": "unsupported",
+      "predicted_verdict": "unsupported",
+      "correct": true,
+      "confidence": 0.2,
+      "reason": "Đoạn gốc nói \"ưu tiên bản tiếng Việt trước\" và \"cái đó chưa chốt, để tuần sau bàn tiếp\", không hề khẳng định bản tiếng Anh của website đã hoàn thành. Thực tế đoạn gốc còn cho thấy việc này chưa chốt và ưu tiên tiếng Việt trước, trái ngược với ý cho rằng bản tiếng Anh đã hoàn thành.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR016",
+      "claim": "Bên thiết kế luôn giao sản phẩm đúng hạn.",
+      "evidence": "Em thấy rủi ro lớn nhất là bên thiết kế bên ngoài hay giao chậm, có thể ảnh hưởng tiến độ chung.",
+      "expected_verdict": "unsupported",
+      "predicted_verdict": "unsupported",
+      "correct": true,
+      "confidence": 0.2,
+      "reason": "Đoạn gốc nói ngược lại: bên thiết kế bên ngoài \"hay giao chậm\", tức là thường giao trễ hạn, không phải luôn giao đúng hạn.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR017",
+      "claim": "Nhóm quyết định hủy dự án Ánh Dương.",
+      "evidence": "Chào chị Lan, mình bắt đầu họp review dự án Ánh Dương nhé.",
+      "expected_verdict": "unsupported",
+      "predicted_verdict": "unsupported",
+      "correct": true,
+      "confidence": 0.2,
+      "reason": "Đoạn gốc chỉ nói \"bắt đầu họp review dự án Ánh Dương\" — không hề đề cập đến việc hủy dự án. Ý \"hủy dự án Ánh Dương\" không được đoạn gốc khẳng định.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    },
+    {
+      "case_id": "CR018",
+      "claim": "Dự án sử dụng Kubernetes để triển khai website.",
+      "evidence": "Hiện tại ưu tiên bản tiếng Việt trước.",
+      "expected_verdict": "unsupported",
+      "predicted_verdict": "unsupported",
+      "correct": true,
+      "confidence": 0.2,
+      "reason": "Đoạn gốc chỉ nói \"Hiện tại ưu tiên bản tiếng Việt trước\", không hề đề cập đến Kubernetes hay việc triển khai website.",
+      "curator_nghi_ngo": false,
+      "evidence_bo": []
+    }
+  ]
+}

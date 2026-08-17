@@ -1,0 +1,815 @@
+{
+  "exported_at": "2026-08-17T14:00:22.604695+00:00",
+  "source": "langfuse",
+  "environment": "evaluation",
+  "window": {
+    "hours": 24,
+    "from": "2026-08-16T14:00:21.561022+00:00",
+    "to": "2026-08-17T14:00:21.561022+00:00"
+  },
+  "observation_count": 60,
+  "generation_count": 20,
+  "trace_count": 20,
+  "traces": [
+    {
+      "id": "1cd8d37b6f89da0107d6b983c049551b",
+      "status": "success",
+      "llm_latency_ms": 1203.0,
+      "observations": [
+        {
+          "id": "5e7267475aff4865",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:38.211000+00:00",
+          "end_time": "2026-08-17T07:59:38.212000+00:00",
+          "duration_ms": 1.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "9d31cad6ac618189",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:37.006000+00:00",
+          "end_time": "2026-08-17T07:59:38.209000+00:00",
+          "duration_ms": 1203.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "806371842d0abe8c",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:37.003000+00:00",
+          "end_time": "2026-08-17T07:59:38.216000+00:00",
+          "duration_ms": 1213.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "2b2be2347c78ae0a9a63e23683192a9c",
+      "status": "success",
+      "llm_latency_ms": 887.0,
+      "observations": [
+        {
+          "id": "0cb1c43d71e215e6",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:36.990000+00:00",
+          "end_time": "2026-08-17T07:59:36.993000+00:00",
+          "duration_ms": 3.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "ba261a24d36777d0",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:36.101000+00:00",
+          "end_time": "2026-08-17T07:59:36.988000+00:00",
+          "duration_ms": 887.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "65aba40e5dc6c949",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:36.093000+00:00",
+          "end_time": "2026-08-17T07:59:36.995000+00:00",
+          "duration_ms": 902.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "3386396ea810f162538c96c37177ccb4",
+      "status": "success",
+      "llm_latency_ms": 1318.0,
+      "observations": [
+        {
+          "id": "5d344520f7da0a99",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:39.550000+00:00",
+          "end_time": "2026-08-17T07:59:39.557000+00:00",
+          "duration_ms": 7.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "29b8cc8c1bd506ce",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:38.224000+00:00",
+          "end_time": "2026-08-17T07:59:39.542000+00:00",
+          "duration_ms": 1318.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "e2bf74cae37c8554",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:38.222000+00:00",
+          "end_time": "2026-08-17T07:59:39.561000+00:00",
+          "duration_ms": 1339.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "3485c5368783f14e465a7fe247ab76cb",
+      "status": "success",
+      "llm_latency_ms": 2913.0,
+      "observations": [
+        {
+          "id": "b7605886f26f4e99",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:10.577000+00:00",
+          "end_time": "2026-08-17T07:59:10.579000+00:00",
+          "duration_ms": 2.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "141a1c74d0433eca",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:07.662000+00:00",
+          "end_time": "2026-08-17T07:59:10.575000+00:00",
+          "duration_ms": 2913.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "add9ff37c081bd90",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:07.658000+00:00",
+          "end_time": "2026-08-17T07:59:10.581000+00:00",
+          "duration_ms": 2923.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "3c699f6b78401d954bb19c6f5d38fdac",
+      "status": "success",
+      "llm_latency_ms": 1409.0,
+      "observations": [
+        {
+          "id": "ce5aa05b68ba2394",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:29.410000+00:00",
+          "end_time": "2026-08-17T07:59:29.416000+00:00",
+          "duration_ms": 6.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "7b6688d1373aa7ec",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:27.992000+00:00",
+          "end_time": "2026-08-17T07:59:29.401000+00:00",
+          "duration_ms": 1409.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "cf7fdec53b1890fc",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:27.989000+00:00",
+          "end_time": "2026-08-17T07:59:29.421000+00:00",
+          "duration_ms": 1432.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "4fc0dfae902805a927fd3e274d012c31",
+      "status": "success",
+      "llm_latency_ms": 1039.0,
+      "observations": [
+        {
+          "id": "3255fa669b181d36",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:32.485000+00:00",
+          "end_time": "2026-08-17T07:59:32.487000+00:00",
+          "duration_ms": 2.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "6e930ae2b65bfc6e",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:31.444000+00:00",
+          "end_time": "2026-08-17T07:59:32.483000+00:00",
+          "duration_ms": 1039.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "9720c2fa606f7690",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:31.439000+00:00",
+          "end_time": "2026-08-17T07:59:32.490000+00:00",
+          "duration_ms": 1051.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "62ba90c3c8dd6bc6abdd9d9a3790ee0b",
+      "status": "success",
+      "llm_latency_ms": 2102.0,
+      "observations": [
+        {
+          "id": "92c17978a52ade13",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:21.996000+00:00",
+          "end_time": "2026-08-17T07:59:21.998000+00:00",
+          "duration_ms": 2.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "100a9de45724849c",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:19.891000+00:00",
+          "end_time": "2026-08-17T07:59:21.993000+00:00",
+          "duration_ms": 2102.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "b451795450e194b0",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:19.888000+00:00",
+          "end_time": "2026-08-17T07:59:22+00:00",
+          "duration_ms": 2112.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "62ef4a68c98953fed9b095b6e5846932",
+      "status": "success",
+      "llm_latency_ms": 1107.0,
+      "observations": [
+        {
+          "id": "e6f8b146ac64897a",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:25.288000+00:00",
+          "end_time": "2026-08-17T07:59:25.292000+00:00",
+          "duration_ms": 4.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "5f8eab03dd3da914",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:24.174000+00:00",
+          "end_time": "2026-08-17T07:59:25.281000+00:00",
+          "duration_ms": 1107.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "c31614baa91ec3ba",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:24.172000+00:00",
+          "end_time": "2026-08-17T07:59:25.295000+00:00",
+          "duration_ms": 1123.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "6333739443908c7249472164486d8856",
+      "status": "success",
+      "llm_latency_ms": 2672.0,
+      "observations": [
+        {
+          "id": "8c3b99b83e4c22e6",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:27.979000+00:00",
+          "end_time": "2026-08-17T07:59:27.981000+00:00",
+          "duration_ms": 2.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "253e3afd1e2257c4",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:25.304000+00:00",
+          "end_time": "2026-08-17T07:59:27.976000+00:00",
+          "duration_ms": 2672.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "438651d046799212",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:25.298000+00:00",
+          "end_time": "2026-08-17T07:59:27.985000+00:00",
+          "duration_ms": 2687.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "7e7be091d2dcb6e2718dd926d4fe83f8",
+      "status": "success",
+      "llm_latency_ms": 2762.0,
+      "observations": [
+        {
+          "id": "82c0188254c5e3c0",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:19.875000+00:00",
+          "end_time": "2026-08-17T07:59:19.878000+00:00",
+          "duration_ms": 3.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "2792b2e89274eb25",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:17.111000+00:00",
+          "end_time": "2026-08-17T07:59:19.873000+00:00",
+          "duration_ms": 2762.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "946b9e72db90b247",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:17.108000+00:00",
+          "end_time": "2026-08-17T07:59:19.881000+00:00",
+          "duration_ms": 2773.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "7f58759f99f75df125785bb7237b2d98",
+      "status": "success",
+      "llm_latency_ms": 1170.0,
+      "observations": [
+        {
+          "id": "85ddd87d0aa5d0f1",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:13.646000+00:00",
+          "end_time": "2026-08-17T07:59:13.648000+00:00",
+          "duration_ms": 2.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "263e4234a406cf9d",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:12.472000+00:00",
+          "end_time": "2026-08-17T07:59:13.642000+00:00",
+          "duration_ms": 1170.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "77d124b1454247e5",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:12.467000+00:00",
+          "end_time": "2026-08-17T07:59:13.651000+00:00",
+          "duration_ms": 1184.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "89b5ec42df88a337ee1da17f7774f291",
+      "status": "success",
+      "llm_latency_ms": 1008.9999999999999,
+      "observations": [
+        {
+          "id": "1e27ca3312479c6a",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:31.432000+00:00",
+          "end_time": "2026-08-17T07:59:31.433000+00:00",
+          "duration_ms": 1.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "b2bd7ac0c2db0ca6",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:30.421000+00:00",
+          "end_time": "2026-08-17T07:59:31.430000+00:00",
+          "duration_ms": 1008.9999999999999,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "259dd1acec37896f",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:30.418000+00:00",
+          "end_time": "2026-08-17T07:59:31.434000+00:00",
+          "duration_ms": 1016.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "94ccb4fa07225e27e3a4d8f580bd28df",
+      "status": "success",
+      "llm_latency_ms": 976.0,
+      "observations": [
+        {
+          "id": "c6511101360f9fa6",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:17.099000+00:00",
+          "end_time": "2026-08-17T07:59:17.100000+00:00",
+          "duration_ms": 1.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "17a4de635d72f6bf",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:16.122000+00:00",
+          "end_time": "2026-08-17T07:59:17.098000+00:00",
+          "duration_ms": 976.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "059223315538127b",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:16.107000+00:00",
+          "end_time": "2026-08-17T07:59:17.103000+00:00",
+          "duration_ms": 996.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "94d0b2941851520ed8cf4e878aff2e49",
+      "status": "success",
+      "llm_latency_ms": 1593.0,
+      "observations": [
+        {
+          "id": "7a72d5e22cdce4d8",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:34.119000+00:00",
+          "end_time": "2026-08-17T07:59:34.124000+00:00",
+          "duration_ms": 5.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "cdce7f3d11ca8e29",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:32.523000+00:00",
+          "end_time": "2026-08-17T07:59:34.116000+00:00",
+          "duration_ms": 1593.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "701977be152ba0ac",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:32.512000+00:00",
+          "end_time": "2026-08-17T07:59:34.127000+00:00",
+          "duration_ms": 1615.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "bb504b341abf1c3d7ff67b2bc5b1d08e",
+      "status": "success",
+      "llm_latency_ms": 883.0,
+      "observations": [
+        {
+          "id": "862bc04e80329535",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:16.090000+00:00",
+          "end_time": "2026-08-17T07:59:16.095000+00:00",
+          "duration_ms": 5.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "9f082c3a0669f79a",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:15.201000+00:00",
+          "end_time": "2026-08-17T07:59:16.084000+00:00",
+          "duration_ms": 883.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "e49c9b7bedd96cce",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:15.197000+00:00",
+          "end_time": "2026-08-17T07:59:16.098000+00:00",
+          "duration_ms": 901.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "c2d7b34d6bcfc9c4db32a71e63c1ddcb",
+      "status": "success",
+      "llm_latency_ms": 981.0,
+      "observations": [
+        {
+          "id": "cb5a20ce61e58296",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:30.413000+00:00",
+          "end_time": "2026-08-17T07:59:30.414000+00:00",
+          "duration_ms": 1.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "51daeff21dc266b0",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:29.430000+00:00",
+          "end_time": "2026-08-17T07:59:30.411000+00:00",
+          "duration_ms": 981.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "a734bb3e3612f9bb",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:29.427000+00:00",
+          "end_time": "2026-08-17T07:59:30.415000+00:00",
+          "duration_ms": 988.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "c7ca61af9e4d1e28715c60112b4e0207",
+      "status": "success",
+      "llm_latency_ms": 2140.0,
+      "observations": [
+        {
+          "id": "1c0dc983657336f9",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:24.151000+00:00",
+          "end_time": "2026-08-17T07:59:24.151000+00:00",
+          "duration_ms": 0.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "97cf93178b4e107e",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:22.011000+00:00",
+          "end_time": "2026-08-17T07:59:24.151000+00:00",
+          "duration_ms": 2140.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "2b8334714dc96062",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:22.007000+00:00",
+          "end_time": "2026-08-17T07:59:24.167000+00:00",
+          "duration_ms": 2160.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "f0389f639d22cc29a0c079961e92f6d8",
+      "status": "success",
+      "llm_latency_ms": 1723.0,
+      "observations": [
+        {
+          "id": "6c2841f1817c54ee",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:36.011000+00:00",
+          "end_time": "2026-08-17T07:59:36.014000+00:00",
+          "duration_ms": 3.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "4018d6d895b0e213",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:34.147000+00:00",
+          "end_time": "2026-08-17T07:59:35.870000+00:00",
+          "duration_ms": 1723.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "c8a7b7196e320b69",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:34.140000+00:00",
+          "end_time": "2026-08-17T07:59:36.018000+00:00",
+          "duration_ms": 1878.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "f21703336f34fde2c706b4350f8858c1",
+      "status": "success",
+      "llm_latency_ms": 1863.0,
+      "observations": [
+        {
+          "id": "89318fc7af463f20",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:12.452000+00:00",
+          "end_time": "2026-08-17T07:59:12.459000+00:00",
+          "duration_ms": 7.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "fa522928e6a6e2f5",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:10.586000+00:00",
+          "end_time": "2026-08-17T07:59:12.449000+00:00",
+          "duration_ms": 1863.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "0a586273b3068f28",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:10.584000+00:00",
+          "end_time": "2026-08-17T07:59:12.461000+00:00",
+          "duration_ms": 1877.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    },
+    {
+      "id": "f21df3db2547e43c29e05172a1ff736b",
+      "status": "success",
+      "llm_latency_ms": 1512.0,
+      "observations": [
+        {
+          "id": "33e2298455db0426",
+          "name": "PydanticToolsParser",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:15.180000+00:00",
+          "end_time": "2026-08-17T07:59:15.182000+00:00",
+          "duration_ms": 2.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "f861565e72317624",
+          "name": "ChatOpenAI",
+          "type": "GENERATION",
+          "start_time": "2026-08-17T07:59:13.666000+00:00",
+          "end_time": "2026-08-17T07:59:15.178000+00:00",
+          "duration_ms": 1512.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        },
+        {
+          "id": "f82f8de8b087a98a",
+          "name": "RewrittenQuery",
+          "type": "CHAIN",
+          "start_time": "2026-08-17T07:59:13.662000+00:00",
+          "end_time": "2026-08-17T07:59:15.185000+00:00",
+          "duration_ms": 1523.0,
+          "level": "DEFAULT",
+          "status_message": null,
+          "model": null
+        }
+      ]
+    }
+  ]
+}
