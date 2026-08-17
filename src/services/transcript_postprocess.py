@@ -685,6 +685,82 @@ def normalize_spelled_abbreviations(text: str) -> str:
     return text
 
 
+# "họp" bị nhận thành "học" — cặp chỉ khác phụ âm cuối p/c, rất dễ lẫn trên audio
+# chất lượng thấp. Đo trên file họp thật (28 phút): "cuộc họp" đúng 46 lần, "cuộc học"
+# sai 8 lần, cùng nhiều chỗ khác ("kết quả học", "nhiệm vụ học", "người học").
+#
+# KHÔNG thay mù "học" -> "họp": "học" là từ hợp lệ và xuất hiện thật ("học viên",
+# "bài học", "học hỏi"). Chỉ sửa khi có TỪ ĐỨNG CẠNH chỉ rõ đang nói về cuộc họp —
+# đây là các cụm mà "học" gần như không bao giờ đứng cùng trong tiếng Việt.
+_HOP_TRUOC = (
+    # danh từ chỉ đơn vị cuộc họp
+    "cuộc", "buổi", "kỳ", "phiên", "biên bản", "chủ trì", "triệu tập",
+    "tổ chức", "dự", "tham dự", "chuẩn bị", "kết thúc", "mở đầu",
+    # cụm nói VỀ cuộc họp — "học" đứng sau các từ này gần như luôn là "họp" nhận nhầm
+    "mục tiêu", "kết quả", "nội dung", "chương trình", "thành phần", "thời gian",
+    "địa điểm", "mục đích", "hiệu quả", "chất lượng", "không khí", "diễn biến",
+    "người", "thành viên", "chủ tọa", "thư ký", "lịch", "kế hoạch",
+    # động từ đi với họp
+    "phải", "cần", "nên", "đi", "vào", "ngồi", "bắt đầu", "tiến hành", "kéo dài",
+)
+_HOP_SAU = (
+    "hành chính", "giao ban", "định kỳ", "đột xuất", "trực tuyến", "nội bộ",
+    "toàn thể", "thường kỳ", "bất thường", "hội đồng", "ban giám đốc",
+)
+
+# Từ mà "học" là ĐÚNG — chặn tuyệt đối, không bao giờ đổi. "buổi học tập", "kỳ học phí",
+# "người học việc" phải giữ nguyên dù đứng sau từ trong _HOP_TRUOC.
+_HOC_DUNG = (
+    "sinh", "viên", "tập", "phí", "bổng", "thuật", "vấn", "hỏi", "hành", "kỳ",
+    "trò", "đường", "vị", "hàm", "giả", "thức", "lực", "kì", "việc", "nghề",
+    "cách", "được", "thêm", "xong",  # "học cách", "học được", "học thêm"
+)
+_CHAN_HOC = "|".join(_HOC_DUNG)
+
+_HOC_THANH_HOP: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    [
+        (
+            re.compile(
+                rf"(?<!\w)({re.escape(tu)})(\s+)học(?!\s+(?:{_CHAN_HOC})(?!\w))(?!\w)",
+                re.IGNORECASE,
+            ),
+            r"\1\2họp",
+        )
+        for tu in _HOP_TRUOC
+    ]
+    + [
+        (
+            re.compile(rf"(?<!\w)học(\s+)({re.escape(tu)})(?!\w)", re.IGNORECASE),
+            r"họp\1\2",
+        )
+        for tu in _HOP_SAU
+    ]
+    + [
+        # Cụm nguyên khối: chỉ đúng khi nói về họp, "học" không bao giờ đứng như vậy.
+        # Ví dụ thật từ file: "tại sao phải học học có cần chứ vì không học không giải
+        # quyết được" -> cả ba chỗ đều là "họp".
+        (re.compile(r"(?<!\w)học(\s+)có(\s+)cần(?!\w)", re.IGNORECASE), r"họp\1có\2cần"),
+        (
+            re.compile(r"(?<!\w)không(\s+)học(\s+)(thì|không)(?!\w)", re.IGNORECASE),
+            r"không\1họp\2\3",
+        ),
+        (re.compile(r"(?<!\w)họp(\s+)học(?!\w)", re.IGNORECASE), r"họp\1họp"),
+    ]
+)
+
+
+def sua_hoc_thanh_hop(text: str) -> str:
+    """Sửa "học" bị nhận nhầm từ "họp", CHỈ khi ngữ cảnh chỉ rõ là cuộc họp.
+
+    Giữ nguyên "học" ở mọi chỗ khác — chặn bằng lookahead cho các từ mà "học" là đúng
+    ("học sinh", "học viên", "học tập", "học phí", "học hỏi"...), nên "buổi học tập"
+    hay "kỳ học phí" không bị đụng tới.
+    """
+    for pattern, replacement in _HOC_THANH_HOP:
+        text = pattern.sub(replacement, text)
+    return text
+
+
 # Rút gọn tên thành phố trực thuộc trung ương về dạng viết tắt.
 # Transcript ở dự án này phục vụ THƯ KÝ soạn biên bản, nên bám phong cách viết của
 # biên bản thật ("TP.HCM") thay vì dạng đầy đủ PhoWhisper đọc ra. Dạng viết tắt lấy
@@ -775,4 +851,5 @@ def clean_transcript_text(text: str, *, language: str = "vi") -> str:
     cleaned = normalize_spelled_abbreviations(cleaned)
     cleaned = shorten_city_names(cleaned)
     cleaned = normalize_tone_marks(cleaned)
+    cleaned = sua_hoc_thanh_hop(cleaned)
     return normalize_vietnamese_numbers(cleaned)
