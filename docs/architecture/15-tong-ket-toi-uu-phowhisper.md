@@ -66,8 +66,14 @@ Hook ghi log AI không chạy vì script chỉ kiểm tra `command -v python3` *
 | Đổi sang bản CT2 khác (`mad1999`) | 7,88% vs 9,28% | Bản đang dùng **tốt hơn**, thắng 7/9 file → không đổi model |
 | Nâng trần hotwords (6→12→20) | 8,25% → 8,18% | Gần như không sinh thêm hotword (1,6→1,8) → không đáng |
 | Chế độ song ngữ | 7,00% → **16,96%** | **Hoàn nguyên** — xem §4 |
+| Thêm 17 thực thể vào lexicon | 7,00% → 7,09% | **Gỡ bỏ** — xem §5.2 |
+| Bơm bộ hotword nền tự động (6→25 từ) | 7,00% → 7,29% | **Gỡ bỏ** — xem §8 |
 
 Ghi lại các giả thuyết sai cũng có giá trị: nó ngăn người sau tốn công thử lại.
+
+**Điểm chung của 3 lần thất bại cuối**: đều là nỗ lực *đoán trước* nội dung cuộc họp bằng
+cách nhồi thêm từ vựng. Hệ thống không thể biết cuộc họp sắp bàn gì — chỉ người tạo cuộc
+họp mới biết. Xem §8 phần "Hướng đúng".
 
 ---
 
@@ -131,22 +137,31 @@ clean_transcript_text("dự án The Forest City", language="vi")     # -> ""
 test không có ca này. Một lỗi xoá mất nguyên câu biên bản mà chỉ số chất lượng hoàn toàn không
 thấy. Đây là lý do §7 tồn tại.
 
-### 5.2. Lexicon bổ sung nằm ngoài git
+### 5.2. ĐÃ ĐO & GỠ BỎ: thêm thực thể vào lexicon làm WER tệ đi
 
-Đã thêm **17 thực thể** rút từ lỗi thật (`Descon`, `Novaland`, `NovaWorld`,
+Đã thử thêm **17 thực thể** rút từ lỗi thật (`Descon`, `Novaland`, `NovaWorld`,
 `The Forest City`, `Vietnam Report`, `VEC`, `FDI`, `CEO`, `GDP`, `TNHH`...) vào
-`data/pho_lexicon/processed/entities.jsonl`, đánh dấu `"source": "meeting_error_analysis"`.
+`data/pho_lexicon/processed/entities.jsonl`.
 
-**Nhưng `data/` bị `.gitignore`** → thay đổi này chỉ có trên máy local, không lên repo.
-Đo sơ bộ cho thấy WER 7,00% → 7,10% (tệ đi nhẹ, không đồng nhất giữa các file), nên **chưa
-kết luận được** là có lợi hay không.
+**Kết quả đo sạch** (đường production, cùng lexicon cho mọi lần chạy):
 
-Nghi vấn cần điều tra: hotwords chỉ sinh từ **30 giây đầu** (`AUTO_CONTEXT_SECONDS = 30`),
-mà các tên riêng đó xuất hiện ở giữa file → không được chọn. Bằng chứng: `test2` (file chứa
-`Descon`, `The Forest City`) WER **không đổi chút nào** sau khi thêm.
+| Lexicon | WER | Lỗi |
+|---|---|---|
+| Gốc (14.077 thực thể) | **7,00%** | 485 |
+| +17 thực thể | 7,09% | 491 |
 
-Muốn theo hướng này thì phải nới `AUTO_CONTEXT_SECONDS` hoặc probe nhiều đoạn rải rác,
-không phải chỉ thêm từ vào lexicon.
+→ **Tệ đi 6 lỗi. Đã gỡ bỏ.**
+
+Hai điều đáng ghi nhớ từ lần này:
+
+1. **Số đo lặp lại hoàn toàn ổn định** — hai lần chạy liên tiếp đều ra đúng 491 lỗi. STT
+   không dao động giữa các lần chạy, nên chênh lệch ≥5 lỗi là tín hiệu thật.
+2. **`data/` bị `.gitignore`** → `git stash` KHÔNG hoàn nguyên lexicon. Suýt nữa quy nhầm
+   chênh lệch 6 lỗi này cho thay đổi code. Khi đo, phải kiểm tra cả dữ liệu ngoài git.
+
+Nguyên nhân sâu hơn: hotword chỉ suy từ **30 giây đầu** (`AUTO_CONTEXT_SECONDS = 30`), mà
+tên riêng thường xuất hiện giữa file → thêm vào lexicon cũng không được chọn. Thêm từ vào
+lexicon **không phải** cách chữa; phải sửa chỗ *chọn* hotword.
 
 ### 5.3. Diarization còn 2 hướng chưa làm
 
@@ -235,3 +250,55 @@ Cụ thể:
 | Nới `AUTO_CONTEXT_SECONDS` (30s) hoặc probe nhiều đoạn | Thực thể xuất hiện giữa file hiện không được chọn làm hotword (§5.2) |
 | Thu **audio họp thật** làm bộ test thứ hai | 9 file bản tin không đại diện cho phòng họp có tiếng ồn, chồng lời |
 | Bật lại chế độ song ngữ (prompt đã sửa) | Họp chêm tiếng Anh dày hơn bản tin nhiều |
+
+---
+
+## 8. Đã thử & bác bỏ: bộ hotword nền tự động (2026-08-17)
+
+Ý tưởng: trần hotword thật của Whisper là **223 token** (đo từ mã nguồn
+`WhisperModel.get_prompt`: cắt ở `max_length // 2 - 1`, `max_length = 448`), trong khi
+cấu hình hiện tại chỉ dùng **~39 token** — tưởng như đang phí 83% ngân sách. Đã xây
+`src/services/meeting_hotword_core.py`: 6 nhóm từ vựng công sở theo ngữ cảnh (điều hành,
+doanh nghiệp, kỹ thuật, dự án, hành chính, viết tắt), tự nhận diện mảng họp rồi lấp đầy
+ngân sách còn thừa (6 → 25 hotword).
+
+**Kết quả: WER 7,00% → 7,29%, tệ đi ở 6/9 file. Đã gỡ khỏi production.**
+
+**Nguyên nhân — kiểm chứng bằng cách đối chiếu hotword được bơm với ground truth:**
+
+| File | Hotword nền CÓ trong nội dung | KHÔNG có |
+|---|---|---|
+| test7 | `CEO` (1/12) | `CFO`, `CTO`, `FDI`, `GDP`, `KPI`, `OKR`, `sprint`, `deadline`… |
+| test2 | **0/12** | tất cả |
+
+**11/12 từ vựng nền không hề xuất hiện trong cuộc họp.** Hotword là *gợi ý có trọng số*,
+không phải từ điển tra cứu — bơm từ không liên quan chỉ làm loãng tín hiệu của vài hotword
+thật sự đúng. **Nhiều hơn ≠ tốt hơn.**
+
+Cũng đã kiểm tra giả thuyết thay thế ("hotword nền giúp file nhiều tiếng Anh"): không có
+tương quan nào giữa mức cải thiện và mật độ từ Latin — `test8` mật độ cao nhất (16%) vẫn
+tệ đi.
+
+### Giữ lại gì từ lần này
+
+Module `meeting_hotword_core.py` được giữ, ghi rõ trạng thái "không dùng tự động", vì:
+
+1. **Trần token thật + hệ số quy đổi** — đo bằng tokenizer Whisper trên nhiều kiểu chuỗi:
+   từ tiếng Anh 0,312 token/ký tự · cụm tiếng Việt 0,519 · **viết tắt 0,606 (đắt nhất)**.
+   Lấy 0,62 làm hệ số để ước lượng luôn *đoán thừa* — đoán thiếu nghĩa là hotword bị cắt
+   cụt âm thầm, không có cảnh báo.
+2. **Bộ từ vựng theo ngữ cảnh** — dùng cho luồng *người dùng tự chọn trước cuộc họp*, nơi
+   từ vựng được chọn vì thật sự liên quan chứ không bơm tự động.
+
+### Hướng đúng cho cuộc họp thật
+
+Cả hai hướng tự động đều đã thất bại có kiểm chứng: thêm thực thể vào lexicon (§5.2) và
+bơm từ vựng nền (§8). Điểm chung: **hệ thống không thể đoán được cuộc họp sắp bàn về gì.**
+
+Việc đáng làm tiếp, theo thứ tự:
+
+| Việc | Vì sao |
+|---|---|
+| **Cho người dùng nhập hotword trước cuộc họp** | Tên dự án/khách hàng nội bộ không có trong lexicon công khai. Người tạo cuộc họp biết, hệ thống không. |
+| Nới `AUTO_CONTEXT_SECONDS` hoặc probe nhiều đoạn rải rác | 30 giây đầu thường là chào hỏi/điểm danh — không chứa thuật ngữ chuyên môn |
+| Thu audio họp thật làm bộ test thứ hai | 9 file bản tin studio không có tiếng ồn phòng họp, chồng lời, ngắt quãng |

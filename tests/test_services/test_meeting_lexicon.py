@@ -171,7 +171,9 @@ def test_probe_transcript_selects_context_without_filename(tmp_path: Path) -> No
         path=tmp_path / "missing-entities.jsonl",
     )
 
-    assert result == "đầu tư công"
+    # Thực thể suy từ probe phải được chọn và ĐỨNG ĐẦU (quý hơn từ vựng nền, thêm sau).
+    assert result is not None
+    assert result.split(", ")[0] == "đầu tư công"
 
 
 def test_probe_transcript_overrides_misleading_filename(tmp_path: Path) -> None:
@@ -185,7 +187,8 @@ def test_probe_transcript_overrides_misleading_filename(tmp_path: Path) -> None:
     )
 
     assert result is not None
-    assert result.split(", ") == ["Chính phủ", "đầu tư công"]
+    # Nội dung nghe được thắng tên file: hai cụm này phải đứng trước từ vựng nền.
+    assert result.split(", ")[:2] == ["Chính phủ", "đầu tư công"]
     assert "marketing" not in result
 
 
@@ -226,7 +229,9 @@ def test_english_terms_share_two_slot_context_budget(tmp_path: Path) -> None:
         phrase_path=tmp_path / "missing-phrases.jsonl",
     )
 
-    assert result == "REST API, FastAPI"
+    # Thuật ngữ nghe được trong probe chiếm hai chỗ đầu, trước từ vựng nền.
+    assert result is not None
+    assert result.split(", ")[:2] == ["REST API", "FastAPI"]
 
 
 def test_resolved_hotwords_prioritize_explicit_then_add_context(tmp_path: Path) -> None:
