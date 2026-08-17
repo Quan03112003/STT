@@ -16,7 +16,7 @@
 | **Tốc độ diarization** | 0,69× realtime | **0,126×** (nhanh hơn ~5,5 lần) |
 | **Thời gian xử lý file 1 giờ** | ~41 phút | **~8 phút** |
 
-150/150 test pass.
+181/181 test pass (150 sẵn có + 31 test ngữ cảnh cuộc họp, xem §7).
 
 ---
 
@@ -107,19 +107,29 @@ thẳng `_chay_stt`, **bỏ qua chuẩn hoá số của production**. Chỉ khi 
 
 ## 5. ⚠️ Việc còn treo
 
-### 5.1. Lỗi CÓ SẴN chưa sửa: mất nội dung câu kết thúc bằng cụm Latin
+### 5.1. ✅ ĐÃ SỬA: mất nội dung câu kết thúc bằng cụm Latin
 
 ```python
-clean_transcript_text("doanh nghiệp FDI và CEO", language="vi")  # -> ""
-clean_transcript_text("công ty vietnam report", language="vi")   # -> ""
+# TRƯỚC (lỗi có sẵn, xác minh bằng git stash là có từ trước):
+clean_transcript_text("doanh nghiệp FDI và CEO", language="vi")   # -> ""
+clean_transcript_text("dự án The Forest City", language="vi")     # -> ""
 ```
 
-Đã xác minh bằng `git stash` là **có từ trước**, không phải lỗi mới. `_strip_english_junk()`
-cắt cụm ≥3 từ Latin ở cuối chuỗi (nhắm rác decoder) nhưng nuốt luôn câu thật.
+**Hai nguyên nhân gốc:**
 
-**Nghiêm trọng hơn mọi vấn đề WER** — đây là *mất nội dung biên bản*, không phải sai chính
-tả. Họp kỹ thuật/tài chính nhiều thuật ngữ tiếng Anh càng dễ dính. Cũng vì lỗi này mà quy
-tắc `gi đi pi → GDP` phải bỏ khỏi `_SPELLED_OUT_ABBREV`.
+1. `_latin_word_ratio()` coi **âm tiết tiếng Việt viết không dấu** (`doanh`, `cong`, `va`)
+   là từ nước ngoài → câu tiếng Việt bình thường vượt ngưỡng 0,4 và bị xoá cả câu. Đã thêm
+   `_is_vietnamese_syllable()` mô tả cấu trúc âm tiết tiếng Việt để tách `doanh/nghiep/cong`
+   khỏi `forest/subscribe`.
+2. Regex cắt **mù** mọi cụm ≥3 từ Latin cuối câu, bất kể tên riêng thật hay rác. Nay chỉ cắt
+   khi cụm **toàn từ chức năng tiếng Anh** (`_EN_FILLER`) — rác decoder gồm toàn từ vô nghĩa,
+   còn câu thật luôn có ít nhất một từ mang thông tin.
+
+**Nguyên tắc**: sót lại vài từ rác vô hại hơn hẳn mất nguyên câu nội dung.
+
+**Điểm đáng chú ý nhất**: sửa xong, **WER không đổi chút nào** (7,00% trước và sau) — vì bộ
+test không có ca này. Một lỗi xoá mất nguyên câu biên bản mà chỉ số chất lượng hoàn toàn không
+thấy. Đây là lý do §7 tồn tại.
 
 ### 5.2. Lexicon bổ sung nằm ngoài git
 
@@ -170,3 +180,58 @@ Xem [13 §2](13-toi-uu-diarization-bottleneck.md): chỉ diarize vùng có tiế
   `modal container stop -y <id>` thủ công.
 - Console Windows cp1252 làm crash cả Modal CLI lẫn script khi in tiếng Việt → luôn chạy
   `PYTHONUTF8=1`.
+
+---
+
+## 7. Chuyển hướng: tối ưu cho CUỘC HỌP, không cho bộ test
+
+### Vấn đề của cách làm cũ
+
+`data/testaudio` chỉ có **9 file bản tin thời sự**. Bám theo chúng để tối ưu có hai rủi ro:
+
+1. **Overfit** — sinh ra quy tắc chỉ đúng với bản tin, làm hỏng cuộc họp thật.
+2. **Mù trước lỗi nghiêm trọng** — lỗi xoá trắng câu (§5.1) khiến WER **không đổi chút nào**,
+   dù nó xoá mất nguyên câu nội dung biên bản.
+
+Cuộc họp thật khác bản tin ở những điểm bộ test không có:
+
+| Đặc điểm | Bản tin (bộ test) | Cuộc họp thật |
+|---|---|---|
+| Tên riêng | Địa danh, quan chức công khai | **Tên dự án/sản phẩm nội bộ** — lexicon không thể biết trước |
+| Tiếng Anh | Rải rác | **Dày đặc**: `sprint`, `deploy`, `KPI`, `authentication` |
+| Cách nói | Đọc trôi chảy, một giọng | **Ngắt quãng, chồng lời, nhiều người** |
+| Chất lượng âm | Studio | Micro phòng họp, tiếng ồn, vọng |
+
+### Đã làm: bộ test theo hành vi, không theo file audio
+
+`tests/test_services/test_transcript_postprocess_meeting.py` — **31 test** mô tả *hành vi
+đúng*, độc lập với mọi file audio:
+
+- `TestKhongMatNoiDung` — câu kết thúc bằng tên riêng/thuật ngữ tiếng Anh; câu tiếng Việt
+  viết không dấu; không bao giờ trả rỗng khi đầu vào có nội dung.
+- `TestVanCatDuocRac` — vẫn dọn được rác decoder (bản vá không được làm mất tác dụng dọn rác).
+- `TestChuanHoaKhongLamHong` — `hoàn/hoạt/toàn/đoạn/khoảng` giữ nguyên.
+- `TestNguCanhHopThat` — đoạn họp kỹ thuật/kinh doanh nhiều thuật ngữ.
+
+**Kiểm chứng bộ test có giá trị thật**: chạy trên code trước khi sửa → **16 test thất bại**;
+trên code hiện tại → 31/31 pass. Test không bắt được lỗi là test vô dụng.
+
+### Nguyên tắc từ nay
+
+> **WER là chỉ số phụ, không phải mục tiêu.** Trước khi áp bất kỳ quy tắc nào, hỏi: *"cuộc
+> họp thật có như thế không?"* — chứ không phải *"WER trên 9 file có giảm không?"*.
+
+Cụ thể:
+- Quy tắc nào chỉ đúng vì ground truth viết thế → cần lý do nghiệp vụ độc lập mới giữ
+  (ví dụ `TP.HCM`: đúng vì **biên bản thật viết vậy**, không phải vì nó giảm WER).
+- Mọi bản vá phải kèm test hành vi, đủ sức thất bại trên code cũ.
+- Việc mất nội dung luôn nghiêm trọng hơn sai chính tả, dù WER không phản ánh.
+
+### Còn cần làm cho cuộc họp thật
+
+| Việc | Vì sao |
+|---|---|
+| Cho phép **nhập hotword thủ công** trước cuộc họp | Tên dự án nội bộ không có trong lexicon công khai, model không thể đoán |
+| Nới `AUTO_CONTEXT_SECONDS` (30s) hoặc probe nhiều đoạn | Thực thể xuất hiện giữa file hiện không được chọn làm hotword (§5.2) |
+| Thu **audio họp thật** làm bộ test thứ hai | 9 file bản tin không đại diện cho phòng họp có tiếng ồn, chồng lời |
+| Bật lại chế độ song ngữ (prompt đã sửa) | Họp chêm tiếng Anh dày hơn bản tin nhiều |
