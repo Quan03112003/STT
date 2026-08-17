@@ -1,12 +1,13 @@
 """HITL transcript: chưa duyệt thì không tóm tắt; user khác không duyệt được."""
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
 
 from src.core.exceptions import NotFoundError
 from src.db.enums import MeetingStatus, UserRole
-from src.db.models import Meeting, TranscriptSegment, User
+from src.db.models import Meeting, MeetingParticipant, TranscriptSegment, User
 from src.security.install import install_security_hooks
 from src.security.transcript_review import (
     ReviewTranscriptRequest,
@@ -14,7 +15,7 @@ from src.security.transcript_review import (
     is_reviewed,
     review_transcript,
 )
-from src.services import meeting_summary_service
+from src.services import meeting_service, meeting_summary_service
 
 
 def _user(db, email: str) -> User:
@@ -67,10 +68,34 @@ def test_chua_duyet_thi_summary_waiting_review(db_session, monkeypatch, tmp_path
 
     out = meeting_summary_service.get_meeting_summary(db_session, host, meeting.id)
     assert out.status == "waiting_review"
+    assert out.is_host is True
 
     started = meeting_summary_service.start_meeting_summary(db_session, host, meeting.id)
     assert started.status == "waiting_review"
     assert is_reviewed(db_session, meeting.id) is False
+
+
+def test_list_my_meetings_phan_biet_host_va_participant(db_session):
+    host = _user(db_session, "host-list@example.com")
+    participant = _user(db_session, "participant-list@example.com")
+    meeting = _meeting(db_session, host)
+    db_session.add(
+        MeetingParticipant(
+            meeting_id=meeting.id,
+            person_id=uuid.uuid4(),
+            user_id=participant.id,
+            joined_at=datetime.now(UTC),
+        )
+    )
+    db_session.commit()
+
+    host_item = meeting_service.list_my_meetings(db_session, host)[0]
+    participant_item = meeting_service.list_my_meetings(db_session, participant)[0]
+
+    assert host_item.id == meeting.id
+    assert host_item.is_host is True
+    assert participant_item.id == meeting.id
+    assert participant_item.is_host is False
 
 
 def test_host_duyet_va_sua_text(db_session):

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { useCurrentUser } from "@/hooks/useAuth";
 import { api, ApiError, API_BASE_URL } from "@/lib/api";
@@ -72,6 +72,7 @@ async function downloadRecording(meetingId: string, title: string) {
 
 export function MeetingWorkspace() {
   const user = useCurrentUser();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [phase, setPhase] = useState<"lobby" | "prejoin" | "meeting" | "summarizing" | "summary">("lobby");
   const [lastSummary, setLastSummary] = useState<LiveMeetingSummary | null>(null);
@@ -114,6 +115,7 @@ export function MeetingWorkspace() {
   const mixConnectedRef = useRef<Set<string>>(new Set());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const summaryQueryHandledRef = useRef(false);
   /** Ghi riêng mic local → 1 file MP3 / người khi leave/end */
   const speakerRecorderRef = useRef<MediaRecorder | null>(null);
   const speakerChunksRef = useRef<Blob[]>([]);
@@ -796,6 +798,7 @@ export function MeetingWorkspace() {
     let summary = await api.runMeetingSummary(meetingId);
     setWait(summary.progress_stage || "Đang chờ trong hàng đợi tóm tắt", summary.progress_pct ?? 50);
     for (let i = 0; i < 90; i += 1) {
+      if (summary.status === "waiting_review") return summary;
       if (summary.status === "done" || summary.status === "error") return summary;
       await new Promise((resolve) => setTimeout(resolve, 1000));
       summary = await api.getMeetingSummary(meetingId);
@@ -834,6 +837,10 @@ export function MeetingWorkspace() {
         return;
       }
       const summary = await pollMeetingSummary(meetingId);
+      if (summary.status === "waiting_review") {
+        setLastSummary(summary);
+        return;
+      }
       if (summary.status === "error") {
         setToast(summary.pipeline_error || "Tóm tắt lỗi");
       }
@@ -866,6 +873,10 @@ export function MeetingWorkspace() {
         return;
       }
       summary = await pollMeetingSummary(meetingId);
+      if (summary.status === "waiting_review") {
+        setLastSummary(summary);
+        return;
+      }
       if (summary.status === "error") {
         setToast(summary.pipeline_error || "Tóm tắt lỗi");
       }
@@ -880,30 +891,65 @@ export function MeetingWorkspace() {
     }
   }
 
+  useEffect(() => {
+    const summaryMeetingId = searchParams.get("summary");
+    if (!summaryMeetingId || summaryQueryHandledRef.current) return;
+    summaryQueryHandledRef.current = true;
+    router.replace("/dashboard/zoom");
+    void openHistorySummary(summaryMeetingId);
+    // Chỉ xử lý query điều hướng từ trang duyệt một lần khi workspace được mở.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   if (phase === "summarizing") {
+    const waitingReview = lastSummary?.status === "waiting_review";
     return (
       <div className="zoom-root">
         {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
         <div className="zoom-lobby">
           <div className="zoom-card" style={{ maxWidth: 520, margin: "2rem auto" }}>
             <div className="zoom-card-head">
-              <div className="emoji"><Icon name="loader" size={36} className="zoom-spin"/></div>
-              <h1>Đang xử lý cuộc họp</h1>
-              <p>{endingHint || "Đang xếp hàng tóm tắt..."}</p>
+              <div className="emoji">
+                <Icon name={waitingReview ? "files" : "loader"} size={36} className={waitingReview ? undefined : "zoom-spin"}/>
+              </div>
+              <h1>{waitingReview ? "Transcript cần được duyệt" : "Đang xử lý cuộc họp"}</h1>
+              <p>
+                {waitingReview
+                  ? "Tóm tắt chỉ chạy sau khi chủ phòng xác nhận transcript."
+                  : endingHint || "Đang xếp hàng tóm tắt..."}
+              </p>
             </div>
             <div className="zoom-card-body">
-              <div className="zoom-progress-wrap">
-                <div className="zoom-progress-meta">
-                  <span>Tiến trình</span>
-                  <b>{Math.max(0, Math.min(100, summaryPct))}%</b>
-                </div>
-                <div className="zoom-progress-track" role="progressbar" aria-valuenow={summaryPct} aria-valuemin={0} aria-valuemax={100}>
-                  <span className="zoom-progress-fill" style={{ width: `${Math.max(0, Math.min(100, summaryPct))}%` }} />
-                </div>
-              </div>
-              <p style={{ margin: "1rem 0 0", textAlign: "center", color: "var(--zoom-muted)" }}>
-                Đang xử lý ghi âm và tóm tắt. Vui lòng không đóng trang.
-              </p>
+              {waitingReview ? (
+                lastSummary.is_host ? (
+                  <button
+                    type="button"
+                    className="zoom-primary"
+                    onClick={() => router.push(`/dashboard/meetings/${lastSummary.meeting_id}/review`)}
+                  >
+                    <Icon name="files" size={16}/> Duyệt transcript
+                  </button>
+                ) : (
+                  <p style={{ margin: 0, textAlign: "center", color: "var(--zoom-muted)" }}>
+                    Đang chờ chủ phòng duyệt transcript
+                  </p>
+                )
+              ) : (
+                <>
+                  <div className="zoom-progress-wrap">
+                    <div className="zoom-progress-meta">
+                      <span>Tiến trình</span>
+                      <b>{Math.max(0, Math.min(100, summaryPct))}%</b>
+                    </div>
+                    <div className="zoom-progress-track" role="progressbar" aria-valuenow={summaryPct} aria-valuemin={0} aria-valuemax={100}>
+                      <span className="zoom-progress-fill" style={{ width: `${Math.max(0, Math.min(100, summaryPct))}%` }} />
+                    </div>
+                  </div>
+                  <p style={{ margin: "1rem 0 0", textAlign: "center", color: "var(--zoom-muted)" }}>
+                    Đang xử lý ghi âm và tóm tắt. Vui lòng không đóng trang.
+                  </p>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -1112,6 +1158,15 @@ export function MeetingWorkspace() {
                         <small>{item.room_name} · {formatDuration(item.duration_sec)} · {item.participant_count} người</small>
                       </div>
                       <div className="zoom-history-actions">
+                        {item.is_host && (
+                          <button
+                            type="button"
+                            className="zoom-link-btn"
+                            onClick={() => router.push(`/dashboard/meetings/${item.id}/review`)}
+                          >
+                            <Icon name="files" size={14}/> Duyệt transcript
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="zoom-link-btn"

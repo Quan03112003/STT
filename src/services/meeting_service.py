@@ -18,8 +18,8 @@ from src.core.security import hash_password, verify_password
 from src.db.enums import MeetingStatus
 from src.db.models import Meeting, MeetingMessage, MeetingParticipant, User
 from src.models.meeting import (
-    MeetingMessageResponse,
     MeetingInviteResponse,
+    MeetingMessageResponse,
     MeetingParticipantResponse,
     MeetingResponse,
     MeetingSummaryResponse,
@@ -462,6 +462,7 @@ def list_my_meetings(
                 title=m.title,
                 room_name=m.room_name,
                 status=m.status.value,
+                is_host=m.host_id == user.id,
                 started_at=m.started_at,
                 ended_at=m.ended_at,
                 duration_sec=_duration_sec(m),
