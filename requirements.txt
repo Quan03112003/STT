@@ -76,6 +76,12 @@ ruff>=0.8.0
 pytest>=8.0.0
 # Đo WER của STT trên ViMD — scripts/eval_wer.py
 jiwer>=3.0.0
+# Evaluation Strategy: RAGAS + Gemini judge and local/self-hosted Langfuse tracing.
+ragas>=0.4.0,<0.5.0
+# Ragas 0.4.3 still imports the legacy VertexAI adapter removed in community 0.4.x.
+langchain-community>=0.3.31,<0.4.0
+langfuse>=4.0.0,<5.0.0
+google-generativeai>=0.8.0
 pytest-asyncio>=0.24.0
 httpx>=0.28.0
 # LiveKit (mint AccessToken cho phòng họp SFU)
