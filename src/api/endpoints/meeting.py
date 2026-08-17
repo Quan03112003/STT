@@ -19,8 +19,8 @@ from src.models.meeting import (
     IngestMeetingTranscriptRequest,
     JoinMeetingRequest,
     LiveKitTokenResponse,
-    MeetingMessageResponse,
     MeetingInviteResponse,
+    MeetingMessageResponse,
     MeetingResponse,
     MeetingSpeakerRecordingItem,
     MeetingSummaryResponse,
@@ -288,6 +288,19 @@ async def upload_speaker_transcript_audio(
 
 
 @router.post(
+    "/{meeting_id}/recording-anchor",
+    summary="Chốt offset ghi âm theo đồng hồ server",
+)
+def create_recording_anchor(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+) -> dict[str, int]:
+    anchor_ms = meeting_speaker_service.create_recording_anchor(db, user, meeting_id)
+    return {"anchor_ms": anchor_ms}
+
+
+@router.post(
     "/{meeting_id}/speakers/audio",
     response_model=MeetingSpeakerRecordingItem,
     summary="Upload mic của mình → lưu 1 file MP3 theo user",
@@ -297,7 +310,12 @@ async def upload_speaker_audio(
     db: DbSession,
     user: CurrentUser,
     audio: UploadFile = File(..., description="Audio mic riêng (webm/mp3)"),
-    offset_ms: int = Query(default=0, ge=0, description="Offset so với started_at cuộc họp (ms)"),
+    offset_ms: int | None = Query(
+        default=None,
+        ge=0,
+        deprecated=True,
+        description="Fallback cho client cũ; server ưu tiên recording anchor đã lưu",
+    ),
 ) -> MeetingSpeakerRecordingItem:
     raw = await audio.read()
     return meeting_speaker_service.save_speaker_mp3(

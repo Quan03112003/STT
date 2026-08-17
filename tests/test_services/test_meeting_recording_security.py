@@ -1,4 +1,4 @@
-"""Path traversal → 404; 403 ngoài phòng → 404; không ghi JSON cạnh MP3."""
+"""Path traversal → 404; 403 ngoài phòng → 404; meta không nhân bản transcript."""
 
 import uuid
 
@@ -44,12 +44,14 @@ def test_nguoi_ngoai_phong_thanh_404(db_session):
         meeting_speaker_service._require_member(db_session, other, meeting.id)
 
 
-def test_write_meta_bi_vo_hieu(tmp_path, monkeypatch):
+def test_write_meta_khong_nhan_ban_transcript(tmp_path, monkeypatch):
     install_security_hooks()
     mid, uid = uuid.uuid4(), uuid.uuid4()
     monkeypatch.setattr(meeting_speaker_service, "SPEAKERS_ROOT", tmp_path)
     meeting_speaker_service._write_meta(mid, uid, start_ms=0, end_ms=10, segments=[{"text": "x"}])
-    assert list(tmp_path.rglob("*.json")) == []
+    files = list(tmp_path.rglob("*.json"))
+    assert len(files) == 1
+    assert "segments" not in files[0].read_text(encoding="utf-8")
 
 
 def test_retention_xoa_mp3_cu(tmp_path, monkeypatch):

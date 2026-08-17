@@ -8,7 +8,7 @@ from pathlib import Path
 from rq.command import send_stop_job_command
 from rq.exceptions import NoSuchJobError
 from rq.job import Job, JobStatus
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from src.config import get_settings
@@ -388,11 +388,14 @@ def get_transcript(
         for row in rows
     ]
 
+    tong_doan, so_doan_do_duoc, _ = thong_ke_do_tin_cay(db, job.id)
+
     return TranscriptResponse(
         job_id=job.id,
         title=job.title,
         duration_sec=job.duration_sec,
         segments=segments,
+        confidence_coverage=(so_doan_do_duoc / tong_doan if tong_doan else 0.0),
         full_text=" ".join(
             s.text for s in segments if s.text
         ),
@@ -427,6 +430,20 @@ def co_doan_can_xem_lai(db: Session, job_id: uuid.UUID) -> bool:
             .limit(1)
         )
     )
+
+
+def thong_ke_do_tin_cay(db: Session, job_id: uuid.UUID) -> tuple[int, int, int]:
+    """Trả (tổng đoạn, đo được confidence, cần xem lại) bằng một aggregate query."""
+    row = db.execute(
+        select(
+            func.count(TranscriptSegment.id),
+            func.count(TranscriptSegment.confidence),
+            func.count(TranscriptSegment.id).filter(
+                TranscriptSegment.needs_review.is_(True)
+            ),
+        ).where(TranscriptSegment.job_id == job_id)
+    ).one()
+    return int(row[0]), int(row[1]), int(row[2])
 
 
 def xac_nhan_het_doan_can_xem_lai(

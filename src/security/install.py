@@ -114,8 +114,6 @@ def _patch_acl() -> None:
 def _patch_storage() -> None:
     from src.services import meeting_service, meeting_speaker_service
 
-    meeting_speaker_service._write_meta = lambda *a, **k: None
-
     orig_save_mix = meeting_service._save_recording_as_mp3
     orig_get_path = meeting_service.get_recording_path
     orig_save_speaker = meeting_speaker_service.save_speaker_mp3

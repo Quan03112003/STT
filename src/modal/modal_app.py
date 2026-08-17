@@ -27,7 +27,7 @@ VI_MODEL = "diepho/PhoWhisper-medium-ct2"
 EN_MODEL = "Systran/faster-whisper-medium"
 # Backward-compatible alias used by local tooling/tests.
 MODEL = VI_MODEL
-GPU = "T4"
+GPU = "L4"
 SAMPLE_RATE = 16000
 TARGET_SPEECH_RMS_DB = -20.0
 MAX_STT_GAIN_DB = 12.0

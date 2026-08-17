@@ -117,7 +117,6 @@ export function MeetingWorkspace() {
   /** Ghi riêng mic local → 1 file MP3 / người khi leave/end */
   const speakerRecorderRef = useRef<MediaRecorder | null>(null);
   const speakerChunksRef = useRef<Blob[]>([]);
-  const speakerStartedAtRef = useRef<number | null>(null);
   /** Luôn trỏ stream hiện tại — tránh exitToLobby stale không stop được cam */
   const localStreamRef = useRef<MediaStream | null>(null);
   /** true sau khi user chủ động rời/kết thúc — chặn poll kéo lại vào phòng */
@@ -412,7 +411,6 @@ export function MeetingWorkspace() {
       if (existing && existing.state !== "inactive") existing.stop();
     } catch { /* ignore */ }
     speakerChunksRef.current = [];
-    speakerStartedAtRef.current = Date.now();
     const audioOnly = new MediaStream(stream.getAudioTracks());
     const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus"
@@ -428,6 +426,11 @@ export function MeetingWorkspace() {
     speakerRecorderRef.current = recorder;
     try {
       recorder.start(1000);
+      if (meeting) {
+        void api.createMeetingRecordingAnchor(meeting.id).catch(() => {
+          setToast("Không đồng bộ được mốc ghi âm với server");
+        });
+      }
     } catch {
       speakerRecorderRef.current = null;
     }
@@ -461,19 +464,12 @@ export function MeetingWorkspace() {
     });
   }
 
-  function speakerOffsetMs(): number {
-    const startedAt = meeting?.started_at ? new Date(meeting.started_at).getTime() : 0;
-    const recAt = speakerStartedAtRef.current;
-    if (!startedAt || !recAt) return 0;
-    return Math.max(0, recAt - startedAt);
-  }
-
   /** Upload mic → server lưu MP3 + JSON start_ms/end_ms */
   async function uploadMySpeakerMp3(meetingId: string) {
     const blob = await stopSpeakerMicBlob();
     if (!blob || blob.size < 100) return false;
     try {
-      await api.uploadSpeakerMp3(meetingId, blob, speakerOffsetMs());
+      await api.uploadSpeakerMp3(meetingId, blob);
       return true;
     } catch (error) {
       setToast(error instanceof ApiError ? error.message : "Không lưu được MP3 mic của bạn");

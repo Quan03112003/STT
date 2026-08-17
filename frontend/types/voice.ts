@@ -76,6 +76,8 @@ export interface JobTranscript {
   title: string;
   duration_sec: number | null;
   segments: TranscriptSegmentItem[];
+  /** Tỷ lệ đoạn có confidence; 0 nghĩa là worker STT không trả được tín hiệu này. */
+  confidence_coverage: number;
   full_text: string;
 }
 

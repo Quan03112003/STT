@@ -726,6 +726,10 @@ sendVoiceMessage: async (
     apiFetch<LiveKitToken>(`/api/v1/meetings/${id}/livekit-token`),
   getMeetingTranscript: async (id: string) =>
     apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript`),
+  createMeetingRecordingAnchor: async (id: string) =>
+    apiFetch<{ anchor_ms: number }>(`/api/v1/meetings/${id}/recording-anchor`, {
+      method: "POST",
+    }),
   uploadMeetingSpeakerAudio: async (id: string, audio: Blob, offsetMs = 0) => {
     const form = new FormData();
     form.append("audio", audio, `speaker-${id}.webm`);
@@ -736,11 +740,10 @@ sendVoiceMessage: async (
     });
   },
   /** Lưu MP3 mic riêng (1 người = 1 file) + STT start_ms/end_ms. */
-  uploadSpeakerMp3: async (id: string, audio: Blob, offsetMs = 0) => {
+  uploadSpeakerMp3: async (id: string, audio: Blob) => {
     const form = new FormData();
     form.append("audio", audio, `speaker-${id}.webm`);
-    const qs = offsetMs > 0 ? `?offset_ms=${offsetMs}` : "";
-    return apiFetch<MeetingSpeakerRecording>(`/api/v1/meetings/${id}/speakers/audio${qs}`, {
+    return apiFetch<MeetingSpeakerRecording>(`/api/v1/meetings/${id}/speakers/audio`, {
       method: "POST",
       body: form,
     });
