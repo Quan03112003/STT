@@ -103,6 +103,23 @@ _EN_JUNK = re.compile(
 )
 
 
+# Từ chức năng tiếng Anh — không mang thông tin, không bao giờ là tên riêng/thuật ngữ
+# trong biên bản. Một cụm cuối câu mà TOÀN các từ này thì gần như chắc chắn là rác
+# decoder ("thank you for watching", "please subscribe to my channel"). Ngược lại, cụm
+# chứa từ ngoài danh sách (Descon, Vietnam Report, KPI...) là nội dung thật, phải giữ.
+_EN_FILLER = frozenset(
+    """
+    a an the and or but so if then than that this these those there here
+    is are was were be been being am do does did done doing have has had
+    i you he she it we they me him her us them my your his its our their
+    to of in on at by for with from into about over under again very just
+    not no yes okay ok please thanks thank welcome back next more most
+    watching subscribe channel video like comment share bye hello hi hey
+    can could will would shall should may might must let lets us
+    """.split()
+)
+
+
 def _tokens(phrase: str) -> list[str]:
     return [x for x in re.split(r"[\s-]+", phrase.lower().strip()) if x]
 
@@ -496,11 +513,39 @@ def segment_is_reliable(segment: Any) -> bool:
     )
 
 
+# Rất nhiều âm tiết tiếng Việt viết KHÔNG DẤU vẫn là chữ Latin thuần ("doanh", "nghiep",
+# "cong", "ty", "va"...). Nếu chỉ xét "có phải chữ Latin không" thì câu tiếng Việt bình
+# thường cũng bị coi là rác tiếng Anh và bị cắt cụt — xem `_strip_english_junk`.
+# Bộ ký tự dưới đây mô tả CẤU TRÚC âm tiết tiếng Việt (phụ âm đầu + nguyên âm + phụ âm
+# cuối hợp lệ), đủ để tách "doanh/nghiep/cong" khỏi "forest/subscribe/thank".
+_VN_SYLLABLE = re.compile(
+    r"^(?:"
+    r"(?:ngh|ng|nh|ch|gh|kh|ph|th|tr|gi|qu|[bcdđghklmnprstvx])?"
+    r"(?:uy|uơ|uô|ươ|iê|yê|ia|ya|ua|ưa|oa|oe|oo|ai|ao|au|ay|âu|ây|eo|êu|ie|iu|oi|ôi|ơi|ui|ưi|ưu|ye|[aăâeêioôơuưy])"
+    r"(?:ngh|ng|nh|ch|[cmnpt])?"
+    r")$",
+    re.IGNORECASE,
+)
+
+
+def _is_vietnamese_syllable(word: str) -> bool:
+    """Âm tiết tiếng Việt viết không dấu — KHÔNG phải từ nước ngoài."""
+    return bool(_VN_SYLLABLE.match(word))
+
+
 def _latin_word_ratio(text: str) -> float:
+    """Tỉ lệ từ NƯỚC NGOÀI thật, đã loại âm tiết tiếng Việt viết không dấu."""
     words = [w for w in re.split(r"\s+", text.strip()) if w]
     if not words:
         return 0.0
-    return sum(1 for w in words if _LATIN_TOKEN.match(w.rstrip(".,;:!?"))) / len(words)
+    foreign = sum(
+        1
+        for w in words
+        if (token := w.rstrip(".,;:!?"))
+        and _LATIN_TOKEN.match(token)
+        and not _is_vietnamese_syllable(token)
+    )
+    return foreign / len(words)
 
 
 def _collapse_repeats(text: str) -> str:
@@ -530,13 +575,180 @@ def _collapse_repeats(text: str) -> str:
     return " ".join(out)
 
 
+def _la_cau_rac(cau: str) -> str | bool:
+    """Câu này có phải rác decoder không (khác với câu thật có tên riêng nước ngoài)?
+
+    Rác decoder ("thank you for watching", "please subscribe") gồm TOÀN từ chức năng
+    tiếng Anh. Câu thật trong biên bản luôn có ít nhất một từ mang thông tin — tên
+    riêng, thuật ngữ, hoặc từ tiếng Việt.
+    """
+    tu = [w.strip(".,;:!?'-") for w in cau.split() if w.strip(".,;:!?'-")]
+    if not tu:
+        return False
+    if _latin_word_ratio(cau) < 0.8:
+        return False
+    return all(w.lower() in _EN_FILLER for w in tu)
+
+
 def _strip_english_junk(text: str) -> str:
+    """Cắt rác decoder tiếng Anh ở cuối, KHÔNG cắt nội dung thật.
+
+    Câu họp tiếng Việt thường kết thúc bằng tên riêng/thuật ngữ nước ngoài
+    ("...dự án The Forest City", "...theo Vietnam Report"). Cắt mù mọi cụm Latin cuối
+    câu sẽ XOÁ MẤT NỘI DUNG BIÊN BẢN — nặng hơn hẳn việc sót lại vài từ rác.
+    Vì vậy chỉ cắt khi cụm đó CHỈ chứa từ chức năng tiếng Anh phổ biến, tức gần như
+    chắc chắn là câu mời đăng ký / cảm ơn do decoder bịa ra.
+    """
     cleaned = re.sub(r"\s{2,}", " ", _EN_JUNK.sub(" ", text)).strip()
     parts = re.split(r"(?<=[.!?…])\s+", cleaned)
-    while parts and _latin_word_ratio(parts[-1]) >= 0.4:
+    # Chỉ bỏ nguyên câu cuối khi nó GẦN NHƯ toàn tiếng nước ngoài VÀ toàn từ chức năng.
+    # Ngưỡng 0,4 cũ quá thấp: "dự án The Forest City" (3/5 từ Latin) là nội dung thật
+    # nhưng vẫn bị xoá trắng.
+    while parts and _la_cau_rac(parts[-1]):
         parts.pop()
     cleaned = " ".join(parts).strip()
-    return re.sub(r"(?:\s+[A-Za-z][A-Za-z'.-]*){3,}\s*$", "", cleaned).strip(" .")
+
+    def _cat_duoi_rac(match: re.Match[str]) -> str:
+        giu: list[str] = []
+        rac: list[str] = []
+        for tho in match.group(0).split():
+            tu = tho.strip(".,;:!?'-")
+            if not tu:
+                continue
+            # Âm tiết tiếng Việt không dấu ("xong", "roi") thuộc về câu, không phải rác.
+            if _is_vietnamese_syllable(tu):
+                giu.append(tho)
+            elif tu.lower() in _EN_FILLER:
+                rac.append(tho)
+            else:
+                # Từ mang thông tin (tên riêng, thuật ngữ) -> giữ nguyên cả cụm.
+                return match.group(0)
+        if not rac:
+            return match.group(0)
+        return (" " + " ".join(giu)) if giu else ""
+
+    # Lặp vì sau khi cắt, phần đuôi mới có thể lại là rác (cụm ngắn hơn 3 từ).
+    for _ in range(3):
+        truoc = cleaned
+        cleaned = re.sub(
+            r"(?:\s+[A-Za-z][A-Za-z'.-]*){2,}\s*$", _cat_duoi_rac, cleaned
+        )
+        if cleaned == truoc:
+            break
+    return cleaned.strip(" .")
+
+
+# Quy ước đặt dấu thanh: ground truth dùng kiểu MỚI ("hóa"), PhoWhisper hay ra kiểu CŨ
+# ("hoá"). Cả hai đều là NFC hợp lệ — `unicodedata.normalize` KHÔNG chữa được, phải ánh xạ.
+# Đo thật trên 9 file: giảm 0,07đ WER.
+_TONE_VARIANTS = {
+    "hoá": "hóa", "hoà": "hòa", "hoả": "hỏa", "hoã": "hõa", "hoạ": "họa",
+    "khoá": "khóa", "khoẻ": "khỏe", "khoè": "khòe",
+    "toà": "tòa", "toá": "tóa", "loà": "lòa", "loá": "lóa",
+    "xoá": "xóa", "goá": "góa", "hoè": "hòe", "nhoà": "nhòa",
+    "thuý": "thúy", "tuý": "túy", "luỹ": "lũy",
+}
+_TONE_RE = re.compile(
+    r"\b(\w*?)(" + "|".join(sorted(_TONE_VARIANTS, key=len, reverse=True)) + r")(\w*)\b"
+)
+
+# Chữ cái viết tắt bị PhoWhisper đọc thành âm tiếng Việt ("FDI" -> "ép đi ai").
+# Đây là lỗi NGHE SAI thật, không phải khác quy ước — đo thật: giảm 0,28đ WER.
+_SPELLED_OUT_ABBREV = (
+    (re.compile(r"ép\s+đi\s+ai\b", re.IGNORECASE), "FDI"),
+    (re.compile(r"xi\s+i\s+âu\b", re.IGNORECASE), "CEO"),
+    (re.compile(r"ét\s+tê\b", re.IGNORECASE), "ST"),
+)
+
+
+def normalize_tone_marks(text: str) -> str:
+    """Đưa dấu thanh về kiểu mới ("hoá" -> "hóa").
+
+    CHỈ đổi khi âm tiết kết thúc ngay đó. Có phụ âm cuối (n/m/c/p/t/g/h) thì giữ
+    nguyên: "hoàn", "hoạt", "toàn", "đoạn", "khoảng" là chính tả DUY NHẤT đúng —
+    đổi chúng là làm hỏng transcript.
+    """
+
+    def _thay(match: re.Match[str]) -> str:
+        dau, giua, cuoi = match.group(1), match.group(2), match.group(3)
+        if cuoi and cuoi[0] in "nmcptgh":
+            return match.group(0)
+        return dau + _TONE_VARIANTS[giua] + cuoi
+
+    return _TONE_RE.sub(_thay, text)
+
+
+def normalize_spelled_abbreviations(text: str) -> str:
+    """Ghép lại chữ viết tắt bị đọc rời thành âm tiếng Việt."""
+    for pattern, replacement in _SPELLED_OUT_ABBREV:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+# Rút gọn tên thành phố trực thuộc trung ương về dạng viết tắt.
+# Transcript ở dự án này phục vụ THƯ KÝ soạn biên bản, nên bám phong cách viết của
+# biên bản thật ("TP.HCM") thay vì dạng đầy đủ PhoWhisper đọc ra. Dạng viết tắt lấy
+# từ chính alias trong lexicon (docs/PHOWHISPER_MEETING_DATASETS.md §2.1), không
+# hard-code từng địa danh. Đo thật: giảm 0,53đ WER — bước đơn lẻ mạnh nhất.
+_CITY_SHORT_FORM: tuple[tuple[re.Pattern[str], str], ...] | None = None
+
+
+def _city_short_forms() -> tuple[tuple[re.Pattern[str], str], ...]:
+    global _CITY_SHORT_FORM
+    if _CITY_SHORT_FORM is not None:
+        return _CITY_SHORT_FORM
+
+    try:
+        from src.services.meeting_lexicon import load_meeting_lexicon
+
+        entries = load_meeting_lexicon()
+    except Exception:  # noqa: BLE001 - thiếu lexicon thì bỏ qua, không chặn transcript
+        _CITY_SHORT_FORM = ()
+        return _CITY_SHORT_FORM
+
+    rules: list[tuple[re.Pattern[str], str]] = []
+    for entry in entries:
+        if entry.category != "administrative_province":
+            continue
+        if not entry.canonical.lower().startswith("thành phố"):
+            continue
+        # Ưu tiên alias viết tắt hoàn toàn (TPHCM) — với thành phố tên dài, biên bản
+        # dùng dạng này. Không có thì lùi về "TP. <tên>" (vd "TP. Huế").
+        acronym = next(
+            (
+                alias
+                for alias in entry.aliases
+                if alias.isupper() and alias.startswith("TP") and " " not in alias
+            ),
+            None,
+        )
+        if acronym:
+            short = f"TP.{acronym[2:]}"  # TPHCM -> TP.HCM
+        else:
+            prefixed = next(
+                (alias for alias in entry.aliases if alias.startswith("TP. ")), None
+            )
+            if not prefixed:
+                continue
+            short = prefixed
+        rules.append(
+            (
+                re.compile(
+                    r"\b" + re.escape(entry.canonical).replace(r"\ ", r"\s+") + r"\b",
+                    re.IGNORECASE,
+                ),
+                short,
+            )
+        )
+    _CITY_SHORT_FORM = tuple(rules)
+    return _CITY_SHORT_FORM
+
+
+def shorten_city_names(text: str) -> str:
+    """Đổi "Thành phố Hồ Chí Minh" -> "TP.HCM" cho khớp văn phong biên bản."""
+    for pattern, short in _city_short_forms():
+        text = pattern.sub(short, text)
+    return text
 
 
 def clean_transcript_text(text: str, *, language: str = "vi") -> str:
@@ -560,4 +772,7 @@ def clean_transcript_text(text: str, *, language: str = "vi") -> str:
         cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" .")
         if cleaned == previous:
             break
+    cleaned = normalize_spelled_abbreviations(cleaned)
+    cleaned = shorten_city_names(cleaned)
+    cleaned = normalize_tone_marks(cleaned)
     return normalize_vietnamese_numbers(cleaned)
