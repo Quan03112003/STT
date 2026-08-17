@@ -190,10 +190,99 @@ nào sửa được. Hướng xử lý phải khác hẳn (gợi ý, chưa thử
 - Đối chiếu embedding đoạn ngắn với **toàn bộ** các cụm đã có bằng ngưỡng riêng, lỏng hơn
 - Chấp nhận và **cảnh báo trên UI**: lượt dưới ~1,5s có độ tin cậy speaker thấp
 
-### Trạng thái
+### Đã thử hai hướng sửa — cả hai KHÔNG dùng được
 
-Chưa sửa. Ghi lại đây vì đã xác định được nguyên nhân gốc và loại trừ xong các hướng sai —
-lần sau bắt tay vào không phải dò lại từ đầu.
+#### Hướng 1: hạ `min_duration_on` — không có tác dụng
+
+Đưa `min_on`/`min_off` ra thành tham số (đồng thời sửa một lỗi liên quan: bộ lọc
+`>= 0.4` hard-code sau khi sherpa trả về, để cứng thì hạ `min_on` cũng vô nghĩa vì đoạn
+ngắn bị cắt bỏ ngay sau đó). Quét 0,40 → 0,10 trên cả ba file:
+
+| `min_on` | 1 người | 4 người đều | 4 người có D ngắn |
+|---|---|---|---|
+| 0,40 → 0,10 | 1 ✓ | 4 ✓ | **3 ✗ ở MỌI mức** |
+
+Tham số **có** tác dụng — nâng lên 1,20 thì đoạn ngắn biến mất (4 → 1 → 0 đoạn < 1,5s).
+Nhưng hạ xuống thì output **giống hệt**, vì sherpa vốn không tạo ra đoạn nào ngắn hơn
+0,4s trên file này. Hạ ngưỡng lọc không tạo thêm dữ liệu.
+
+Lý do sâu hơn: `min_on` điều khiển bước **cắt**, còn lỗi nằm ở bước **gán nhãn**. Đọc
+diarization thô thấy rõ — sherpa cắt đúng hai đoạn của D, chỉ gán sai.
+
+#### Hướng 2: gán lại đoạn ngắn bằng ngưỡng riêng — đúng nguyên nhân nhưng bất khả thi
+
+Ý tưởng: đoạn dài dựng embedding đại diện mỗi cụm; với đoạn ngắn, tính lại khoảng cách
+tới **tất cả** cụm thay vì nhận nhãn sherpa gán; xa mọi cụm thì tách thành cụm mới.
+
+Đo khoảng cách thật (`probe_doan_ngan`) cho kết quả **rất sạch**:
+
+| Đoạn ngắn | Khoảng cách tới cụm gần nhất |
+|---|---|
+| 13,2s (thuộc thật về A) | **0,354** |
+| 63,0s (thuộc thật về C) | **0,318** |
+| 41,0s (người D) | **0,624** |
+| 72,8s (người D) | **0,630** |
+
+Khoảng trống gấp đôi. Bước gán lại **hoạt động**: file D-ngắn ra đúng **4 speaker**, ổn
+định ở mọi ngưỡng 0,50–0,62.
+
+**Nhưng `_prune_short` phía sau xoá mất D** (nói tổng 1,8s, dưới `max(8s, 4%)`):
+
+| File | Sau gán lại | Sau `_prune_short` |
+|---|---|---|
+| 1 người | 19 cụm | **1** ✓ |
+| 4 người đều | 6 cụm | **4** ✓ |
+| 4 người, D ngắn | **4** ✓ | **3** ✗ |
+
+Thử hạ ngưỡng `_prune_short` để giữ D:
+
+| `min_sec` / `min_ratio` | 1 người | 4 đều | 4 có D |
+|---|---|---|---|
+| 8,0 / 0,04 (hiện tại) | 1 ✓ | 4 ✓ | 3 ✗ |
+| 2,0 / 0,01 | 2 ✗ | 4 ✓ | 3 ✗ |
+| 1,5 / 0,005 | **5 ✗** | 4 ✓ | **4 ✓** |
+
+Cứu được D thì file một người vọt lên 5 cụm. Không có mức nào đúng cả ba.
+
+**Phương án cuối đã thử: miễn `_prune_short` cho cụm mới** (chúng đã có bằng chứng riêng
+là người thật). Đo thì phương án này sụp đổ:
+
+| File | Số cụm mới sinh ra | Khoảng cách của chúng |
+|---|---|---|
+| 1 người | **6** | 0,618 – 0,922 |
+| 4 người đều | 1 | 0,670 |
+| 4 người, D ngắn | 2 | 0,624 – 0,630 |
+
+Khoảng cách của D (0,624–0,630) **nằm trọn trong** dải của file một người (0,618–0,922).
+Cùng dải số, khác bản chất — **không có ngưỡng nào tách được** "người thật nói ngắn" khỏi
+"đoạn nhiễu trong bài giảng một người".
+
+Quét tiếp ngưỡng lên cao xác nhận, và theo chiều tệ hơn dự đoán:
+
+| `nguong_khac_biet` | 1 người | 4 người đều | 4 người có D |
+|---|---|---|---|
+| 0,65 | 3 cụm thừa | 1 | **D mất** |
+| 0,70 | 2 cụm thừa | 0 | **D mất** |
+| 0,80 | 1 cụm thừa | 0 | **D mất** |
+
+Nâng ngưỡng thì **mất D trước**, mà nhiễu ở file một người **vẫn còn**. Thứ tự ngược hẳn
+với thứ cần: không có điểm tách nào theo bất kỳ chiều nào.
+
+### Kết luận
+
+Đây là **giới hạn thật của embedding trên đoạn ~1 giây**, không phải lỗi chọn tham số.
+Một giây audio không mang đủ đặc trưng giọng để phân biệt tin cậy — cùng một khoảng cách
+0,62 có thể là người mới thật, cũng có thể là chính người cũ đổi ngữ điệu.
+
+Không sửa. Code `_tach_doan_ngan` + `probe_doan_ngan` giữ lại để **đo**, production KHÔNG
+gọi — nếu sau này đổi model embedding hoặc có cách tăng độ tin cậy đoạn ngắn thì đo lại
+bằng chính bộ này.
+
+### Hướng còn lại (chưa thử)
+
+**Cảnh báo trên UI** thay vì sửa: lượt dưới ~1,5s đánh dấu "độ tin cậy người nói thấp",
+thư ký biết chỗ cần nghe lại. Không sửa được lỗi nhưng thành thật với giới hạn thật, và
+rẻ hơn hẳn mọi hướng ở trên.
 
 ---
 

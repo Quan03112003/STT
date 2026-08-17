@@ -572,6 +572,113 @@ def _merge_same(segs: list[dict], gap_s: float) -> list[dict]:
     return out
 
 
+def _tach_doan_ngan(
+    segs: list[dict],
+    audio,
+    extractor,
+    nguong_ngan_s: float,
+    nguong_khac_biet: float,
+) -> tuple[list[dict], list[dict]]:
+    """Gán lại nhãn cho đoạn ngắn bằng cách so với embedding TRUNG BÌNH của từng cụm.
+
+    ⚠️ CHỈ DÙNG ĐỂ ĐO — production KHÔNG gọi hàm này. Đã đo và kết luận không dùng được
+    (doc 17 §7): bước gán lại chạy đúng (tìm ra người phát biểu ngắn, file test ra đúng 4
+    speaker), nhưng khoảng cách embedding của "người thật nói ngắn" (0,624-0,630) nằm
+    TRỌN trong dải của "đoạn nhiễu ở file một người" (0,618-0,922) — không ngưỡng nào tách
+    được hai loại đó. Giữ hàm lại để đo lại nếu sau này đổi model embedding.
+
+    Vấn đề đang sửa (đo thật, doc 17 §7): sherpa cắt đúng đoạn của người phát biểu ngắn
+    nhưng gán nhầm sang người nói liền kề — câu "Tôi nhất trí ạ" bị dán vào lượt người
+    khác, thư ký ghi sai người phát biểu.
+
+    Cách làm: các đoạn DÀI (đủ tin cậy) dựng nên embedding đại diện cho từng cụm. Với mỗi
+    đoạn ngắn, tính lại khoảng cách tới TẤT CẢ cụm thay vì nhận nhãn sherpa gán. Nếu đoạn
+    ngắn xa MỌI cụm (khoảng cách nhỏ nhất vẫn > `nguong_khac_biet`) thì đó là dấu hiệu
+    người chưa có trong danh sách -> tách thành cụm mới.
+
+    Chỉ đụng đoạn ngắn; đoạn dài giữ nguyên nhãn sherpa. Trả về (segs mới, nhật ký) —
+    nhật ký để đo, không dùng trong production.
+    """
+    import numpy as np
+
+    if not segs or extractor is None:
+        return segs, []
+
+    dai = [s for s in segs if s["end"] - s["start"] >= nguong_ngan_s]
+    ngan = [s for s in segs if s["end"] - s["start"] < nguong_ngan_s]
+    if not ngan or not dai:
+        return segs, []
+
+    def _emb(s: dict):
+        i0 = max(0, int(s["start"] * SAMPLE_RATE))
+        i1 = min(len(audio), int(s["end"] * SAMPLE_RATE))
+        if i1 - i0 < int(0.2 * SAMPLE_RATE):
+            return None
+        luong = extractor.create_stream()
+        luong.accept_waveform(sample_rate=SAMPLE_RATE, waveform=audio[i0:i1])
+        luong.input_finished()
+        if not extractor.is_ready(luong):
+            return None
+        v = np.asarray(extractor.compute(luong), dtype=np.float32)
+        chuan = float(np.linalg.norm(v))
+        return v / chuan if chuan > 0 else None
+
+    # Embedding đại diện mỗi cụm = trung bình các đoạn dài của cụm đó.
+    tam: dict[str, list] = {}
+    for s in dai:
+        v = _emb(s)
+        if v is not None:
+            tam.setdefault(s["speaker"], []).append(v)
+    dai_dien = {}
+    for sp, ds in tam.items():
+        m = np.mean(np.stack(ds), axis=0)
+        chuan = float(np.linalg.norm(m))
+        if chuan > 0:
+            dai_dien[sp] = m / chuan
+    if not dai_dien:
+        return segs, []
+
+    nhat_ky: list[dict] = []
+    ra: list[dict] = []
+    # Đoạn xa MỌI cụm được gom dần vào các cụm mới: đoạn thứ hai của cùng một người phải
+    # về chung nhãn với đoạn thứ nhất, nếu không một người nói hai câu ngắn sẽ thành hai
+    # "người mới" — đúng lỗi bản đầu tiên mắc phải khi đo.
+    cum_moi: list[tuple[str, "np.ndarray"]] = []
+    for s in segs:
+        if s["end"] - s["start"] >= nguong_ngan_s:
+            ra.append(s)
+            continue
+        v = _emb(s)
+        if v is None:
+            ra.append(s)
+            continue
+        # Cosine distance = 1 - similarity, cả hai vector đã chuẩn hoá.
+        kc = {sp: 1.0 - float(np.dot(v, u)) for sp, u in dai_dien.items()}
+        gan_nhat = min(kc, key=kc.get)
+        if kc[gan_nhat] <= nguong_khac_biet:
+            nhan = gan_nhat
+        else:
+            # So tiếp với các cụm mới đã tạo trước đó trong chính vòng này.
+            nhan = ""
+            for ten_moi, u in cum_moi:
+                if 1.0 - float(np.dot(v, u)) <= nguong_khac_biet:
+                    nhan = ten_moi
+                    break
+            if not nhan:
+                nhan = f"SPEAKER_NEW{len(cum_moi) + 1:02d}"
+                cum_moi.append((nhan, v))
+        nhat_ky.append(
+            {
+                "start": s["start"],
+                "sherpa_gan": s["speaker"],
+                "gan_lai": nhan,
+                "khoang_cach": {k: round(v2, 3) for k, v2 in sorted(kc.items())},
+            }
+        )
+        ra.append({**s, "speaker": nhan})
+    return ra, nhat_ky
+
+
 def _prune_short(segs: list[dict], min_sec: float, min_ratio: float, gap_s: float) -> list[dict]:
     if not segs or (min_sec <= 0 and min_ratio <= 0):
         return segs
@@ -673,12 +780,19 @@ class PhoWhisperGPU:
             raise RuntimeError("cấu hình diarization Modal không hợp lệ")
         self._diar_base = config
 
-    def _engine(self, num_speakers: int, threshold: float, emb_model: str = ""):
+    def _engine(
+        self,
+        num_speakers: int,
+        threshold: float,
+        emb_model: str = "",
+        min_on: float = 0.4,
+        min_off: float = 0.6,
+    ):
         """Dựng engine diarization; `emb_model` rỗng = dùng model production.
 
-        Tham số `emb_model` chỉ để SO SÁNH model (script trong .tmp), production không
-        truyền. Nạp một extractor embedding mất vài giây nên cache theo tên model, tránh
-        nạp lại mỗi lần gọi khi quét nhiều mức ngưỡng trên cùng một model.
+        Tham số `emb_model`, `min_on`, `min_off` chỉ để ĐO (script trong .tmp), production
+        dùng giá trị mặc định. Nạp một extractor embedding mất vài giây nên cache theo tên
+        model, tránh nạp lại mỗi lần gọi khi quét nhiều mức trên cùng một model.
         """
         import sherpa_onnx
 
@@ -703,8 +817,8 @@ class PhoWhisperGPU:
                 num_clusters=n,
                 threshold=threshold,
             ),
-            min_duration_on=0.4,
-            min_duration_off=0.6,
+            min_duration_on=min_on,
+            min_duration_off=min_off,
         )
         return sherpa_onnx.OfflineSpeakerDiarization(config)
 
@@ -1154,9 +1268,11 @@ class PhoWhisperGPU:
         merge_gap_s: float,
         on_pt,
         emb_model: str = "",
+        min_on: float = 0.4,
+        min_off: float = 0.6,
     ):
         t0 = time.perf_counter()
-        engine = self._engine(num_speakers, threshold, emb_model)
+        engine = self._engine(num_speakers, threshold, emb_model, min_on, min_off)
         diar_audio = prepare_audio_for_diarization(audio)
 
         def _cb(done: int, total: int) -> int:
@@ -1172,7 +1288,9 @@ class PhoWhisperGPU:
                 "end": float(r.end),
             }
             for r in raw
-            if float(r.end) - float(r.start) >= 0.4
+            # Lọc theo chính min_on: để cứng 0.4 thì hạ min_on xuống cũng vô nghĩa,
+            # vì đoạn ngắn sherpa vừa tách ra sẽ bị cắt bỏ ngay tại đây.
+            if float(r.end) - float(r.start) >= min_on
         ]
         segs = _merge_same(segs, merge_gap_s)
         fixed = num_speakers is not None and num_speakers >= 1
@@ -1257,6 +1375,8 @@ class PhoWhisperGPU:
         hotwords: str,
         language: str = "vi",
         emb_model: str = "",
+        min_on: float = 0.4,
+        min_off: float = 0.6,
     ):
         from faster_whisper.audio import decode_audio
 
@@ -1296,6 +1416,8 @@ class PhoWhisperGPU:
                 merge_gap_s,
                 dat("diarize"),
                 emb_model,
+                min_on,
+                min_off,
             )
             # Stream progress while waiting
             while not (fut_stt.done() and fut_diar.done()):
@@ -1346,6 +1468,56 @@ class PhoWhisperGPU:
         }
 
     @modal.method()
+    def probe_doan_ngan(
+        self,
+        audio_bytes: bytes,
+        cluster_threshold: float = DIAR_CLUSTER_THRESHOLD,
+        nguong_ngan_s: float = 1.5,
+        nguong_khac_biet: float = 0.5,
+    ) -> dict:
+        """Đo khoảng cách embedding của từng đoạn ngắn tới mọi cụm.
+
+        Chỉ để CHẨN ĐOÁN, production không gọi: cần biết đoạn ngắn thật sự nằm đâu trong
+        không gian embedding trước khi quyết ngưỡng gán lại — chọn ngưỡng mò rồi đo sau
+        là cách chắc chắn tự lừa mình.
+        """
+        import sherpa_onnx
+        from faster_whisper.audio import decode_audio
+
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+        audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+        diar_audio = prepare_audio_for_diarization(audio)
+
+        engine = self._engine(-1, cluster_threshold)
+        raw = engine.process(diar_audio).sort_by_start_time()
+        segs = [
+            {
+                "speaker": f"SPEAKER_{int(r.speaker):02d}",
+                "start": float(r.start),
+                "end": float(r.end),
+            }
+            for r in raw
+            if float(r.end) - float(r.start) >= 0.4
+        ]
+
+        extractor = sherpa_onnx.SpeakerEmbeddingExtractor(
+            sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+                model=EMB_MODEL, num_threads=8
+            )
+        )
+        moi_segs, nhat_ky = _tach_doan_ngan(
+            segs, diar_audio, extractor, nguong_ngan_s, nguong_khac_biet
+        )
+        return {
+            "segs_goc": segs,
+            "nhat_ky": nhat_ky,
+            "so_speaker_goc": len({s["speaker"] for s in segs}),
+            "so_speaker_sau": len({s["speaker"] for s in moi_segs}),
+        }
+
+    @modal.method()
     def probe_context(self, audio_bytes: bytes, hotwords: str = "") -> dict:
         from faster_whisper.audio import decode_audio
 
@@ -1389,6 +1561,8 @@ class PhoWhisperGPU:
         hotwords: str = "",
         language: str = "vi",
         emb_model: str = "",
+        min_on: float = 0.4,
+        min_off: float = 0.6,
     ):
         yield from self._pipeline(
             audio_bytes,
@@ -1399,6 +1573,8 @@ class PhoWhisperGPU:
             hotwords,
             language,
             emb_model,
+            min_on,
+            min_off,
         )
 
 
