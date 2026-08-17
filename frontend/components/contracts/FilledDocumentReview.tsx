@@ -4,9 +4,8 @@
  * Màn HITL #2 — xem lại 1 lần "điền tự động", sửa tay hoặc chọn Top-5 candidate cho từng
  * trường, rồi xuất `.docx`. Xem docs/planning/contract_autofill_plan.md §2.4/§2.5.
  *
- * Điểm vào: `VoiceAiPanel` (mục "Tạo tài liệu từ mẫu") tạo fill xong sẽ điều hướng tới
- * `/dashboard/contracts?filledId=...`, route đó (qua `ContractsPageContent`) render
- * component này với `filledDocumentId` lấy từ query string.
+ * Điểm vào: `VoiceAiPanel` hoặc `MeetingWorkspace` tạo fill xong sẽ điều hướng tới
+ * `/dashboard/contracts?filledId=...`.
  */
 
 import { useEffect, useState } from "react";
@@ -39,10 +38,10 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
   const [dangXuat, setDangXuat] = useState(false);
   const [urlTaiVe, setUrlTaiVe] = useState<string | null>(null);
 
-  // Toàn bộ trường của 1 filled_document luôn cùng 1 audio_job (source_type='audio_job',
-  // xem plan §0) — dùng CHUNG một hook cho mọi nút "Nghe lại", không phải 1 hook/trường.
+  // Hook hiện phát URL của audio_job. Meeting dùng endpoint recording riêng nên tạm ẩn
+  // "Nghe lại" thay vì gọi nhầm URL; việc duyệt/điền/xuất biên bản không phụ thuộc audio.
   const { phatDoan, doanDangPhat, dangTai: dangTaiAudio } = useAudioSnippet(
-    filled?.source_id ?? "",
+    filled?.source_type === "audio_job" ? filled.source_id : "",
   );
 
   async function taiLai() {
@@ -130,7 +129,9 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
   return (
     <section className="filled-document-review">
       <header className="filled-document-review-head">
-        <span className="eyebrow">XEM LẠI HỢP ĐỒNG</span>
+        <span className="eyebrow">
+          {filled.source_type === "meeting" ? "XEM LẠI BIÊN BẢN" : "XEM LẠI HỢP ĐỒNG"}
+        </span>
         <h3>{filled.status === "exported" ? "Đã xuất file" : "Xác nhận từng trường trước khi xuất"}</h3>
       </header>
 
@@ -138,7 +139,7 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
 
       <div className="filled-document-fields">
         {filled.fields.map((field) => {
-          const doan = phamViNgheLai(field);
+          const doan = filled.source_type === "audio_job" ? phamViNgheLai(field) : null;
           const dangPhat =
             doan !== null &&
             doanDangPhat !== null &&

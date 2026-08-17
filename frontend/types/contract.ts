@@ -87,7 +87,7 @@ export interface FilledDocument {
 
 export interface CreateFillRequest {
   template_id: string;
-  source_type: "audio_job";
+  source_type: "audio_job" | "meeting";
   source_id: string;
 }
 
