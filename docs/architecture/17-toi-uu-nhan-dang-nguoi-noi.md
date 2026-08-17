@@ -121,12 +121,88 @@ trong 0,78–0,84, lần sau muốn đổi thì phải đo lại rồi mới s�
 
 ---
 
-## 6. Việc còn lại (chưa làm)
+## 6. Đổi model embedding — ĐÃ ĐO, KẾT LUẬN GIỮ NGUYÊN
+
+Tên model hiện tại có đuôi `zh-cn` nên doc 13 §1c xếp nó là nguyên nhân ảnh hưởng độ
+chính xác. **Đo thật thì ngược lại: nó là bản tốt nhất trong các ứng viên.**
+
+Thử 3 bản VoxCeleb (Anh / đa ngôn ngữ), đều **nhỏ hơn** bản hiện tại. Không xét bản
+tiếng Trung nào khác — dự án chỉ phục vụ họp tiếng Việt có chêm tiếng Anh.
+
+| Model | Cỡ | Ngưỡng đúng cả hai chiều |
+|---|---|---|
+| **eres2net `zh-cn` (hiện tại)** | 37,8 MB | **0,78 và 0,84** ✅ |
+| `campplus_sv_en_voxceleb` | 28,2 MB | không có |
+| `wespeaker_CAM++_LM` | 27,9 MB | không có |
+| `wespeaker_resnet34_LM` | 25,3 MB | không có |
+
+Cả 3 bản VoxCeleb **dồn hội thoại 4 người xuống 1–2 speaker ở mọi ngưỡng**.
+
+⚠️ **Bẫy phải nhớ**: `wespeaker_resnet34_LM` cho kết quả đúng ở **cả 6 mức** trên file 1
+người — trông như model tốt nhất bảng. Thực ra nó gộp mọi thứ làm một, và chính nó dồn 4
+người xuống 2. Nhìn một chiều là chọn đúng bản tệ nhất.
+
+Bài học chung: **đuôi tên file không nói lên chất lượng**. `zh-cn` là tập huấn luyện, còn
+đặc trưng giọng nói phần lớn độc lập ngôn ngữ.
+
+---
+
+## 7. Lỗi CHƯA sửa được: người phát biểu ngắn bị gán nhầm
+
+Phát hiện khi dựng file kiểm thử chiều thứ ba — họp 4 người, trong đó **người D là người
+thật nhưng chỉ nói 2 câu ngắn** ("Tôi nhất trí ạ", "Tôi xin ghi nhận").
+
+Kết quả ở ngưỡng production 0,80: **3 speaker thay vì 4**. Nặng hơn bỏ sót — câu của D bị
+**dán vào lượt của người A**:
+
+```
+40.9s  12.0s SPEAKER_00 | tội nhất trí ạ vậy chúng ta thống nhất phương án nâng cấp...
+                          ^^^^^^^^^^^^^^ câu của D, bị gán cho A
+```
+
+Thư ký soạn biên bản sẽ ghi **sai người phát biểu**.
+
+### Đã loại trừ được ba giả thuyết
+
+| Giả thuyết | Cách kiểm chứng | Kết quả |
+|---|---|---|
+| Do ngưỡng gộp cụm | Quét 0,30 → 0,90 | **3 speaker ở MỌI mức** → không phải ngưỡng |
+| Do `_prune_short` gộp người nói ít | Ép `num_speakers=4` (nhánh này dùng `_renumber`, bỏ qua `_prune_short`) | **Vẫn 3 speaker** → không phải `_prune_short` |
+| Sherpa không tách được đoạn của D | Đọc `diarization` thô | **Có tách đúng vị trí**, chỉ gán nhầm nhãn |
+
+### Nguyên nhân gốc
+
+Diarization thô có đoạn riêng đúng chỗ D nói:
+
+```
+41.0 - 42.0  SPEAKER_00   <- "Tôi nhất trí ạ", dài 1,0s
+72.8 - 73.7  SPEAKER_00   <- "Tôi xin ghi nhận", dài 0,9s
+```
+
+Đoạn dài **~1 giây**. Embedding tính trên đoạn quá ngắn thì nhiễu, không đủ đặc trưng
+giọng, nên bị hút về cụm gần nhất thay vì thành cụm riêng.
+
+Đây là **giới hạn của phương pháp**, không phải lỗi chọn tham số — nên không có tham số
+nào sửa được. Hướng xử lý phải khác hẳn (gợi ý, chưa thử):
+
+- Hạ `min_duration_on` để sherpa tính embedding trên cửa sổ nhỏ hơn — nhưng dễ làm hỏng
+  các ca đang đúng, phải đo lại cả ba chiều
+- Đối chiếu embedding đoạn ngắn với **toàn bộ** các cụm đã có bằng ngưỡng riêng, lỏng hơn
+- Chấp nhận và **cảnh báo trên UI**: lượt dưới ~1,5s có độ tin cậy speaker thấp
+
+### Trạng thái
+
+Chưa sửa. Ghi lại đây vì đã xác định được nguyên nhân gốc và loại trừ xong các hướng sai —
+lần sau bắt tay vào không phải dò lại từ đầu.
+
+---
+
+## 8. Việc còn lại
 
 | Việc | Vì sao chưa làm |
 |---|---|
-| Đổi model embedding `zh-cn` sang bản đa ngôn ngữ | Đã dò được 4 ứng viên **nhỏ hơn** bản hiện tại (37,8 MB): `campplus_sv_zh_en` 27,0 MB · `wespeaker_resnet34_LM` 25,3 MB · `campplus_sv_en_voxceleb` 28,2 MB · `wespeaker_CAM++_LM` 27,9 MB. Cần thêm tham số `emb_model` vào Modal class mới so được — chưa làm |
-| Chỉ diarize vùng có tiếng nói (doc 13 bước 2) | Là tối ưu **tốc độ**; sau khi sửa ngưỡng thì độ chính xác mới là ưu tiên |
+| Người phát biểu ngắn bị gán nhầm (§7) | Đã tìm ra nguyên nhân gốc, cần hướng khác hẳn — không phải chỉnh tham số |
+| Chỉ diarize vùng có tiếng nói (doc 13 bước 2) | Là tối ưu **tốc độ**; độ chính xác đang là ưu tiên |
 | Đo trên file họp thật nhiều người | **Thiếu dữ liệu** — chưa có file nào biết chắc số người. File tổng hợp chỉ là thay thế tạm |
 
 ### Giới hạn của kết luận này

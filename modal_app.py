@@ -107,6 +107,38 @@ EMB_URL = (
 # Mức 0,72 cũ nằm ngoài khoảng, sinh ra một "người thứ hai" không có thật trên biên bản.
 DIAR_CLUSTER_THRESHOLD = 0.80
 
+# Model embedding: ĐÃ ĐO và GIỮ NGUYÊN bản hiện tại (2026-08-17).
+#
+# Tên file có đuôi `zh-cn` nên trông như chọn sai cho dự án tiếng Việt. Đã thử thay bằng
+# 3 bản VoxCeleb (Anh/đa ngôn ngữ), đều NHỎ hơn, quét 6 mức ngưỡng × 2 file có đáp án:
+#
+#   model                     cỡ      ngưỡng đúng cả hai chiều
+#   ------------------------- ------- ------------------------
+#   eres2net zh-cn (hiện tại) 37,8 MB  0,78 và 0,84       <- GIỮ
+#   campplus_sv_en_voxceleb   28,2 MB  không có
+#   wespeaker_CAM++_LM        27,9 MB  không có
+#   wespeaker_resnet34_LM     25,3 MB  không có
+#
+# Cả 3 bản VoxCeleb dồn hội thoại 4 người xuống 1-2 ở MỌI ngưỡng. `wespeaker_resnet34`
+# trông đẹp trên file 1 người (đúng ở cả 6 mức) nhưng chỉ vì nó gộp mọi thứ — nhìn một
+# chiều là chọn nhầm đúng bản tệ nhất. Chi tiết: docs/architecture/17.
+#
+# Dict giữ lại để đo lại khi có file họp thật nhiều người; production luôn dùng EMB_MODEL.
+EMB_UNG_VIEN: dict[str, str] = {
+    "zh": "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",  # production
+    "campp_vox": "3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+    "wesp_campp": "wespeaker_en_voxceleb_CAM++_LM.onnx",
+    "wesp_resnet34": "wespeaker_en_voxceleb_resnet34_LM.onnx",
+}
+EMB_BASE_URL = (
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models"
+)
+
+
+def duong_dan_emb(ten: str) -> str:
+    """Đường dẫn model embedding theo tên ngắn; tên lạ thì rơi về bản production."""
+    return f"{DIAR_DIR}/{EMB_UNG_VIEN.get(ten, EMB_UNG_VIEN['zh'])}"
+
 
 def _tai_whisper() -> None:
     from faster_whisper import WhisperModel
@@ -118,9 +150,12 @@ def _tai_whisper() -> None:
 def _tai_diarization() -> None:
     out = Path(DIAR_DIR)
     out.mkdir(parents=True, exist_ok=True)
-    emb = Path(EMB_MODEL)
-    if not emb.is_file():
-        urllib.request.urlretrieve(EMB_URL, emb)
+    # Tải cả các ứng viên để so được model mà không phải build lại image. Tổng thêm
+    # ~80 MB, nằm trong image Modal chứ không vào repo.
+    for ten_file in EMB_UNG_VIEN.values():
+        dich = out / ten_file
+        if not dich.is_file():
+            urllib.request.urlretrieve(f"{EMB_BASE_URL}/{ten_file}", dich)
     seg = Path(SEG_MODEL)
     if not seg.is_file():
         archive = out / "seg.tar.bz2"
@@ -638,13 +673,32 @@ class PhoWhisperGPU:
             raise RuntimeError("cấu hình diarization Modal không hợp lệ")
         self._diar_base = config
 
-    def _engine(self, num_speakers: int, threshold: float):
+    def _engine(self, num_speakers: int, threshold: float, emb_model: str = ""):
+        """Dựng engine diarization; `emb_model` rỗng = dùng model production.
+
+        Tham số `emb_model` chỉ để SO SÁNH model (script trong .tmp), production không
+        truyền. Nạp một extractor embedding mất vài giây nên cache theo tên model, tránh
+        nạp lại mỗi lần gọi khi quét nhiều mức ngưỡng trên cùng một model.
+        """
         import sherpa_onnx
 
         n = num_speakers if num_speakers and num_speakers >= 1 else -1
+        if emb_model:
+            kho = getattr(self, "_emb_cache", None)
+            if kho is None:
+                kho = self._emb_cache = {}
+            emb = kho.get(emb_model)
+            if emb is None:
+                emb = kho[emb_model] = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+                    model=duong_dan_emb(emb_model),
+                    num_threads=8,
+                )
+        else:
+            emb = self._diar_base.embedding
+
         config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
             segmentation=self._diar_base.segmentation,
-            embedding=self._diar_base.embedding,
+            embedding=emb,
             clustering=sherpa_onnx.FastClusteringConfig(
                 num_clusters=n,
                 threshold=threshold,
@@ -1092,9 +1146,17 @@ class PhoWhisperGPU:
             ],
         )
 
-    def _chay_diarize(self, audio, num_speakers: int, threshold: float, merge_gap_s: float, on_pt):
+    def _chay_diarize(
+        self,
+        audio,
+        num_speakers: int,
+        threshold: float,
+        merge_gap_s: float,
+        on_pt,
+        emb_model: str = "",
+    ):
         t0 = time.perf_counter()
-        engine = self._engine(num_speakers, threshold)
+        engine = self._engine(num_speakers, threshold, emb_model)
         diar_audio = prepare_audio_for_diarization(audio)
 
         def _cb(done: int, total: int) -> int:
@@ -1194,6 +1256,7 @@ class PhoWhisperGPU:
         merge_gap_s: float,
         hotwords: str,
         language: str = "vi",
+        emb_model: str = "",
     ):
         from faster_whisper.audio import decode_audio
 
@@ -1232,6 +1295,7 @@ class PhoWhisperGPU:
                 cluster_threshold,
                 merge_gap_s,
                 dat("diarize"),
+                emb_model,
             )
             # Stream progress while waiting
             while not (fut_stt.done() and fut_diar.done()):
@@ -1324,6 +1388,7 @@ class PhoWhisperGPU:
         merge_gap_s: float = 0.8,
         hotwords: str = "",
         language: str = "vi",
+        emb_model: str = "",
     ):
         yield from self._pipeline(
             audio_bytes,
@@ -1333,6 +1398,7 @@ class PhoWhisperGPU:
             merge_gap_s,
             hotwords,
             language,
+            emb_model,
         )
 
 
