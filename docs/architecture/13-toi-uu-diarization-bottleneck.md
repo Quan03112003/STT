@@ -27,13 +27,18 @@ diarization và bị GIL cản — xem §5.
 Hai bước vẫn chạy song song, nên `wall ≈ max(diarize, stt)`. Nhưng vế lớn hơn **đã đổi**:
 giờ là STT. Diarization xong trước rồi ngồi chờ STT, chứ không phải ngược lại.
 
-**Thời gian thật người dùng phải chờ** (file họp 28,3 phút, đo qua đường production):
+**Thời gian thật người dùng phải chờ** — đo qua đường production, hai file:
 
-| | Giá trị |
-|---|---|
-| Tổng thời gian chờ | **402,6s ≈ 6 phút 43 giây** (0,24× realtime) |
-| Diarization xong ở | giây 299 — lúc đó STT mới **54%** |
-| Còn phải chờ thêm | **168s ≈ 2 phút 48** (36% tổng thời gian) |
+| File | STT | Diarization | Wall | STT chậm hơn |
+|---|---|---|---|---|
+| IOT-NQU 14,6 phút | 233,0s (0,265×) | 121,7s (0,138×) | **233,2s** | 1,9 lần |
+| Họp 28,3 phút | 434,5s (0,256×) | 274,3s (0,161×) | **434,8s** | 1,6 lần |
+
+⚠️ **Dao động giữa các lần chạy ~8%**: cùng file 28 phút, cùng cấu hình, hai lần đo ra
+402,6s và 434,8s. GPU T4 dùng chung nên mọi con số dưới đây là **một lần đo cụ thể**,
+không phải hằng số. Dải thực tế cho file 28 phút: **6,7 – 7,2 phút**.
+
+Mọi kết luận trong tài liệu này chỉ dựa vào chênh lệch **lớn hơn ngưỡng dao động đó**.
 
 Chi tiết và bằng chứng GIL: §5d.
 
@@ -265,8 +270,11 @@ chờ thêm **~2 phút 48** nữa cho một file 28 phút.
 
 **Ước tính nếu tách được diarization sang tiến trình riêng** (bỏ tranh chấp GIL): STT chạy
 ở tốc độ pha 2 suốt cả file → `100 / 0,27 ≈ 370s`, và diarization chạy song song thật sự
-→ wall ≈ **370s** thay vì 402,6s. Tiết kiệm ~8%. Không nhiều — nút cổ chai thật vẫn là bản
-thân tốc độ STT, không phải tranh chấp.
+→ wall ≈ **370s** thay vì 402,6s.
+
+Tiết kiệm ~8% — **đúng bằng biên dao động giữa các lần chạy** (§0). Nghĩa là lợi ích của
+việc đổi kiến trúc nằm trong nhiễu đo, không đáng làm. Nút cổ chai thật vẫn là bản thân
+tốc độ STT, không phải tranh chấp GIL.
 
 ### 5c. Bốn giả thuyết đã bị đo bác bỏ
 
