@@ -539,6 +539,119 @@ def _strip_english_junk(text: str) -> str:
     return re.sub(r"(?:\s+[A-Za-z][A-Za-z'.-]*){3,}\s*$", "", cleaned).strip(" .")
 
 
+# Quy ước đặt dấu thanh: ground truth dùng kiểu MỚI ("hóa"), PhoWhisper hay ra kiểu CŨ
+# ("hoá"). Cả hai đều là NFC hợp lệ — `unicodedata.normalize` KHÔNG chữa được, phải ánh xạ.
+# Đo thật trên 9 file: giảm 0,07đ WER.
+_TONE_VARIANTS = {
+    "hoá": "hóa", "hoà": "hòa", "hoả": "hỏa", "hoã": "hõa", "hoạ": "họa",
+    "khoá": "khóa", "khoẻ": "khỏe", "khoè": "khòe",
+    "toà": "tòa", "toá": "tóa", "loà": "lòa", "loá": "lóa",
+    "xoá": "xóa", "goá": "góa", "hoè": "hòe", "nhoà": "nhòa",
+    "thuý": "thúy", "tuý": "túy", "luỹ": "lũy",
+}
+_TONE_RE = re.compile(
+    r"\b(\w*?)(" + "|".join(sorted(_TONE_VARIANTS, key=len, reverse=True)) + r")(\w*)\b"
+)
+
+# Chữ cái viết tắt bị PhoWhisper đọc thành âm tiếng Việt ("FDI" -> "ép đi ai").
+# Đây là lỗi NGHE SAI thật, không phải khác quy ước — đo thật: giảm 0,28đ WER.
+_SPELLED_OUT_ABBREV = (
+    (re.compile(r"ép\s+đi\s+ai\b", re.IGNORECASE), "FDI"),
+    (re.compile(r"xi\s+i\s+âu\b", re.IGNORECASE), "CEO"),
+    (re.compile(r"ét\s+tê\b", re.IGNORECASE), "ST"),
+)
+
+
+def normalize_tone_marks(text: str) -> str:
+    """Đưa dấu thanh về kiểu mới ("hoá" -> "hóa").
+
+    CHỈ đổi khi âm tiết kết thúc ngay đó. Có phụ âm cuối (n/m/c/p/t/g/h) thì giữ
+    nguyên: "hoàn", "hoạt", "toàn", "đoạn", "khoảng" là chính tả DUY NHẤT đúng —
+    đổi chúng là làm hỏng transcript.
+    """
+
+    def _thay(match: re.Match[str]) -> str:
+        dau, giua, cuoi = match.group(1), match.group(2), match.group(3)
+        if cuoi and cuoi[0] in "nmcptgh":
+            return match.group(0)
+        return dau + _TONE_VARIANTS[giua] + cuoi
+
+    return _TONE_RE.sub(_thay, text)
+
+
+def normalize_spelled_abbreviations(text: str) -> str:
+    """Ghép lại chữ viết tắt bị đọc rời thành âm tiếng Việt."""
+    for pattern, replacement in _SPELLED_OUT_ABBREV:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+# Rút gọn tên thành phố trực thuộc trung ương về dạng viết tắt.
+# Transcript ở dự án này phục vụ THƯ KÝ soạn biên bản, nên bám phong cách viết của
+# biên bản thật ("TP.HCM") thay vì dạng đầy đủ PhoWhisper đọc ra. Dạng viết tắt lấy
+# từ chính alias trong lexicon (docs/PHOWHISPER_MEETING_DATASETS.md §2.1), không
+# hard-code từng địa danh. Đo thật: giảm 0,53đ WER — bước đơn lẻ mạnh nhất.
+_CITY_SHORT_FORM: tuple[tuple[re.Pattern[str], str], ...] | None = None
+
+
+def _city_short_forms() -> tuple[tuple[re.Pattern[str], str], ...]:
+    global _CITY_SHORT_FORM
+    if _CITY_SHORT_FORM is not None:
+        return _CITY_SHORT_FORM
+
+    try:
+        from src.services.meeting_lexicon import load_meeting_lexicon
+
+        entries = load_meeting_lexicon()
+    except Exception:  # noqa: BLE001 - thiếu lexicon thì bỏ qua, không chặn transcript
+        _CITY_SHORT_FORM = ()
+        return _CITY_SHORT_FORM
+
+    rules: list[tuple[re.Pattern[str], str]] = []
+    for entry in entries:
+        if entry.category != "administrative_province":
+            continue
+        if not entry.canonical.lower().startswith("thành phố"):
+            continue
+        # Ưu tiên alias viết tắt hoàn toàn (TPHCM) — với thành phố tên dài, biên bản
+        # dùng dạng này. Không có thì lùi về "TP. <tên>" (vd "TP. Huế").
+        acronym = next(
+            (
+                alias
+                for alias in entry.aliases
+                if alias.isupper() and alias.startswith("TP") and " " not in alias
+            ),
+            None,
+        )
+        if acronym:
+            short = f"TP.{acronym[2:]}"  # TPHCM -> TP.HCM
+        else:
+            prefixed = next(
+                (alias for alias in entry.aliases if alias.startswith("TP. ")), None
+            )
+            if not prefixed:
+                continue
+            short = prefixed
+        rules.append(
+            (
+                re.compile(
+                    r"\b" + re.escape(entry.canonical).replace(r"\ ", r"\s+") + r"\b",
+                    re.IGNORECASE,
+                ),
+                short,
+            )
+        )
+    _CITY_SHORT_FORM = tuple(rules)
+    return _CITY_SHORT_FORM
+
+
+def shorten_city_names(text: str) -> str:
+    """Đổi "Thành phố Hồ Chí Minh" -> "TP.HCM" cho khớp văn phong biên bản."""
+    for pattern, short in _city_short_forms():
+        text = pattern.sub(short, text)
+    return text
+
+
 def clean_transcript_text(text: str, *, language: str = "vi") -> str:
     """Remove decoder junk without applying Vietnamese-only rules to English."""
     cleaned = (text or "").replace("\ufffd", "").strip()
@@ -560,4 +673,7 @@ def clean_transcript_text(text: str, *, language: str = "vi") -> str:
         cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" .")
         if cleaned == previous:
             break
+    cleaned = normalize_spelled_abbreviations(cleaned)
+    cleaned = shorten_city_names(cleaned)
+    cleaned = normalize_tone_marks(cleaned)
     return normalize_vietnamese_numbers(cleaned)

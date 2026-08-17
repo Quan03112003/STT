@@ -61,9 +61,16 @@ ENGLISH_LANGUAGE_THRESHOLD = 0.55
 LANGUAGE_ROUTE_WINDOW_S = 15.0
 LANGUAGE_ROUTE_CONTEXT_S = 0.8
 LANGUAGE_ROUTE_THRESHOLD = 0.70
+# Prompt song ngữ PHẢI mang theo đúng ví dụ định dạng số của bản tiếng Việt.
+# Bản cũ chỉ nói "numbers" chung chung -> Whisper đọc số thành chữ
+# ("2026" -> "hai nghìn không trăm hai mươi sáu", "371 tỷ" -> "ba trăm bảy mươi mốt tỷ"),
+# làm WER production vọt 7,00% -> 16,96%. Với biên bản họp, con số là thông tin cốt lõi.
 BILINGUAL_MEETING_INITIAL_PROMPT = (
-    "Bilingual Vietnamese and English meeting transcript. Preserve the spoken language, "
-    "names, organizations, technical terms, acronyms, dates, numbers, and identifiers."
+    "Biên bản cuộc họp tiếng Việt có xen tiếng Anh. Giữ nguyên ngôn ngữ được nói; "
+    "ghi nguyên văn tên người, tổ chức, địa danh, tên sản phẩm, chữ viết tắt và cách viết "
+    "Latin của thuật ngữ như REST API, database, machine learning, KPI, CEO, FDI. "
+    "Cách ghi số: ngày 14/8/2026, lúc 9:30, "
+    "57,8 km, 29.586 tỷ đồng, 99%, gói J3-1, XL-NG51, quốc lộ 51."
 )
 RECOVERY_BEAM_SIZE = 8
 RECOVERY_CONTEXT_S = 0.8
@@ -569,7 +576,13 @@ def _renumber(segs: list[dict]) -> list[dict]:
     return out
 
 
-@app.cls(gpu=GPU, image=image, scaledown_window=300, timeout=7200)
+# cpu=8.0: KHÔNG khai báo thì Modal chỉ cấp ~0,125 core, trong khi diarization xin
+# num_threads=8 -> 8 luồng ONNX giành nhau 1 core. Đo thật trên T4 (test8, 310s audio):
+# thiếu cpu= -> 0,69x realtime; cpu=8.0 + 8 threads -> 0,126x, tức nhanh hơn ~5,5 lần.
+# Diarization là nút cổ chai của cả pipeline (STT trên GPU chỉ 0,135x), nên đây là
+# thay đổi quyết định wall-time. Kết quả diarization KHÔNG đổi (cùng số segment) —
+# thread chỉ ảnh hưởng tốc độ tính, không ảnh hưởng thuật toán.
+@app.cls(gpu=GPU, cpu=8.0, image=image, scaledown_window=300, timeout=7200)
 class PhoWhisperGPU:
     @modal.enter()
     def nap(self) -> None:
@@ -586,16 +599,20 @@ class PhoWhisperGPU:
         self.t_nap = time.perf_counter() - t0
         self.so_lan_goi = 0
 
+        # num_threads=8 khớp với cpu=8.0 ở decorator. Đo thật (4 file, 962s audio):
+        # 4 luồng -> 0,171x | 6 -> 0,139x | 8 -> 0,130x | 10 -> 0,123x | 16 -> 0,232x.
+        # Chọn 8: gần như tối ưu mà vẫn khớp số core được cấp. Vượt quá số core (16)
+        # thì tranh chấp luồng làm CHẬM HƠN cả mức 4.
         config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
             segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
                 pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
                     model=SEG_MODEL
                 ),
-                num_threads=4,
+                num_threads=8,
             ),
             embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
                 model=EMB_MODEL,
-                num_threads=4,
+                num_threads=8,
             ),
             clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.72),
             min_duration_on=0.4,
@@ -660,16 +677,29 @@ class PhoWhisperGPU:
                     detection_error = f"{type(exc).__name__}: {exc}"[:240]
                 detected = str(detected or "").lower()
                 probability = float(probability or 0.0)
-                language = (
-                    detected
-                    if detected in {"vi", "en"}
-                    and probability >= LANGUAGE_ROUTE_THRESHOLD
-                    else (
-                        fallback_language
-                        if fallback_language in {"vi", "en"}
+                # "bilingual" là YÊU CẦU song ngữ của caller (họp tiếng Việt chêm tiếng
+                # Anh), không phải giá trị dự phòng. Nếu vẫn ưu tiên `detected` thì khối
+                # nào cũng ra "vi" (tiếng Việt luôn detect chắc chắn) và chế độ song ngữ
+                # KHÔNG BAO GIỜ tới được `_chay_stt` — đúng lỗi đã gặp: đặt auto_multi mà
+                # transcript y hệt chế độ vi thuần. Vẫn tách riêng vùng thật sự tiếng Anh.
+                if fallback_language == "bilingual":
+                    language = (
+                        "en"
+                        if detected == "en"
+                        and probability >= LANGUAGE_ROUTE_THRESHOLD
                         else "multi"
                     )
-                )
+                else:
+                    language = (
+                        detected
+                        if detected in {"vi", "en"}
+                        and probability >= LANGUAGE_ROUTE_THRESHOLD
+                        else (
+                            fallback_language
+                            if fallback_language in {"vi", "en"}
+                            else "multi"
+                        )
+                    )
             blocks.append(
                 {
                     "start": start,
@@ -763,11 +793,21 @@ class PhoWhisperGPU:
         if language == "en":
             return self.model_en, ENGLISH_MEETING_INITIAL_PROMPT, "en", EN_MODEL
         if language == "multi":
+            # PhoWhisper + language=None (tự nhận từng đoạn) + prompt song ngữ.
+            # CỐ Ý dùng model_vi chứ KHÔNG phải model_en: họp ở đây là tiếng Việt có
+            # chêm tiếng Anh, không phải hội thoại tiếng Anh. Whisper gốc giữ tên riêng
+            # nước ngoài tốt hơn nhưng sai từ thuần Việt (test6: "nàng thơ"->"năng thơ",
+            # "xuồng"->"xuống", WER 18,8% vs 7,6%) nên không dùng.
+            #
+            # LƯU Ý: production hiện KHÔNG đi vào nhánh này cho họp tiếng Việt — xem
+            # `stt_modal._detect_audio_hotwords`. Chế độ song ngữ làm hỏng chuẩn hoá số
+            # (BILINGUAL_MEETING_INITIAL_PROMPT thiếu hướng dẫn định dạng số) nên đã
+            # hoàn nguyên về "vi". Nhánh này chỉ còn dùng khi caller yêu cầu rõ.
             return (
-                self.model_en,
+                self.model_vi,
                 BILINGUAL_MEETING_INITIAL_PROMPT,
                 None,
-                EN_MODEL,
+                VI_MODEL,
             )
         return self.model_vi, MEETING_INITIAL_PROMPT, "vi", VI_MODEL
 

@@ -61,6 +61,26 @@ def _detect_audio_hotwords(
     except Exception as exc:
         logger.warning("Modal context probe thất bại, tiếp tục không auto-context: %s", exc)
         return sanitize_hotwords(existing), "vi", {}
+    # GIỮ "vi" cho họp tiếng Việt — ĐÃ THỬ "bilingual" và PHẢI HOÀN NGUYÊN.
+    #
+    # Đo qua đúng đường production (`.tmp/verify_production.py`, 9 file):
+    #   vi        -> WER 7,00%
+    #   bilingual -> WER 16,96%   (tệ hơn 2,4 lần)
+    #
+    # Lý do: chế độ song ngữ dùng `language=None` + BILINGUAL_MEETING_INITIAL_PROMPT,
+    # mà prompt đó KHÔNG có hướng dẫn định dạng số như MEETING_INITIAL_PROMPT. Kết quả
+    # là số bị đọc thành chữ ("2026" -> "hai nghìn không trăm hai mươi sáu",
+    # "371 tỷ" -> "ba trăm bảy mươi mốt tỷ") — hỏng nặng với biên bản họp, nơi con số
+    # là thông tin cốt lõi.
+    #
+    # Bench (`.tmp/bench_bilingual.py`) từng đo multi TỐT HƠN (6,59% vs 7,00%) vì nó gọi
+    # thẳng `_chay_stt`, bỏ qua chuẩn hoá số của production -> phép so đó không phản ánh
+    # đường thật.
+    #
+    # `BILINGUAL_MEETING_INITIAL_PROMPT` NAY ĐÃ được bổ sung ví dụ định dạng số, nhưng
+    # chưa đo lại qua đường production nên vẫn giữ "vi". Muốn bật lại: đổi "vi" thành
+    # "bilingual" ở dòng dưới rồi chạy `.tmp/verify_production.py` để xác nhận WER
+    # KHÔNG tệ đi trước khi giữ.
     language = "en" if probe.get("language") == "en" else "vi"
     if language == "en":
         resolved = sanitize_hotwords(existing)

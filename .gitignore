@@ -49,6 +49,10 @@ coverage.xml
 # Docker
 docker-compose.override.yml
 
+# External tools (cloned locally, not part of this repo)
+/graft/
+/andrej-karpathy-skills/
+
 # Node (frontend)
 node_modules/
 .next/
@@ -72,3 +76,6 @@ cursor.md
 .cursor/rules/karpathy-guidelines.mdc
 .agents/skills/
 .tmp/
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+graft/
