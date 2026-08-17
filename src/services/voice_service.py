@@ -464,6 +464,34 @@ def get_playback_url(
     )
 
 
+def get_highlight_url(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> AudioPlaybackUrlResponse:
+    """URL tạm để nghe BẢN TÓM TẮT GIỌNG NÓI — các đoạn quan trọng cắt từ chính file gốc.
+
+    Khác `get_playback_url` (phát nguyên file): bản này ngắn hơn nhiều, chỉ gồm những
+    đoạn 4 agent đánh dấu là ý chính.
+    """
+    job = _lay_job_cua_toi(db, user_id, job_id)
+    if not job.highlight_object_key:
+        raise NotFoundError(
+            "Job chưa có bản tóm tắt giọng nói — cần chạy tóm tắt trước"
+        )
+
+    settings = get_settings()
+    try:
+        url = get_storage_service().create_download_url(job.highlight_object_key)
+    except StorageError as exc:
+        raise ExternalServiceError("Không tạo được đường phát bản tóm tắt") from exc
+
+    return AudioPlaybackUrlResponse(
+        url=url,
+        expires_in=settings.r2_presigned_url_expire_seconds,
+    )
+
+
 def get_summary(
     db: Session,
     user_id: uuid.UUID,

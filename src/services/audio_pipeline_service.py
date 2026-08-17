@@ -62,6 +62,7 @@ from src.db.models import (
     TranscriptSegment,
 )
 from src.db.session import SessionLocal
+from src.services.highlight_audio_service import tao_highlight_cho_job
 from src.services.storage_service import StorageError, get_storage_service
 from src.services.transcription import transcribe_audio
 
@@ -301,6 +302,15 @@ def _summarize(db: Session, job: AudioJob) -> None:
     if payload.get("pipeline_error"):
         db.commit()
         raise RuntimeError(f"Pipeline dừng giữa chừng: {payload['pipeline_error']}")
+
+    # Tóm tắt dạng giọng nói (CLAUDE.md §5.1): ffmpeg cắt các đoạn LLM đã chọn từ chính
+    # file gốc rồi ghép lại — giữ đúng giọng người nói thật, không TTS, chi phí bằng 0.
+    # Chạy SAU khi đã commit kết quả tóm tắt: đây là phần bổ trợ, hỏng thì job vẫn xong
+    # (hàm tự nuốt lỗi và trả None, xem docstring).
+    job.progress_stage = "cắt bản tóm tắt giọng nói"
+    db.commit()
+    tao_highlight_cho_job(db, job)
+    db.commit()
 
 
 def _transcript_tu_db(db: Session, job: AudioJob) -> tuple[Transcript, dict[str, uuid.UUID]]:

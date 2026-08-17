@@ -30,6 +30,7 @@ scipy>=1.11.0
 sounddevice>=0.5.0  # realtime mic STT
 soundfile>=0.12.0
 sherpa-onnx>=1.10.0  # speaker diarization (ONNX, nhẹ)
+imageio-ffmpeg>=0.5.0  # binary ffmpeg kèm sẵn — cắt highlight audio (Render không có ffmpeg hệ thống)
 
 # Dev: tạo audio test tiếng Việt (giọng vi-VN của Microsoft Edge)
 edge-tts>=6.1.0
