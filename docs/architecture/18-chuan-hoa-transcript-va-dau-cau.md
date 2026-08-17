@@ -235,7 +235,126 @@ tăng chứ không cứu được thông tin đã mất lúc thu**. Cùng kết 
 
 ---
 
-## 5. Việc còn lại
+## 5. Curator — bước dọn transcript bằng LLM ĐÃ CÓ SẴN
+
+> Phát hiện quan trọng nhất của đợt này. Người dùng lo *"cuộc họp 1-2h thì tốn rất nhiều
+> tiền"* và đề xuất *"tiện tay gọi LLM chỉnh lại văn bản rồi mới tóm tắt"* — hoá ra kiến
+> trúc **đã làm đúng như vậy từ trước**.
+
+### 5.1 Thứ tự pipeline
+
+`src/agents/meeting_graph.py`:
+
+```
+transcript --curator--> text_cleaned
+    |--analyst--> summary+evidence --critic--> confidence --highlighter--> highlights
+    `--fact_extractor--> facts
+```
+
+**Curator chạy TRƯỚC Analyst** — chỉnh văn bản xong mới tóm tắt, đúng thứ tự cần thiết.
+
+### 5.2 Vì sao transcript người dùng đọc vẫn thô
+
+Kiểm tra DB của job đang xét:
+
+```
+status       : done
+text_cleaned : RỖNG
+summary_text : chưa có
+```
+
+Người dùng mới chạy **voice-to-text**, chưa bấm **tóm tắt**. Curator nằm trong bước tóm
+tắt nên chưa từng chạm vào transcript này.
+
+→ Chất lượng đang bị đánh giá là **bản thô `text_raw`**, không phải đầu ra cuối của hệ thống.
+
+### 5.3 Prompt đã có ràng buộc chống bịa
+
+Người dùng lưu ý *"không bịa nội dung"*. `CURATOR_PROMPT` đã có sẵn:
+
+> **TẦNG 3 — Tên riêng lạ hoàn toàn, không chắc chắn:** GIỮ NGUYÊN như ASR nghe được.
+> TUYỆT ĐỐI không bịa ra một tên mới nghe cho hợp lý — thà để cụm vô nghĩa còn hơn gán sai
+> tên một sản phẩm/người/tổ chức.
+
+> **TUYỆT ĐỐI KHÔNG ĐƯỢC:** Thêm nội dung mới, tóm tắt, hay diễn giải lại ý. Gộp hai đoạn
+> làm một. Bỏ sót đoạn nào.
+
+Cùng cơ chế 3 tầng: (1) khớp glossary dự án → bắt buộc dùng; (2) thuật ngữ IT phổ biến →
+chuẩn hoá về tiếng Anh; (3) không chắc → giữ nguyên.
+
+**Và có GUARD chạy sau LLM, thuần Python, miễn phí** (`curator.py` §"GUARD chống bịa từ"):
+đối chiếu từ LLM sinh ra với từ điển tiếng Việt + `data/tech_terms.txt`; từ nào không thuộc
+cả hai thì **hoàn nguyên ở mức CỤM TỪ** (không bỏ cả câu).
+
+Quan sát thật khi chạy trên file 28 phút — guard bắt được và tự sửa:
+
+```
+Curator bịa từ ở S8: ['chi'] -> hoàn nguyên cụm đó
+```
+
+Nghĩa là lo ngại "LLM bịa nội dung" đã được xử lý ở **hai lớp**: prompt cấm, và guard kiểm
+tra lại bằng code sau khi LLM trả về.
+
+### 5.4 Curator làm được gì mà luật không làm được
+
+Chạy thử trên segment thật:
+
+| | `text_raw` | Sau Curator |
+|---|---|---|
+| | "đấy nhỏ mà tất cả các cuộc họp đều có một điểm rất giống nhau đó là gì ạ điểm kết luận **học** phải để giải quyết" | "Đấy**,** nhỏ mà tất cả các cuộc họp đều có một điểm rất giống nhau**,** đó là gì ạ**?** Điểm kết luận **họp** phải để giải quyết được một vấn đề gì đó**.**" |
+| | "trong cuộc **học** có ba nhân tố thứ nhất là công việc nhân tố thứ hai là con người" | "trong cuộc **họp** có ba nhân tố**:** thứ nhất là công việc**,** nhân tố thứ hai là con người**,**" |
+| | "nếu không cần thiết mà vẫn làm rất mất thời gian" | "nếu không cần thiết mà vẫn làm **thì** rất mất thời gian**.**" |
+
+**Đo trên toàn bộ 50 segment (28 phút):**
+
+| Chỉ số | `text_raw` | Sau Curator |
+|---|---|---|
+| `họp` đúng | 54 | **87** |
+| `học` sai | 58 | **22** |
+| Dấu chấm | 29 | **259** |
+| **Dấu phẩy** | **0** | **290** |
+| Dấu hỏi | 0 | **21** |
+| Thời gian xử lý | — | **37 giây** |
+
+50/50 segment đều được sửa. Chỉ 37 giây cho cả 28 phút transcript.
+
+Curator vượt luật ở ba điểm luật **không thể** làm:
+
+- **Dấu phẩy** — luật §2 cố ý không chấm ở `thì`/`mà`/`và` vì rủi ro cắt sai; LLM hiểu ngữ
+  cảnh nên đặt được
+- **`học`→`họp` ở mọi vị trí** — kể cả các chỗ §1 cố ý bỏ qua để tránh hỏng file khác
+- **Sửa ngữ pháp** — thêm "thì" cho câu đúng cấu trúc
+
+### 5.5 Chi phí thật (trả lời lo ngại của người dùng)
+
+Ước lượng ~1 token / 2 ký tự tiếng Việt, input ≈ output:
+
+| Model | Họp 28 phút | 1 giờ | 2 giờ |
+|---|---|---|---|
+| **DeepSeek** (dự án đang dùng) | **490đ** | **1.050đ** | **2.100đ** |
+| GPT-4o-mini | 268đ | 575đ | 1.149đ |
+| Claude Haiku | 1.716đ | 3.678đ | 7.355đ |
+| GPT-4o | 4.469đ | 9.577đ | 19.154đ |
+
+Cuộc họp 2 giờ hết **~2.100đ** với DeepSeek.
+
+Quan trọng hơn: **đây không phải chi phí mới**. Curator là bước đầu của chính pipeline tóm
+tắt mà người dùng sẽ chạy dù sao đi nữa — không cộng thêm lần gọi LLM nào.
+
+### 5.6 Vậy hai lớp bổ sung cho nhau thế nào
+
+| Lớp | Chi phí | Sửa được | Rủi ro |
+|---|---|---|---|
+| **Luật** (§1, §2) | 0đ | `họp`/`học` ngữ cảnh rõ, dấu chấm/hỏi, viết hoa | Rất thấp — đã chặn bằng test |
+| **Curator** (LLM) | ~1.000đ/giờ | Thêm dấu phẩy, sửa ngữ pháp, thuật ngữ tiếng Anh, mọi vị trí `họp`/`học` | LLM có thể sai; prompt đã chặn bịa tên riêng |
+
+Luật chạy trước và luôn chạy (kể cả khi người dùng chỉ cần transcript, không cần tóm tắt).
+Curator chạy khi có bước tóm tắt. Hai lớp không xung đột — luật làm sạch phần chắc chắn,
+Curator xử lý phần cần hiểu ngữ cảnh.
+
+---
+
+## 6. Việc còn lại
 
 | Việc | Ghi chú |
 |---|---|
