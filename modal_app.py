@@ -93,6 +93,20 @@ EMB_URL = (
     "speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
 )
 
+# Ngưỡng gộp cụm embedding: thấp -> tách một người thành nhiều, cao -> dồn nhiều người
+# làm một. Đo thật hai chiều (2026-08-17), quét 0,60-0,90 trên hai file có đáp án biết trước:
+#
+#   ngưỡng | bài giảng 1 người | hội thoại 4 người
+#   -------|-------------------|-------------------
+#   0,72   | 2  TÁCH THỪA      | 4  đúng
+#   0,78   | 1  đúng           | 4  đúng
+#   0,84   | 1  đúng           | 4  đúng
+#   0,90   | 1  đúng           | 3  GỘP NHẦM
+#
+# Khoảng đúng cả hai chiều là 0,78-0,84; chọn 0,80 cho cách đều hai biên hỏng.
+# Mức 0,72 cũ nằm ngoài khoảng, sinh ra một "người thứ hai" không có thật trên biên bản.
+DIAR_CLUSTER_THRESHOLD = 0.80
+
 
 def _tai_whisper() -> None:
     from faster_whisper import WhisperModel
@@ -614,7 +628,9 @@ class PhoWhisperGPU:
                 model=EMB_MODEL,
                 num_threads=8,
             ),
-            clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=0.72),
+            clustering=sherpa_onnx.FastClusteringConfig(
+                num_clusters=-1, threshold=DIAR_CLUSTER_THRESHOLD
+            ),
             min_duration_on=0.4,
             min_duration_off=0.6,
         )
@@ -1304,7 +1320,7 @@ class PhoWhisperGPU:
         audio_bytes: bytes,
         beam_size: int = 5,
         num_speakers: int = -1,
-        cluster_threshold: float = 0.72,
+        cluster_threshold: float = DIAR_CLUSTER_THRESHOLD,
         merge_gap_s: float = 0.8,
         hotwords: str = "",
         language: str = "vi",

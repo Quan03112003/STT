@@ -93,7 +93,14 @@ class Settings(BaseSettings):
     diarization_num_speakers: int = Field(default=-1, ge=-1, le=20)
     # Chỉ có hiệu lực khi num_speakers=-1. LỚN hơn → ÍT speaker hơn (ít tách thừa).
     # 0.5 (mặc định cũ sherpa) hay over-split trên MP3 họp tiếng Việt + embedding zh-CN.
-    diarization_cluster_threshold: float = Field(default=0.72, ge=0.1, le=2.0)
+    #
+    # 0.80 đến từ đo thật HAI CHIỀU (2026-08-17) — quét 0,60-0,90 trên hai file có đáp án
+    # biết trước, xem docs/architecture/17-toi-uu-nhan-dang-nguoi-noi.md:
+    #   0,72 -> bài giảng 1 người bị tách thành 2 (dựng ra người thứ hai không có thật)
+    #   0,90 -> hội thoại 4 người bị dồn còn 3
+    # Khoảng đúng cả hai chiều: 0,78-0,84. Chọn 0,80 cho cách đều hai biên hỏng.
+    # Chỉ đo một chiều (một file) là sẽ chọn lệch — ngưỡng cao luôn "đẹp" trên file ít người.
+    diarization_cluster_threshold: float = Field(default=0.80, ge=0.1, le=2.0)
     # Đoạn speech ngắn hơn ngưỡng này bị sherpa bỏ (giây)
     diarization_min_duration_on: float = Field(default=0.4, ge=0.0, le=5.0)
     # Khoảng lặng cùng speaker ngắn hơn ngưỡng này được gộp trong sherpa (giây)
