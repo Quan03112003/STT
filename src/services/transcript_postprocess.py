@@ -827,6 +827,103 @@ def shorten_city_names(text: str) -> str:
     return text
 
 
+# --------------------------------------------------------------------------
+# Chấm câu
+# --------------------------------------------------------------------------
+# PhoWhisper KHÔNG sinh dấu câu. Đo trên file họp thật 28 phút: 27.650 ký tự,
+# 0 dấu phẩy, 0 dấu hỏi, 29 dấu chấm — một segment dài tới 2.667 ký tự. Cả bài
+# thành một câu khổng lồ, đúng như người dùng báo: "gần như chưa có dấu câu",
+# và có đoạn "vốn đúng ý nhưng đọc lên tưởng sai ngữ cảnh".
+#
+# Làm bằng LUẬT, không gọi LLM (yêu cầu của người dùng: "llm thì tăng chi phí").
+# Nguyên tắc: THÀ THIẾU DẤU CÒN HƠN CHẤM SAI — chấm sai chỗ làm câu đổi nghĩa,
+# tệ hơn là không chấm. Nên chỉ chấm ở các mốc gần như chắc chắn.
+
+# Cụm kết thúc câu hỏi trong tiếng Việt nói — sau chúng gần như luôn hết câu.
+_KET_CAU_HOI = (
+    "đúng không ạ", "đúng không", "phải không ạ", "phải không",
+    "được không ạ", "được không", "có đúng không",
+)
+
+# Cụm MỞ ĐẦU một ý mới — chấm câu TRƯỚC chúng.
+_MO_Y_MOI = (
+    "thứ nhất", "thứ hai", "thứ ba", "thứ tư", "thứ năm",
+    "tiếp theo", "sau đó", "tóm lại", "nói chung",
+    "vì vậy", "cho nên", "do đó", "vậy thì", "thế thì",
+    "ví dụ", "chẳng hạn", "tuy nhiên", "nhưng mà", "ngoài ra",
+    "trước hết", "đầu tiên", "vấn đề là",
+)
+
+# Cụm KHÔNG được chấm trước dù trông giống mở ý mới, vì chúng hay làm bổ ngữ cho danh
+# từ đứng ngay trước: "kết luận cuối cùng", "giai đoạn đầu tiên" — chấm vào là cắt đôi
+# một cụm danh từ. Bắt được nhờ test `test_cat_duoi_rac_giu_phan_tieng_viet`.
+_KHONG_CHAM_TRUOC = ("cuối cùng",)
+
+# MỘT biểu thức duy nhất, cụm DÀI đứng trước trong nhánh alternation. Không tách thành
+# nhiều lần sub được: luật "đúng không" chạy trước sẽ chèn dấu "?" và cắt mất phần "ạ",
+# khiến luật "đúng không ạ" không còn khớp -> ra "đúng không? Ạ?".
+_HOI_RE = re.compile(
+    r"(?<!\w)("
+    + "|".join(re.escape(c) for c in sorted(_KET_CAU_HOI, key=len, reverse=True))
+    + r")(\s+)(?=\w)",
+    re.IGNORECASE,
+)
+# Từ mà nếu đứng NGAY TRƯỚC cụm mở ý thì KHÔNG chấm — dấu hiệu cụm đó đang làm bổ ngữ
+# chứ không mở câu mới. Ví dụ thật từ file: "có ba nhân tố thứ nhất là công việc" —
+# chấm trước "thứ nhất" sẽ đẩy "nhân tố" sang câu trước thành "ba nhân tố. Thứ nhất...".
+# Danh sách này là các từ hay đứng cuối một cụm danh từ đang liệt kê.
+_KHONG_CHAM_SAU = (
+    "nhân tố", "yếu tố", "vấn đề", "nội dung", "bước", "phần", "loại", "cách",
+    "điểm", "ý", "lý do", "nguyên nhân", "mục", "khâu", "giai đoạn", "thứ",
+    "gồm", "sau", "là", "gì", "thì", "và", "như",
+)
+_MO_Y_RE = re.compile(
+    r"(?<=\w)(?<!"
+    + r")(?<!".join(re.escape(t) for t in sorted(_KHONG_CHAM_SAU, key=len, reverse=True))
+    + r")\s+(?=(?:"
+    + "|".join(re.escape(c) for c in sorted(_MO_Y_MOI, key=len, reverse=True))
+    + r")(?!\w))",
+    re.IGNORECASE,
+)
+
+
+def them_dau_cau(text: str) -> str:
+    """Chấm câu cho transcript PhoWhisper bằng dấu hiệu ngôn ngữ.
+
+    Chỉ hai luật, đều rất chắc chắn:
+      1. sau cụm hỏi ("đúng không ạ") -> dấu hỏi
+      2. trước cụm mở ý mới ("thứ nhất", "tuy nhiên") -> dấu chấm
+
+    Cố tình KHÔNG chấm ở "thì", "mà", "và" dù chúng xuất hiện rất nhiều (174 lần
+    "thì" trong một file) — chúng nối vế trong cùng một câu nhiều hơn là kết câu,
+    chấm vào sẽ cắt vụn câu đúng thành các mảnh sai.
+    """
+    if not text:
+        return text
+
+    ket_qua = _HOI_RE.sub(r"\1? ", text)
+    ket_qua = _MO_Y_RE.sub(". ", ket_qua)
+
+    # Dọn dấu chồng nhau do hai luật gặp nhau ("... đúng không ạ? . Thứ hai ...")
+    ket_qua = re.sub(r"\?\s*\.", "?", ket_qua)
+    ket_qua = re.sub(r"\.\s*\.", ".", ket_qua)
+    ket_qua = re.sub(r"\s+([.?])", r"\1", ket_qua)
+    ket_qua = re.sub(r"([.?])(\w)", r"\1 \2", ket_qua)
+    return re.sub(r"\s{2,}", " ", ket_qua).strip()
+
+
+def viet_hoa_dau_cau(text: str) -> str:
+    """Viết hoa chữ đầu mỗi câu sau khi đã chấm câu."""
+    if not text:
+        return text
+
+    def _hoa(match: re.Match[str]) -> str:
+        return match.group(1) + match.group(2).upper()
+
+    ket_qua = re.sub(r"(^|[.?!]\s+)([a-zà-ỹ])", _hoa, text)
+    return ket_qua
+
+
 def clean_transcript_text(text: str, *, language: str = "vi") -> str:
     """Remove decoder junk without applying Vietnamese-only rules to English."""
     cleaned = (text or "").replace("\ufffd", "").strip()
@@ -852,4 +949,8 @@ def clean_transcript_text(text: str, *, language: str = "vi") -> str:
     cleaned = shorten_city_names(cleaned)
     cleaned = normalize_tone_marks(cleaned)
     cleaned = sua_hoc_thanh_hop(cleaned)
-    return normalize_vietnamese_numbers(cleaned)
+    cleaned = normalize_vietnamese_numbers(cleaned)
+    # Chấm câu SAU cùng: các bước trên khớp theo cụm từ liền mạch, chèn dấu vào sớm
+    # sẽ cắt cụm và làm chúng trượt.
+    cleaned = them_dau_cau(cleaned)
+    return viet_hoa_dau_cau(cleaned)
