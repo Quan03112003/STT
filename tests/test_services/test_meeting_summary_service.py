@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import func, select
 
 from src.core.exceptions import BadRequestError
+from src.db.enums import ClaimType, FactSourceType, MeetingStatus, UserRole
+from src.db.models import Citation, Fact, Meeting, SummaryItem, TranscriptSegment, User
+from src.db.models.meeting_security import MeetingTranscriptReview
 from src.services import meeting_summary_service
 
 
@@ -27,6 +32,7 @@ def _meeting(host_id: uuid.UUID) -> SimpleNamespace:
 
 def _seg(start_ms: int, end_ms: int, text: str, user_id: uuid.UUID):
     return SimpleNamespace(
+        id=uuid.uuid4(),
         start_ms=start_ms,
         end_ms=end_ms,
         text_raw=text,
@@ -110,9 +116,12 @@ def test_summarize_sap_xep_start_ms_va_luu_json(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(meeting_summary_service, "run_meeting_pipeline", fake_pipeline)
     monkeypatch.setattr(meeting_summary_service, "extract_facts", fake_facts)
+    monkeypatch.setattr(meeting_summary_service, "_ghi_ket_qua", lambda *args: None)
+    monkeypatch.setattr("src.security.install.require_reviewed_or_400", lambda db, mid: None)
     monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
 
-    out = meeting_summary_service.summarize_meeting(None, user, meeting.id)
+    fake_db = SimpleNamespace(commit=lambda: None)
+    out = meeting_summary_service.summarize_meeting(fake_db, user, meeting.id)
     assert out.status == "done"
     assert out.overview.startswith("Nhóm chốt")
     assert captured["source"] == "meeting"
@@ -121,7 +130,7 @@ def test_summarize_sap_xep_start_ms_va_luu_json(monkeypatch, tmp_path):
     assert captured["texts"][1].startswith("Lan")
     assert (tmp_path / str(meeting.id) / "summary.json").is_file()
 
-    again = meeting_summary_service.get_meeting_summary(None, user, meeting.id)
+    again = meeting_summary_service.get_meeting_summary(fake_db, user, meeting.id)
     assert again.status == "done"
     assert again.overview == out.overview
 
@@ -166,3 +175,118 @@ def test_summarize_khong_co_transcript_thi_400(monkeypatch, tmp_path):
 
     with pytest.raises(BadRequestError, match="Chưa có transcript"):
         meeting_summary_service.summarize_meeting(None, user, meeting.id)
+
+
+def test_summarize_persist_fact_summary_va_citation_cho_meeting(
+    db_session, monkeypatch, tmp_path
+):
+    user = User(
+        email="meeting-summary@example.com",
+        full_name="Host Meeting",
+        role=UserRole.USER,
+        is_active=True,
+    )
+    db_session.add(user)
+    db_session.flush()
+    meeting = Meeting(
+        host_id=user.id,
+        title="Họp persist agent",
+        room_name=f"PHONG-{uuid.uuid4().hex[:8]}",
+        status=MeetingStatus.ENDED,
+    )
+    db_session.add(meeting)
+    db_session.flush()
+    segment = TranscriptSegment(
+        meeting_id=meeting.id,
+        start_ms=0,
+        end_ms=1500,
+        text_raw="Nhóm chốt dùng DeepSeek",
+        speaker_label="Host Meeting",
+        speaker_user_id=user.id,
+    )
+    db_session.add(segment)
+    db_session.add(
+        MeetingTranscriptReview(
+            meeting_id=meeting.id,
+            reviewed_at=datetime.now(UTC),
+            reviewed_by=user.id,
+        )
+    )
+    db_session.commit()
+
+    async def fake_pipeline(_transcript, **_kwargs):
+        evidence = [{"segment_id": "S0", "quote": "chốt dùng DeepSeek"}]
+        return {
+            "summary": {
+                "overview": "Nhóm chốt dùng DeepSeek.",
+                "items": [
+                    {
+                        "topic": "Quyết định",
+                        "content": "Nhóm chốt dùng DeepSeek",
+                        "evidence": evidence,
+                    }
+                ],
+            },
+            "critique": [],
+            "facts": [
+                {
+                    "type": "decision",
+                    "content": "Nhóm chốt dùng DeepSeek",
+                    "evidence": evidence,
+                }
+            ],
+            "highlights": [],
+            "pipeline_error": None,
+        }
+
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_service,
+        "_load_meeting",
+        lambda db, mid: meeting,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_service,
+        "_duration_sec",
+        lambda _meeting: 2,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_transcript_service,
+        "_require_meeting_member",
+        lambda _meeting, _user: None,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_transcript_service,
+        "_load_segments",
+        lambda db, mid: [segment],
+    )
+    monkeypatch.setattr(meeting_summary_service, "run_meeting_pipeline", fake_pipeline)
+    monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
+    monkeypatch.setattr("src.services.embedding.gan_embedding_facts", lambda db, rows: None)
+
+    out = meeting_summary_service.summarize_meeting(db_session, user, meeting.id)
+
+    assert out.status == "done"
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(Fact)
+            .where(
+                Fact.source_type == FactSourceType.MEETING.value,
+                Fact.source_id == meeting.id,
+            )
+        )
+        == 1
+    )
+    summary_item = db_session.scalar(
+        select(SummaryItem).where(SummaryItem.meeting_id == meeting.id)
+    )
+    assert summary_item is not None
+    assert summary_item.job_id is None
+    assert (
+        db_session.scalar(
+            select(func.count())
+            .select_from(Citation)
+            .where(Citation.claim_type.in_([ClaimType.SUMMARY_ITEM, ClaimType.FACT]))
+        )
+        == 2
+    )

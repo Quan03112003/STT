@@ -25,6 +25,7 @@ from src.db.models import User
 from src.db.session import SessionLocal
 from src.models.meeting_summary import LiveMeetingSummaryResponse
 from src.services import meeting_service, meeting_transcript_service
+from src.services.audio_pipeline_service import PipelinePersistenceTarget, _ghi_ket_qua
 
 logger = get_logger(__name__)
 
@@ -229,6 +230,9 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
         progress_pct=42,
     )
 
+    source_rows = [
+        row for row in rows if (row.text_cleaned or row.text_raw or "").strip()
+    ]
     items = [
         {
             "text": (row.text_cleaned or row.text_raw or "").strip(),
@@ -237,8 +241,7 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
             "speaker_label": row.speaker_label,
             "speaker_user_id": str(row.speaker_user_id) if row.speaker_user_id else None,
         }
-        for row in rows
-        if (row.text_cleaned or row.text_raw or "").strip()
+        for row in source_rows
     ]
     if not items:
         raise BadRequestError("Transcript không có câu nói nào để tóm tắt")
@@ -305,6 +308,15 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
         rows[-1].end_ms,
     )
     payload = asyncio.run(_chay())
+    id_theo_ma = {f"S{i}": row.id for i, row in enumerate(source_rows)}
+    _ghi_ket_qua(
+        db,
+        PipelinePersistenceTarget.meeting(meeting.id),
+        transcript,
+        id_theo_ma,
+        payload,
+    )
+    db.commit()
     status = "error" if payload.get("pipeline_error") else "done"
     payload["progress_stage"] = "Hoàn tất" if status == "done" else "Tóm tắt lỗi"
     payload["progress_pct"] = 100 if status == "done" else 95

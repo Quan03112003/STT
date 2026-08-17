@@ -41,6 +41,7 @@ import os
 import tempfile
 import uuid
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -79,6 +80,36 @@ NHAN_BUOC_KE_TIEP = {
     "critic": "chọn đoạn nổi bật (Highlighter)",
     "highlighter": "đang lưu kết quả",
 }
+
+
+@dataclass(frozen=True, slots=True)
+class PipelinePersistenceTarget:
+    """Nguồn đích chung để ghi kết quả agent, không phụ thuộc ORM `AudioJob`."""
+
+    source_type: FactSourceType
+    source_id: uuid.UUID
+    job_id: uuid.UUID | None = None
+    meeting_id: uuid.UUID | None = None
+
+    def __post_init__(self) -> None:
+        if (self.job_id is None) == (self.meeting_id is None):
+            raise ValueError("Kết quả agent phải thuộc đúng một audio_job hoặc meeting")
+
+    @classmethod
+    def audio_job(cls, job_id: uuid.UUID) -> PipelinePersistenceTarget:
+        return cls(
+            source_type=FactSourceType.AUDIO_JOB,
+            source_id=job_id,
+            job_id=job_id,
+        )
+
+    @classmethod
+    def meeting(cls, meeting_id: uuid.UUID) -> PipelinePersistenceTarget:
+        return cls(
+            source_type=FactSourceType.MEETING,
+            source_id=meeting_id,
+            meeting_id=meeting_id,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -303,7 +334,13 @@ def _summarize(db: Session, job: AudioJob) -> None:
 
     # Fact Extractor chạy song song: Analyst/Critic hỏng vẫn phải giữ sự kiện đã trích.
     # Commit trước khi raise — nếu không, `_chay_mot_giai_doan` rollback nuốt hết.
-    _ghi_ket_qua(db, job, tr, id_theo_ma, payload)
+    _ghi_ket_qua(
+        db,
+        PipelinePersistenceTarget.audio_job(job.id),
+        tr,
+        id_theo_ma,
+        payload,
+    )
     if payload.get("pipeline_error"):
         db.commit()
         raise RuntimeError(f"Pipeline dừng giữa chừng: {payload['pipeline_error']}")
@@ -347,7 +384,7 @@ def _transcript_tu_db(db: Session, job: AudioJob) -> tuple[Transcript, dict[str,
 
 def _ghi_ket_qua(
     db: Session,
-    job: AudioJob,
+    target: PipelinePersistenceTarget,
     tr: Transcript,
     id_theo_ma: dict[str, uuid.UUID],
     payload: dict,
@@ -362,14 +399,18 @@ def _ghi_ket_qua(
 
     summary = payload.get("summary")
     if summary:
-        job.summary_text = summary.get("overview")
+        if target.job_id is not None:
+            job = db.get(AudioJob, target.job_id)
+            if job is not None:
+                job.summary_text = summary.get("overview")
         diem_theo_noi_dung = {c["content"]: c for c in payload.get("critique", [])}
 
         item_rows: list[tuple[dict, SummaryItem]] = []
         for i, item in enumerate(summary["items"]):
             diem = diem_theo_noi_dung.get(item["content"])
             row = SummaryItem(
-                job_id=job.id,
+                job_id=target.job_id,
+                meeting_id=target.meeting_id,
                 order_index=i,
                 topic=item.get("topic"),
                 content=item["content"],
@@ -390,7 +431,7 @@ def _ghi_ket_qua(
                     seg_theo_ma=seg_theo_ma,
                 )
 
-    fact_rows = _ghi_facts(db, job, payload.get("facts") or [])
+    fact_rows = _ghi_facts(db, target, payload.get("facts") or [])
     db.flush()
     for fact_dict, row in fact_rows:
         for e in fact_dict.get("evidence") or []:
@@ -407,23 +448,30 @@ def _ghi_ket_qua(
 
         gan_embedding_facts(db, [row for _, row in fact_rows])
 
-    for i, h in enumerate(payload.get("highlights", [])):
-        db.add(
-            AudioHighlight(
-                job_id=job.id,
-                order_index=i,
-                start_ms=h["start_ms"],
-                end_ms=h["end_ms"],
-                label=h["label"],
+    if target.job_id is not None:
+        for i, h in enumerate(payload.get("highlights", [])):
+            db.add(
+                AudioHighlight(
+                    job_id=target.job_id,
+                    order_index=i,
+                    start_ms=h["start_ms"],
+                    end_ms=h["end_ms"],
+                    label=h["label"],
+                )
             )
-        )
 
 
-def _ghi_facts(db: Session, job: AudioJob, facts: list[dict]) -> list[tuple[dict, Fact]]:
+def _ghi_facts(
+    db: Session,
+    target: PipelinePersistenceTarget,
+    facts: list[dict],
+) -> list[tuple[dict, Fact]]:
     """Thêm dòng `facts` (chưa citation). `owner_user_id` để NULL — không map tên sang user."""
-    conversation_id = db.scalar(
-        select(Message.conversation_id).where(Message.audio_job_id == job.id)
-    )
+    conversation_id = None
+    if target.job_id is not None:
+        conversation_id = db.scalar(
+            select(Message.conversation_id).where(Message.audio_job_id == target.job_id)
+        )
     rows: list[tuple[dict, Fact]] = []
     for f in facts:
         content = (f.get("content") or "").strip()
@@ -442,8 +490,8 @@ def _ghi_facts(db: Session, job: AudioJob, facts: list[dict]) -> list[tuple[dict
             # xem fact_extractor.py). Ghi thẳng từ dict, không tự suy luận lại ở đây — tầng
             # ghi DB không phải chỗ quyết định "cần duyệt hay không"/"đáng tin bao nhiêu".
             confidence=float(f.get("confidence", 1.0)),
-            source_type=FactSourceType.AUDIO_JOB.value,
-            source_id=job.id,
+            source_type=target.source_type.value,
+            source_id=target.source_id,
             conversation_id=conversation_id,
             needs_review=bool(f.get("needs_review")),
             review_fields=list(f.get("review_fields") or []),
