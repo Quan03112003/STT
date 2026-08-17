@@ -33,6 +33,22 @@ MAX_STT_GAIN_DB = 12.0
 MAX_STT_ATTENUATION_DB = 6.0
 PEAK_CEILING_DB = -1.0
 NOISE_FLOOR_THRESHOLD_DB = -38.0
+# ĐÃ THỬ bật khử nhiễu theo SNR và PHẢI HOÀN NGUYÊN (2026-08-18).
+#
+# Lý do thử: ngưỡng nền tuyệt đối bỏ sót file thu xa micro — cả giọng lẫn nền đều nhỏ
+# nên nền lọt xuống dưới -38, khử nhiễu không chạy dù SNR chỉ 15,8 dB:
+#   hop_28p (thu xa)  nền -46,3  SNR 15,8  -> KHÔNG khử  <- file tệ nhất, bị bỏ qua
+#   test1-10 (studio) nền -55..-108  SNR 38-92 -> không khử  <- đúng
+#
+# Đo thật trên đoạn 3 phút của file họp, bật khử nhiễu khi SNR < 22:
+#   không khử: "Vâng thì nghề nào đó đánh giá cả một nghề nào đó tôn trọng hơn..."
+#   CÓ khử   : "Vợ thì đề ca người nào đó đánh giá càng một người nào đó..."
+#
+# Bản khử nhiễu MẤT từ hợp lệ (nghề, vâng, khiến, chọn, toàn) và THÊM từ vô nghĩa
+# (cháng, lõng, trĩnh). Cùng kết luận với phép đo khuếch đại: can thiệp mạnh vào audio
+# SNR thấp làm méo tăng chứ không cứu được thông tin đã mất lúc thu.
+#
+# Giữ `estimate_snr_db` để chẩn đoán, KHÔNG dùng cho quyết định khử nhiễu.
 SPEECH_LOW_HZ = 80
 SPEECH_HIGH_HZ = 7600
 MEETING_VAD_PARAMETERS = {
@@ -221,6 +237,23 @@ def estimate_noise_floor_db(audio: np.ndarray) -> float:
     frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64))
     noise_rms = float(np.percentile(frame_rms, 10))
     return 20.0 * np.log10(noise_rms + 1e-10)
+
+
+def estimate_snr_db(audio: np.ndarray) -> float:
+    """Khoảng cách giữa mức nói (p90) và mức nền (p10), theo dB.
+
+    Dùng thay cho nền tuyệt đối khi quyết định có khử nhiễu: file thu xa micro có nền
+    RẤT nhỏ (nên qua được ngưỡng nền) nhưng giọng cũng nhỏ tương ứng, SNR vẫn tệ.
+    """
+    frame_size = int(0.05 * SAMPLE_RATE)
+    n_frames = len(audio) // frame_size
+    if n_frames == 0:
+        return 100.0
+    frames = audio[: n_frames * frame_size].reshape(n_frames, frame_size)
+    frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64))
+    nen = float(np.percentile(frame_rms, 10))
+    noi = float(np.percentile(frame_rms, 90))
+    return 20.0 * np.log10((noi + 1e-10) / (nen + 1e-10))
 
 
 def detect_background_music(audio: np.ndarray) -> bool:

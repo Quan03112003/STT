@@ -28,6 +28,9 @@ def test_stt_preprocess_normalizes_without_changing_timestamps() -> None:
 def test_clean_stt_audio_skips_noise_reduction(monkeypatch) -> None:
     monkeypatch.setattr(modal_app, "estimate_noise_floor_db", lambda _audio: -60.0)
     monkeypatch.setattr(modal_app, "detect_background_music", lambda _audio: False)
+    # Audio sạch = nền thấp VÀ SNR cao. Phải giả lập cả hai: khử nhiễu giờ còn bật theo
+    # SNR (file thu xa micro có nền thấp nhưng SNR vẫn tệ — xem SNR_THRESHOLD_DB).
+    monkeypatch.setattr(modal_app, "estimate_snr_db", lambda _audio: 40.0)
 
     def should_not_run(**_kwargs):
         pytest.fail("clean audio must not be denoised")
