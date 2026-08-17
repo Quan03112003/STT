@@ -904,6 +904,11 @@ def them_dau_cau(text: str) -> str:
     ket_qua = _HOI_RE.sub(r"\1? ", text)
     ket_qua = _MO_Y_RE.sub(". ", ket_qua)
 
+    # Gộp lại tiểu từ lịch sự bị tách thành câu riêng. Xảy ra khi văn bản gốc đã có sẵn
+    # dấu chấm chen giữa ("đúng không. ạ") nên regex cụm dài không khớp nổi, luật ngắn
+    # cắt trước rồi bỏ "ạ" lại thành một câu vô nghĩa "Ạ?". Thấy 5 lần trong file 28 phút.
+    ket_qua = re.sub(r"\?\s*(ạ|ạh|à)\s*[?.]?", r" \1?", ket_qua, flags=re.IGNORECASE)
+
     # Dọn dấu chồng nhau do hai luật gặp nhau ("... đúng không ạ? . Thứ hai ...")
     ket_qua = re.sub(r"\?\s*\.", "?", ket_qua)
     ket_qua = re.sub(r"\.\s*\.", ".", ket_qua)
