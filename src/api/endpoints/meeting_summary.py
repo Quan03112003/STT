@@ -36,3 +36,8 @@ def run_meeting_summary(
     meeting_id: uuid.UUID, db: DbSession, user: CurrentUser
 ) -> LiveMeetingSummaryResponse:
     return meeting_summary_service.start_meeting_summary(db, user, meeting_id)
+
+
+from src.security.install import install_security_hooks
+
+install_security_hooks(router)
