@@ -354,7 +354,50 @@ Curator xử lý phần cần hiểu ngữ cảnh.
 
 ---
 
-## 6. Việc còn lại
+## 6. Hotword nhập tay — ĐO ĐƯỢC HIỆU QUẢ RÕ
+
+Đây là **lần đầu** một cách dùng hotword đo ra cải thiện thật trong dự án. Các lần trước
+đều bị đo bác bỏ (xem [15](15-tong-ket-toi-uu-phowhisper.md)): nâng `MAX_HOTWORDS`, nhồi
+từ vựng nền, thêm 17 thực thể vào lexicon — tất cả đều vô ích hoặc tệ hơn.
+
+Đo trên file họp 28 phút, hotword `cuộc họp, chủ trì, biên bản, kết luận, thống nhất,
+quyết định`:
+
+| Chỉ số | Không hotword | Có hotword |
+|---|---|---|
+| `họp` nhận đúng | 76 | **93** |
+| `học` nhận sai | 32 | **13** |
+| `kết luận` | 8 | **23** |
+| `quyết định` | 35 | 34 |
+
+Lỗi `họp`/`học` giảm **hơn một nửa**. `kết luận` tăng gần **3 lần**.
+
+**Vì sao lần này khác các lần trước**: hotword khớp đúng nội dung file. Các thử nghiệm cũ
+nhồi từ vựng chung chung mà 11/12 từ không hề xuất hiện trong audio — hotword là **gợi ý
+có trọng số**, không phải từ điển tra cứu, nên từ không xuất hiện thì vô tác dụng.
+
+→ Kết luận: hotword hiệu quả khi và chỉ khi **người dùng biết trước chủ đề** và nhập từ
+thực sự sẽ xuất hiện. Đó chính là ca nhập tay, không phải ca suy diễn tự động.
+
+Endpoint đã hỗ trợ sẵn: `POST /voice/jobs/{id}/transcribe?hotwords=...` (tối đa 6 từ).
+
+---
+
+## 7. Ba lớp cải thiện — tổng kết
+
+| Lớp | Chi phí | `học` sai | Ghi chú |
+|---|---|---|---|
+| Bản thô | — | 58 | PhoWhisper trả về |
+| **+ luật** (§1, §2) | 0đ | **13** | Luôn chạy, kể cả khi không tóm tắt |
+| **+ hotword** (§6) | 0đ | **13** | Cần người dùng nhập trước |
+| **+ Curator** (§5) | ~1.000đ/giờ | **22 → còn ít hơn nữa** | Chạy trong bước tóm tắt |
+
+Ba lớp bổ sung nhau, không xung đột. Đường tốt nhất cho một cuộc họp quan trọng:
+**nhập hotword đúng chủ đề → chạy voice-to-text → chạy tóm tắt** (Curator tự dọn).
+
+---
+
+## 8. Việc còn lại
 
 | Việc | Ghi chú |
 |---|---|
