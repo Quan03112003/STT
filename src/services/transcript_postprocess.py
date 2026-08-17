@@ -103,6 +103,23 @@ _EN_JUNK = re.compile(
 )
 
 
+# Từ chức năng tiếng Anh — không mang thông tin, không bao giờ là tên riêng/thuật ngữ
+# trong biên bản. Một cụm cuối câu mà TOÀN các từ này thì gần như chắc chắn là rác
+# decoder ("thank you for watching", "please subscribe to my channel"). Ngược lại, cụm
+# chứa từ ngoài danh sách (Descon, Vietnam Report, KPI...) là nội dung thật, phải giữ.
+_EN_FILLER = frozenset(
+    """
+    a an the and or but so if then than that this these those there here
+    is are was were be been being am do does did done doing have has had
+    i you he she it we they me him her us them my your his its our their
+    to of in on at by for with from into about over under again very just
+    not no yes okay ok please thanks thank welcome back next more most
+    watching subscribe channel video like comment share bye hello hi hey
+    can could will would shall should may might must let lets us
+    """.split()
+)
+
+
 def _tokens(phrase: str) -> list[str]:
     return [x for x in re.split(r"[\s-]+", phrase.lower().strip()) if x]
 
@@ -496,11 +513,39 @@ def segment_is_reliable(segment: Any) -> bool:
     )
 
 
+# Rất nhiều âm tiết tiếng Việt viết KHÔNG DẤU vẫn là chữ Latin thuần ("doanh", "nghiep",
+# "cong", "ty", "va"...). Nếu chỉ xét "có phải chữ Latin không" thì câu tiếng Việt bình
+# thường cũng bị coi là rác tiếng Anh và bị cắt cụt — xem `_strip_english_junk`.
+# Bộ ký tự dưới đây mô tả CẤU TRÚC âm tiết tiếng Việt (phụ âm đầu + nguyên âm + phụ âm
+# cuối hợp lệ), đủ để tách "doanh/nghiep/cong" khỏi "forest/subscribe/thank".
+_VN_SYLLABLE = re.compile(
+    r"^(?:"
+    r"(?:ngh|ng|nh|ch|gh|kh|ph|th|tr|gi|qu|[bcdđghklmnprstvx])?"
+    r"(?:uy|uơ|uô|ươ|iê|yê|ia|ya|ua|ưa|oa|oe|oo|ai|ao|au|ay|âu|ây|eo|êu|ie|iu|oi|ôi|ơi|ui|ưi|ưu|ye|[aăâeêioôơuưy])"
+    r"(?:ngh|ng|nh|ch|[cmnpt])?"
+    r")$",
+    re.IGNORECASE,
+)
+
+
+def _is_vietnamese_syllable(word: str) -> bool:
+    """Âm tiết tiếng Việt viết không dấu — KHÔNG phải từ nước ngoài."""
+    return bool(_VN_SYLLABLE.match(word))
+
+
 def _latin_word_ratio(text: str) -> float:
+    """Tỉ lệ từ NƯỚC NGOÀI thật, đã loại âm tiết tiếng Việt viết không dấu."""
     words = [w for w in re.split(r"\s+", text.strip()) if w]
     if not words:
         return 0.0
-    return sum(1 for w in words if _LATIN_TOKEN.match(w.rstrip(".,;:!?"))) / len(words)
+    foreign = sum(
+        1
+        for w in words
+        if (token := w.rstrip(".,;:!?"))
+        and _LATIN_TOKEN.match(token)
+        and not _is_vietnamese_syllable(token)
+    )
+    return foreign / len(words)
 
 
 def _collapse_repeats(text: str) -> str:
@@ -530,13 +575,67 @@ def _collapse_repeats(text: str) -> str:
     return " ".join(out)
 
 
+def _la_cau_rac(cau: str) -> str | bool:
+    """Câu này có phải rác decoder không (khác với câu thật có tên riêng nước ngoài)?
+
+    Rác decoder ("thank you for watching", "please subscribe") gồm TOÀN từ chức năng
+    tiếng Anh. Câu thật trong biên bản luôn có ít nhất một từ mang thông tin — tên
+    riêng, thuật ngữ, hoặc từ tiếng Việt.
+    """
+    tu = [w.strip(".,;:!?'-") for w in cau.split() if w.strip(".,;:!?'-")]
+    if not tu:
+        return False
+    if _latin_word_ratio(cau) < 0.8:
+        return False
+    return all(w.lower() in _EN_FILLER for w in tu)
+
+
 def _strip_english_junk(text: str) -> str:
+    """Cắt rác decoder tiếng Anh ở cuối, KHÔNG cắt nội dung thật.
+
+    Câu họp tiếng Việt thường kết thúc bằng tên riêng/thuật ngữ nước ngoài
+    ("...dự án The Forest City", "...theo Vietnam Report"). Cắt mù mọi cụm Latin cuối
+    câu sẽ XOÁ MẤT NỘI DUNG BIÊN BẢN — nặng hơn hẳn việc sót lại vài từ rác.
+    Vì vậy chỉ cắt khi cụm đó CHỈ chứa từ chức năng tiếng Anh phổ biến, tức gần như
+    chắc chắn là câu mời đăng ký / cảm ơn do decoder bịa ra.
+    """
     cleaned = re.sub(r"\s{2,}", " ", _EN_JUNK.sub(" ", text)).strip()
     parts = re.split(r"(?<=[.!?…])\s+", cleaned)
-    while parts and _latin_word_ratio(parts[-1]) >= 0.4:
+    # Chỉ bỏ nguyên câu cuối khi nó GẦN NHƯ toàn tiếng nước ngoài VÀ toàn từ chức năng.
+    # Ngưỡng 0,4 cũ quá thấp: "dự án The Forest City" (3/5 từ Latin) là nội dung thật
+    # nhưng vẫn bị xoá trắng.
+    while parts and _la_cau_rac(parts[-1]):
         parts.pop()
     cleaned = " ".join(parts).strip()
-    return re.sub(r"(?:\s+[A-Za-z][A-Za-z'.-]*){3,}\s*$", "", cleaned).strip(" .")
+
+    def _cat_duoi_rac(match: re.Match[str]) -> str:
+        giu: list[str] = []
+        rac: list[str] = []
+        for tho in match.group(0).split():
+            tu = tho.strip(".,;:!?'-")
+            if not tu:
+                continue
+            # Âm tiết tiếng Việt không dấu ("xong", "roi") thuộc về câu, không phải rác.
+            if _is_vietnamese_syllable(tu):
+                giu.append(tho)
+            elif tu.lower() in _EN_FILLER:
+                rac.append(tho)
+            else:
+                # Từ mang thông tin (tên riêng, thuật ngữ) -> giữ nguyên cả cụm.
+                return match.group(0)
+        if not rac:
+            return match.group(0)
+        return (" " + " ".join(giu)) if giu else ""
+
+    # Lặp vì sau khi cắt, phần đuôi mới có thể lại là rác (cụm ngắn hơn 3 từ).
+    for _ in range(3):
+        truoc = cleaned
+        cleaned = re.sub(
+            r"(?:\s+[A-Za-z][A-Za-z'.-]*){2,}\s*$", _cat_duoi_rac, cleaned
+        )
+        if cleaned == truoc:
+            break
+    return cleaned.strip(" .")
 
 
 # Quy ước đặt dấu thanh: ground truth dùng kiểu MỚI ("hóa"), PhoWhisper hay ra kiểu CŨ
