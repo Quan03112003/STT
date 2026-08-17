@@ -273,23 +273,6 @@ def get_audio_url(
     )
 
 
-@router.get(
-    "/jobs/{job_id}/highlight-url",
-    response_model=AudioPlaybackUrlResponse,
-    summary="URL tạm để nghe bản tóm tắt giọng nói (các đoạn chính cắt từ file gốc)",
-)
-def get_highlight_url(
-    db: DbSession,
-    user: CurrentUser,
-    job_id: uuid.UUID,
-) -> AudioPlaybackUrlResponse:
-    return voice_service.get_highlight_url(
-        db,
-        user.id,
-        job_id,
-    )
-
-
 @router.post(
     "/jobs/{job_id}/summarize",
     response_model=AudioJobResponse,
