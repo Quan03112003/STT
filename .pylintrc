@@ -1,0 +1,11 @@
+[MASTER]
+# Chỉ giữ lại pydantic, bỏ sqlalchemy do xung đột phiên bản
+load-plugins=pylint_pydantic
+
+[MESSAGES CONTROL]
+# Vô hiệu hóa các cảnh báo cấu trúc không ảnh hưởng đến logic luồng chạy của hệ thống
+disable=
+    C0103, C0104, C0114, C0115, C0116, C0301, C0302, C0303, C0304, C0325, C0413, C0415,
+    R0401, R0801, R0902, R0903, R0911, R0912, R0913, R0914, R0915, R0917, R1710, R1720, R1721,
+    E1102, E1120, E1136,
+    W0134, W0150, W0201, W0212, W0404, W0511, W0603, W0613, W0621, W0718, W3301

@@ -42,6 +42,9 @@ export type MeetingSummary = {
   room_name: string;
   status: string;
   is_host: boolean;
+  has_transcript: boolean;
+  has_summary: boolean;
+  created_at: string;
   started_at: string | null;
   ended_at: string | null;
   duration_sec: number;

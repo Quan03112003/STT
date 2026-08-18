@@ -166,7 +166,7 @@ class Settings(BaseSettings):
     # BẮT BUỘC đặt JWT_SECRET_KEY trong .env khi chạy production (xem validate bên dưới)
     jwt_secret_key: str = "dev-secret-doi-truoc-khi-len-production"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = Field(default=15, ge=1)
+    access_token_expire_minutes: int = Field(default=60, ge=1)
     refresh_token_expire_days: int = Field(default=7, ge=1)
 
     # Google OAuth2 (flow authorization code)

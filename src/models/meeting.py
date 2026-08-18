@@ -80,6 +80,9 @@ class MeetingSummaryResponse(BaseModel):
     room_name: str = Field(..., description="Mã phòng")
     status: str = Field(..., description="Trạng thái")
     is_host: bool = False
+    has_transcript: bool = False
+    has_summary: bool = False
+    created_at: datetime
     started_at: datetime | None = Field(default=None, description="Bắt đầu")
     ended_at: datetime | None = Field(default=None, description="Kết thúc")
     duration_sec: int = Field(default=0, description="Thời lượng (giây)")
