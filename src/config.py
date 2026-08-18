@@ -145,6 +145,8 @@ class Settings(BaseSettings):
     # không bị chặn xuất file ngay). Cùng tinh thần confidence-tier của `FactValidator`
     # (fact_extractor.py) — KHÔNG bắt xem lại mù quáng mọi trường, chỉ trường thật sự yếu.
     contract_field_confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
+    # Parser V2 còn phải đo trên mẫu thật trước khi bật production (TASK-008 §4B).
+    enable_heuristic_template_parse: bool = False
 
     # Database
     database_url: str = "sqlite:///./data/app.db"

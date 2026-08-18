@@ -222,7 +222,11 @@ function FieldRow({
     <div className={`filled-field-row${field.needs_review ? " filled-field-needs-review" : ""}`}>
       <div className="filled-field-label">
         <span>{field.label}</span>
-        {field.needs_review ? (
+        {field.detected_by === "heuristic" ? (
+          <span className="filled-field-badge filled-field-badge-warn">
+            Máy đoán — cần kiểm
+          </span>
+        ) : field.needs_review ? (
           <span className="filled-field-badge filled-field-badge-warn">
             {Math.round(field.confidence * 100)}%
           </span>

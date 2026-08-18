@@ -21,7 +21,13 @@ from sqlalchemy.orm import Session
 from src.config import get_settings
 from src.core.exceptions import BadRequestError, ConflictError, ExternalServiceError, NotFoundError
 from src.core.logging import get_logger
-from src.db.enums import ClaimType, ContractTemplateStatus, DocumentType, FactSourceType
+from src.db.enums import (
+    ClaimType,
+    ContractTemplateStatus,
+    DocumentType,
+    FactSourceType,
+    FieldDetectionSource,
+)
 from src.db.models import (
     AudioJob,
     Citation,
@@ -376,6 +382,7 @@ class ContractFillService:
             field_key=tf.field_key,
             label=tf.label,
             field_type=tf.field_type,
+            detected_by=tf.detected_by,
             value=field.value,
             confidence=field.confidence,
             needs_review=field.needs_review,
@@ -619,7 +626,11 @@ def _ghi_ket_qua_dien(
             template_field_id=tf.id,
             value=r.value,
             confidence=r.confidence,
-            needs_review=r.needs_review,
+            needs_review=(
+                True
+                if tf.detected_by == FieldDetectionSource.HEURISTIC.value
+                else r.needs_review
+            ),
             source_fact_id=r.source_fact_id,
         )
         db.add(field_row)

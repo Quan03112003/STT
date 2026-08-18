@@ -8,7 +8,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.db.enums import ContractTemplateStatus, DocumentType, TemplateFieldType
+from src.db.enums import (
+    ContractTemplateStatus,
+    DocumentType,
+    FieldDetectionSource,
+    TemplateFieldType,
+)
 from src.models.voice import CitationItem
 
 
@@ -19,6 +24,7 @@ class TemplateFieldResponse(BaseModel):
     field_key: str = Field(..., description="Đúng tên biến Jinja2 trong mẫu, vd 'ten_ben_a'")
     label: str = Field(..., description="Nhãn tiếng Việt LLM gợi ý, để hiển thị")
     field_type: TemplateFieldType
+    detected_by: FieldDetectionSource
     order_index: int
 
 
@@ -96,6 +102,7 @@ class FilledDocumentFieldResponse(BaseModel):
     field_key: str
     label: str
     field_type: TemplateFieldType
+    detected_by: FieldDetectionSource
     value: str | None = Field(
         default=None,
         description="NULL = chưa tìm được giá trị nào có bằng chứng verbatim — bình thường",

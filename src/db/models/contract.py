@@ -16,10 +16,28 @@ không lặp lại lớp lỗi đó — validate giá trị hợp lệ ở tần
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from src.db.enums import ContractTemplateStatus, DocumentType, TemplateFieldType, pg_enum
+from src.db.enums import (
+    ContractTemplateStatus,
+    DocumentType,
+    FieldDetectionSource,
+    TemplateFieldType,
+    pg_enum,
+)
 from src.db.session import Base, CreatedAtMixin, uuid_pk
 
 
@@ -68,16 +86,15 @@ class ContractTemplate(CreatedAtMixin, Base):
 
 
 class TemplateField(Base):
-    """Một biến Jinja2 (`{{field_key}}`) nhận diện được trong mẫu.
-
-    Nguồn: `docxtpl.DocxTemplate.get_undeclared_template_variables()` — liệt kê CHÍNH XÁC
-    100% biến thật trong file, không phải LLM đoán mò (xem `TemplateFieldParser`,
-    docs/planning/contract_autofill_plan.md §5.2).
-    """
+    """Một trường nhận diện trong mẫu, kèm nguồn Jinja chính xác hoặc heuristic cần duyệt."""
 
     __tablename__ = "template_fields"
     __table_args__ = (
         UniqueConstraint("template_id", "field_key", name="uq_template_fields_key"),
+        CheckConstraint(
+            "detected_by IN ('jinja', 'heuristic')",
+            name="ck_template_fields_detected_by",
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -98,6 +115,13 @@ class TemplateField(Base):
         pg_enum(TemplateFieldType, "template_field_type"),
         nullable=False,
         default=TemplateFieldType.TEXT,
+    )
+
+    detected_by: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=FieldDetectionSource.JINJA.value,
+        server_default=FieldDetectionSource.JINJA.value,
     )
 
     order_index: Mapped[int] = mapped_column(Integer, nullable=False)

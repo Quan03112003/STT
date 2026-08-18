@@ -5,6 +5,7 @@ Upload R2 thật và enqueue RQ thật không chạy trong test — monkeypatch 
 `_thu_tai_pcm_goc`), giữ nguyên toàn bộ logic thật của service (ACL, DB write, đối chiếu).
 """
 
+import zipfile
 from io import BytesIO
 
 import pytest
@@ -84,12 +85,78 @@ def _docx_bytes(text: str = "Bên A: {{ ten_ben_a }}") -> bytes:
     return buf.getvalue()
 
 
+def _ooxml_bytes(main_content_type: str) -> bytes:
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, "w") as archive:
+        archive.writestr(
+            "[Content_Types].xml",
+            (
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+                '<Override PartName="/word/document.xml" '
+                f'ContentType="{main_content_type}"/>'
+                "</Types>"
+            ),
+        )
+    return buf.getvalue()
+
+
 def _gan_fake(monkeypatch, kho=None, hang_doi=None):
     kho = kho or _KhoLuuTruGia()
     hang_doi = hang_doi or _HangDoiGia()
     monkeypatch.setattr(cts, "get_storage_service", lambda: kho)
     monkeypatch.setattr(cts, "get_queue", lambda: hang_doi)
     return kho, hang_doi
+
+
+def test_loai_file_thuc_te_nhan_dien_docx_ooxml_khac_va_file_khong_hop_le():
+    theme_manager = _ooxml_bytes(
+        "application/vnd.openxmlformats-officedocument.themeManager+xml"
+    )
+
+    assert cts._loai_file_thuc_te(_docx_bytes()) == "docx"
+    assert cts._loai_file_thuc_te(theme_manager) == "ooxml_khac"
+    assert cts._loai_file_thuc_te(b"%PDF-1.7") == "khong_phai_ooxml"
+    assert cts._loai_file_thuc_te(b"\xd0\xcf\x11\xe0...") == "khong_phai_ooxml"
+
+
+@pytest.mark.parametrize(
+    ("file_data", "expected_message"),
+    [
+        (
+            _ooxml_bytes(cts._DOTX_MAIN),
+            "Đây là file mẫu Word (.dotx). Mở bằng Word rồi 'Lưu thành' định dạng "
+            "Word Document (.docx).",
+        ),
+        (
+            _ooxml_bytes(
+                "application/vnd.openxmlformats-officedocument.themeManager+xml"
+            ),
+            "File này không phải văn bản Word. Nếu bạn đổi tên một file khác thành "
+            ".docx thì mở bằng Word và lưu lại đúng định dạng.",
+        ),
+        (
+            b"%PDF-1.7",
+            "File không đọc được như .docx. Có thể là .doc đời cũ hoặc file đã hỏng "
+            "— mở bằng Word rồi lưu lại thành .docx.",
+        ),
+        (
+            b"\xd0\xcf\x11\xe0...",
+            "File không đọc được như .docx. Có thể là .doc đời cũ hoặc file đã hỏng "
+            "— mở bằng Word rồi lưu lại thành .docx.",
+        ),
+    ],
+)
+def test_kiem_tra_file_tu_choi_sai_loai_voi_huong_dan_ro_rang(
+    db_session, file_data, expected_message
+):
+    with pytest.raises(BadRequestError) as exc_info:
+        ContractTemplateService(db_session)._kiem_tra_file(file_data, "mau.docx")
+    assert exc_info.value.message == expected_message
+
+
+def test_kiem_tra_file_cho_docx_that_di_qua(db_session):
+    ContractTemplateService(db_session)._kiem_tra_file(_docx_bytes(), "mau.docx")
 
 
 def test_tao_moi_upload_va_enqueue(db_session, monkeypatch):
@@ -122,6 +189,26 @@ def test_tao_moi_khong_phai_docx_thi_bad_request(db_session, monkeypatch):
         ContractTemplateService(db_session).tao_moi(
             user.id, file_data=b"khong phai docx", filename="mau.txt", title=None
         )
+
+
+def test_tao_moi_ooxml_khac_khong_upload_len_storage(db_session, monkeypatch):
+    kho, hang_doi = _gan_fake(monkeypatch)
+    user = _user(db_session, "invalid-ooxml@example.com")
+    db_session.commit()
+    theme_manager = _ooxml_bytes(
+        "application/vnd.openxmlformats-officedocument.themeManager+xml"
+    )
+
+    with pytest.raises(BadRequestError, match="không phải văn bản Word"):
+        ContractTemplateService(db_session).tao_moi(
+            user.id,
+            file_data=theme_manager,
+            filename="theme-manager.docx",
+            title=None,
+        )
+
+    assert kho.da_upload == {}
+    assert hang_doi.da_enqueue == []
 
 
 def test_tao_moi_khong_co_title_thi_dung_ten_file(db_session, monkeypatch):
@@ -194,6 +281,7 @@ def test_lay_chi_tiet_kem_fields_da_parse(db_session, monkeypatch):
 
     assert len(chi_tiet.fields) == 1
     assert chi_tiet.fields[0].field_key == "ten_ben_a"
+    assert chi_tiet.fields[0].detected_by == "jinja"
 
 
 def test_xoa_xoa_ca_r2_lan_db_va_cascade_fields(db_session, monkeypatch):
@@ -263,6 +351,48 @@ def test_parse_template_job_thanh_cong_ghi_fields_va_status_parsed(db_session, m
     assert len(fields) == 1
     assert fields[0].field_key == "ten_ben_a"
     assert fields[0].label == "Tên bên A"
+    assert fields[0].detected_by == "jinja"
+
+
+def test_parse_template_job_heuristic_ghi_dung_nguon(db_session, monkeypatch):
+    _gan_fake(monkeypatch)
+    monkeypatch.setattr(cts, "SessionLocal", lambda: _SessionKhongDong(db_session))
+    monkeypatch.setattr(
+        tp,
+        "get_settings",
+        lambda: type("SettingsGia", (), {"enable_heuristic_template_parse": True})(),
+    )
+    monkeypatch.setattr(tp, "get_structured_llm", lambda schema, temperature=None: object())
+
+    async def ainvoke_heuristic(llm, prompt, *, ten, so_lan_thu=2):
+        return tp.DanhSachTruongSuyDoan(
+            fields=[
+                tp.TruongSuyDoan(
+                    index=0,
+                    is_placeholder=True,
+                    field_key="Họ và tên",
+                    label="Họ và tên",
+                )
+            ]
+        )
+
+    monkeypatch.setattr(tp, "ainvoke_ket_qua", ainvoke_heuristic)
+
+    user = _user(db_session, "heuristic-template@example.com")
+    db_session.commit()
+    response = ContractTemplateService(db_session).tao_moi(
+        user.id,
+        file_data=_docx_bytes("Họ và tên: _____"),
+        filename="heuristic.docx",
+        title=None,
+    )
+    db_session.commit()
+
+    parse_template_job(response.id)
+
+    field = db_session.query(TemplateField).filter_by(template_id=response.id).one()
+    assert field.field_key == "ho_va_ten"
+    assert field.detected_by == "heuristic"
 
 
 def test_parse_template_job_r2_loi_thi_status_failed(db_session, monkeypatch):
@@ -283,7 +413,9 @@ def test_parse_template_job_r2_loi_thi_status_failed(db_session, monkeypatch):
 
     template = db_session.get(ContractTemplate, resp.id)
     assert template.status == ContractTemplateStatus.FAILED
-    assert template.error_message is not None
+    assert template.error_message == (
+        "Không đọc được nội dung mẫu .docx. File có thể hỏng hoặc sai định dạng."
+    )
 
 
 def test_parse_template_job_khong_ton_tai_template_thi_bo_qua(db_session, monkeypatch):
