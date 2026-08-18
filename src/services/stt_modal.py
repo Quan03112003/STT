@@ -49,13 +49,55 @@ def _clean_words_by_language(raw_words: list[dict], hotwords: str | None) -> str
     return " ".join(cleaned_spans).strip()
 
 
+PROBE_GIAY = 30.0
+
+
+def _cat_dau_file(audio_bytes: bytes, giay: float = PROBE_GIAY) -> bytes:
+    """Cắt `giay` giây đầu để probe, tránh tải cả file lên Modal hai lần.
+
+    `probe_context` chỉ đọc 30 giây đầu (AUTO_CONTEXT_SECONDS), nhưng trước đây vẫn gửi
+    NGUYÊN file. Đo thật (file 13,2 MB): probe mất 18-24s, gần hết là thời gian tải —
+    rồi pipeline ngay sau đó tải lại chính file đó lần nữa.
+
+    Hỏng ffmpeg thì trả nguyên bytes: chậm như cũ nhưng vẫn chạy, không làm hỏng job.
+    """
+    import shutil
+    import subprocess
+    import tempfile
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        try:
+            import imageio_ffmpeg
+
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            return audio_bytes
+
+    try:
+        with tempfile.TemporaryDirectory() as thu_muc:
+            nguon = Path(thu_muc) / "nguon"
+            dich = Path(thu_muc) / "dau.mp3"
+            nguon.write_bytes(audio_bytes)
+            subprocess.run(
+                [ffmpeg, "-y", "-i", str(nguon), "-t", str(giay),
+                 "-c:a", "libmp3lame", "-b:a", "64k", str(dich)],
+                check=True, capture_output=True, timeout=120,
+            )
+            cat = dich.read_bytes()
+            return cat if cat else audio_bytes
+    except Exception as exc:
+        logger.warning("Cắt đầu file để probe thất bại, gửi nguyên file: %s", exc)
+        return audio_bytes
+
+
 def _detect_audio_hotwords(
     worker, audio_bytes: bytes, existing: str | None
 ) -> tuple[str | None, str, dict]:
     """Probe audio, chọn ngôn ngữ và ngữ cảnh bằng corpus cục bộ."""
     try:
         probe = worker.probe_context.remote(
-            audio_bytes,
+            _cat_dau_file(audio_bytes),
             hotwords=sanitize_hotwords(existing) or "",
         )
     except Exception as exc:
@@ -207,10 +249,20 @@ def diarize_and_transcribe_modal(
     worker = lop_gpu()
     t0 = time.perf_counter()
     probe_t0 = time.perf_counter()
+
+    # Báo tiến độ TRƯỚC khi probe: bước này đo được ~36s (file 14,6 phút) và trong suốt
+    # thời gian đó cả hai thanh đều 0%, nên giao diện hiện "đang phân tích..." đứng im —
+    # người dùng tưởng treo. Đẩy một mốc nhỏ để thấy hệ thống đã bắt đầu làm việc.
+    if on_progress:
+        on_progress({"stt": 1, "diarize": 1})
+
     resolved_hotwords, probe_language, _probe = _detect_audio_hotwords(
         worker, du_lieu, hotwords
     )
     context_probe_s = time.perf_counter() - probe_t0
+
+    if on_progress:
+        on_progress({"stt": 2, "diarize": 2})
 
     # None / không hợp lệ → -1 (auto trên Modal)
     n_spk = (

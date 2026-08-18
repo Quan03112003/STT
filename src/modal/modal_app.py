@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import os
 import tarfile
 import tempfile
 import threading
@@ -27,13 +28,36 @@ VI_MODEL = "diepho/PhoWhisper-medium-ct2"
 EN_MODEL = "Systran/faster-whisper-medium"
 # Backward-compatible alias used by local tooling/tests.
 MODEL = VI_MODEL
-GPU = "L4"
+GPU = os.environ.get("P034_GPU", "T4")
+# Batched: gom nhiều cửa sổ VAD decode cùng lúc trên GPU. 0 = tắt (tuần tự, như cũ).
+# Đo doc 19 §4: b=16 nhanh hơn 1,59x trên file 28 phút, WER lệch +0,39đ.
+#
+# LƯU Ý: biến này đọc ở top-level, chạy cả ở máy deploy LẪN trong container Modal.
+# Muốn container thấy được thì phải bơm qua image.env() bên dưới — đặt env ở máy
+# deploy KHÔNG tự truyền sang container.
+STT_BATCH_SIZE = int(os.environ.get("P034_STT_BATCH", "0"))
 SAMPLE_RATE = 16000
 TARGET_SPEECH_RMS_DB = -20.0
 MAX_STT_GAIN_DB = 12.0
 MAX_STT_ATTENUATION_DB = 6.0
 PEAK_CEILING_DB = -1.0
 NOISE_FLOOR_THRESHOLD_DB = -38.0
+# ĐÃ THỬ bật khử nhiễu theo SNR và PHẢI HOÀN NGUYÊN (2026-08-18).
+#
+# Lý do thử: ngưỡng nền tuyệt đối bỏ sót file thu xa micro — cả giọng lẫn nền đều nhỏ
+# nên nền lọt xuống dưới -38, khử nhiễu không chạy dù SNR chỉ 15,8 dB:
+#   hop_28p (thu xa)  nền -46,3  SNR 15,8  -> KHÔNG khử  <- file tệ nhất, bị bỏ qua
+#   test1-10 (studio) nền -55..-108  SNR 38-92 -> không khử  <- đúng
+#
+# Đo thật trên đoạn 3 phút của file họp, bật khử nhiễu khi SNR < 22:
+#   không khử: "Vâng thì nghề nào đó đánh giá cả một nghề nào đó tôn trọng hơn..."
+#   CÓ khử   : "Vợ thì đề ca người nào đó đánh giá càng một người nào đó..."
+#
+# Bản khử nhiễu MẤT từ hợp lệ (nghề, vâng, khiến, chọn, toàn) và THÊM từ vô nghĩa
+# (cháng, lõng, trĩnh). Cùng kết luận với phép đo khuếch đại: can thiệp mạnh vào audio
+# SNR thấp làm méo tăng chứ không cứu được thông tin đã mất lúc thu.
+#
+# Giữ `estimate_snr_db` để chẩn đoán, KHÔNG dùng cho quyết định khử nhiễu.
 SPEECH_LOW_HZ = 80
 SPEECH_HIGH_HZ = 7600
 MEETING_VAD_PARAMETERS = {
@@ -60,6 +84,10 @@ ENGLISH_MEETING_INITIAL_PROMPT = (
 )
 ENGLISH_LANGUAGE_THRESHOLD = 0.55
 LANGUAGE_ROUTE_WINDOW_S = 15.0
+# Phần trăm thanh tiến độ dành cho bước dò ngôn ngữ. Đo thật trên file 28 phút:
+# dò ~7 phút, transcribe ~5 phút -> dò chiếm khoảng 58%. Lấy 55% cho sát thực tế;
+# lệch chút không sao, cái chính là thanh KHÔNG đứng im suốt bước dò.
+PT_DO_NGON_NGU = 55
 LANGUAGE_ROUTE_CONTEXT_S = 0.8
 LANGUAGE_ROUTE_THRESHOLD = 0.70
 # Prompt song ngữ PHẢI mang theo đúng ví dụ định dạng số của bản tiếng Việt.
@@ -107,6 +135,10 @@ EMB_URL = (
 # Khoảng đúng cả hai chiều là 0,78-0,84; chọn 0,80 cho cách đều hai biên hỏng.
 # Mức 0,72 cũ nằm ngoài khoảng, sinh ra một "người thứ hai" không có thật trên biên bản.
 DIAR_CLUSTER_THRESHOLD = 0.80
+
+# Số luồng ONNX cho diarization. Xem bảng đo trong `nap()` — 16 cho wall-time thấp nhất
+# khi chạy song song với STT, dù cpu=8.0. Không phải lỗi đánh máy: đo thật, không suy luận.
+DIAR_NUM_THREADS = 16
 
 # Model embedding: ĐÃ ĐO và GIỮ NGUYÊN bản hiện tại (2026-08-17).
 #
@@ -179,7 +211,12 @@ image = (
     .run_function(_tai_diarization)
 )
 
-app = modal.App("p034-stt-gpu", image=image)
+# Tên app đổi theo GPU để bản đo (L4) không đè lên bản production (T4).
+# Không đặt P034_GPU -> "p034-stt-gpu" + T4, đúng như cũ.
+APP_NAME = "p034-stt-gpu" if GPU == "T4" else f"p034-stt-gpu-{GPU.lower()}"
+# Bơm cấu hình xuống container: không có dòng này thì container luôn thấy mặc định.
+image = image.env({"P034_STT_BATCH": str(STT_BATCH_SIZE)})
+app = modal.App(APP_NAME, image=image)
 
 
 def _sanitize_pcm(audio: np.ndarray) -> np.ndarray:
@@ -214,6 +251,23 @@ def estimate_noise_floor_db(audio: np.ndarray) -> float:
     frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64))
     noise_rms = float(np.percentile(frame_rms, 10))
     return 20.0 * np.log10(noise_rms + 1e-10)
+
+
+def estimate_snr_db(audio: np.ndarray) -> float:
+    """Khoảng cách giữa mức nói (p90) và mức nền (p10), theo dB.
+
+    Dùng thay cho nền tuyệt đối khi quyết định có khử nhiễu: file thu xa micro có nền
+    RẤT nhỏ (nên qua được ngưỡng nền) nhưng giọng cũng nhỏ tương ứng, SNR vẫn tệ.
+    """
+    frame_size = int(0.05 * SAMPLE_RATE)
+    n_frames = len(audio) // frame_size
+    if n_frames == 0:
+        return 100.0
+    frames = audio[: n_frames * frame_size].reshape(n_frames, frame_size)
+    frame_rms = np.sqrt(np.mean(frames * frames, axis=1, dtype=np.float64))
+    nen = float(np.percentile(frame_rms, 10))
+    noi = float(np.percentile(frame_rms, 90))
+    return 20.0 * np.log10((noi + 1e-10) / (nen + 1e-10))
 
 
 def detect_background_music(audio: np.ndarray) -> bool:
@@ -743,13 +797,21 @@ def _renumber(segs: list[dict]) -> list[dict]:
     return out
 
 
-# cpu=8.0: KHÔNG khai báo thì Modal chỉ cấp ~0,125 core, trong khi diarization xin
-# num_threads=8 -> 8 luồng ONNX giành nhau 1 core. Đo thật trên T4 (test8, 310s audio):
-# thiếu cpu= -> 0,69x realtime; cpu=8.0 + 8 threads -> 0,126x, tức nhanh hơn ~5,5 lần.
-# Diarization là nút cổ chai của cả pipeline (STT trên GPU chỉ 0,135x), nên đây là
-# thay đổi quyết định wall-time. Kết quả diarization KHÔNG đổi (cùng số segment) —
-# thread chỉ ảnh hưởng tốc độ tính, không ảnh hưởng thuật toán.
-@app.cls(gpu=GPU, cpu=8.0, image=image, scaledown_window=300, timeout=7200)
+# cpu=16.0: KHÔNG khai báo thì Modal chỉ cấp ~0,125 core, trong khi diarization xin
+# nhiều luồng ONNX -> chúng giành nhau 1 core. Đo thật trên T4 (test8, 310s audio):
+# thiếu cpu= -> 0,69x realtime; có cpu= -> 0,126x, tức nhanh hơn ~5,5 lần.
+#
+# NÂNG 8.0 -> 16.0 (2026-08-18) sau khi đo lại trong pipeline thật, file 14,6 phút:
+#   cpu=8,0  + 16 luồng -> wall 187,8s
+#   cpu=16,0 + 16 luồng -> wall 181,2s   <- chọn
+#   cpu=16,0 + 24 luồng -> wall 183,1s   (thêm luồng không giúp nữa)
+#
+# So mốc cũ (cpu=8,0 + 8 luồng, wall 204,5s) thì nhanh hơn ~11%.
+#
+# LƯU Ý về nút cổ chai: sau khi diarization được cấp CPU đúng, nó KHÔNG còn là nút cổ
+# chai — giờ STT mới là bên chậm hơn (181s vs 91s). Tài liệu 13 nói ngược lại vì viết
+# trước bản sửa đó. Kết quả diarization KHÔNG đổi (1 người -> 1 speaker, 4 -> 4).
+@app.cls(gpu=GPU, cpu=16.0, image=image, scaledown_window=300, timeout=7200)
 class PhoWhisperGPU:
     @modal.enter()
     def nap(self) -> None:
@@ -766,20 +828,39 @@ class PhoWhisperGPU:
         self.t_nap = time.perf_counter() - t0
         self.so_lan_goi = 0
 
-        # num_threads=8 khớp với cpu=8.0 ở decorator. Đo thật (4 file, 962s audio):
-        # 4 luồng -> 0,171x | 6 -> 0,139x | 8 -> 0,130x | 10 -> 0,123x | 16 -> 0,232x.
-        # Chọn 8: gần như tối ưu mà vẫn khớp số core được cấp. Vượt quá số core (16)
-        # thì tranh chấp luồng làm CHẬM HƠN cả mức 4.
+        # num_threads=16 — SỬA từ 8 sau khi đo lại ĐÚNG BỐI CẢNH (2026-08-18).
+        #
+        # Lần đo trước chọn 8 vì đo diarization chạy MỘT MÌNH, rồi áp số đó vào pipeline
+        # nơi nó chạy SONG SONG với STT. Đo lại trong pipeline thật (file 14,6 phút):
+        #
+        #   luồng |  stt_s | diarize_s |  wall_s
+        #   ------|--------|-----------|--------
+        #      2  |  303,4 |     213,5 |   303,4
+        #      4  |  221,2 |     130,8 |   221,3
+        #      8  |  204,4 |     114,2 |   204,5   <- mức cũ
+        #     12  |  194,0 |     104,6 |   194,2
+        #     16  |  187,5 |      98,7 |   187,8   <- chọn
+        #
+        # Ngược hẳn với "tranh chấp luồng làm chậm" ghi ở lần trước: càng nhiều luồng thì
+        # CẢ HAI càng nhanh. Diarization xong sớm thì thôi giữ GIL, STT được chạy tự do
+        # phần còn lại — luồng ít khiến diarization kéo dài và cản STT lâu hơn.
+        #
+        # Song song vẫn hơn tuần tự (187,8s vs ~212s) nên giữ kiến trúc. Nhưng hiệu suất
+        # song song còn thấp: lý tưởng phải bằng max(113, 99) = 113s. STT một mình chỉ
+        # 112,7s mà trong pipeline thành 187,5s — phần chênh do GIL, chưa xử lý được.
+        #
+        # Độ chính xác KHÔNG đổi: file 1 người -> 1 speaker, file 4 người -> 4 speaker ở
+        # cả mức 8 và 16.
         config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
             segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
                 pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
                     model=SEG_MODEL
                 ),
-                num_threads=8,
+                num_threads=DIAR_NUM_THREADS,
             ),
             embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
                 model=EMB_MODEL,
-                num_threads=8,
+                num_threads=DIAR_NUM_THREADS,
             ),
             clustering=sherpa_onnx.FastClusteringConfig(
                 num_clusters=-1, threshold=DIAR_CLUSTER_THRESHOLD
@@ -798,6 +879,7 @@ class PhoWhisperGPU:
         emb_model: str = "",
         min_on: float = 0.4,
         min_off: float = 0.6,
+        num_threads: int = 0,
     ):
         """Dựng engine diarization; `emb_model` rỗng = dùng model production.
 
@@ -821,8 +903,21 @@ class PhoWhisperGPU:
         else:
             emb = self._diar_base.embedding
 
+        seg = self._diar_base.segmentation
+        if num_threads > 0:
+            seg = sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+                pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
+                    model=SEG_MODEL
+                ),
+                num_threads=num_threads,
+            )
+            emb = sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+                model=duong_dan_emb(emb_model) if emb_model else EMB_MODEL,
+                num_threads=num_threads,
+            )
+
         config = sherpa_onnx.OfflineSpeakerDiarizationConfig(
-            segmentation=self._diar_base.segmentation,
+            segmentation=seg,
             embedding=emb,
             clustering=sherpa_onnx.FastClusteringConfig(
                 num_clusters=n,
@@ -834,9 +929,14 @@ class PhoWhisperGPU:
         return sherpa_onnx.OfflineSpeakerDiarization(config)
 
     def _detect_language_regions(
-        self, audio, fallback_language: str = "multi"
+        self, audio, fallback_language: str = "multi", on_pt=None
     ) -> list[dict]:
-        """Classify the full timeline without trusting only the opening audio."""
+        """Classify the full timeline without trusting only the opening audio.
+
+        `on_pt` nhận phần trăm 0-100 của RIÊNG bước dò này. Bước này gọi Whisper trên
+        từng cửa sổ 15s dọc cả file (file 14,6 phút -> 59 lần gọi, ~15s tổng). Không nhiều
+        nhưng trước đây không báo gì, nên thanh tiến độ đứng im rồi nhảy vọt.
+        """
         from faster_whisper.vad import VadOptions
 
         duration = len(audio) / SAMPLE_RATE
@@ -845,7 +945,13 @@ class PhoWhisperGPU:
         speech = _speech_windows(audio)
         blocks: list[dict] = []
         start = 0.0
+        moc_pt = -1
         while start < duration:
+            if on_pt:
+                pt = min(99, int(start * 100 / duration))
+                if pt > moc_pt:
+                    moc_pt = pt
+                    on_pt(pt)
             end = min(duration, start + LANGUAGE_ROUTE_WINDOW_S)
             has_speech = any(
                 min(end, speech_end) - max(start, speech_start) >= 0.3
@@ -1014,13 +1120,32 @@ class PhoWhisperGPU:
         on_pt,
         fallback_language: str = "multi",
     ):
-        """Route every language region independently and merge on the source timeline."""
+        """Route every language region independently and merge on the source timeline.
+
+        Thanh tiến độ chia hai phần vì hai bước có chi phí rất khác nhau (đo trên file
+        28 phút): dò ngôn ngữ ~7 phút, transcribe ~5 phút. Gộp làm một thì phần dò chiếm
+        quá nửa thời gian mà không hiện gì.
+          0  -> PT_DO_NGON_NGU : bước dò ngôn ngữ
+          PT_DO_NGON_NGU -> 99 : bước transcribe
+        """
         t0 = time.perf_counter()
         duration = len(audio) / SAMPLE_RATE
         prepared = prepare_audio_for_stt(audio)
-        regions = self._detect_language_regions(prepared, fallback_language)
+
+        def _pt_do(pt: int) -> None:
+            if on_pt:
+                on_pt(int(pt * PT_DO_NGON_NGU / 100))
+
+        regions = self._detect_language_regions(
+            prepared, fallback_language, on_pt=_pt_do
+        )
         if not regions:
             return [], duration, time.perf_counter() - t0, [], "multi", []
+
+        def _pt_stt(pt: int) -> None:
+            """Ánh xạ 0-100 của bước transcribe vào dải còn lại của thanh tổng."""
+            if on_pt:
+                on_pt(PT_DO_NGON_NGU + int(pt * (99 - PT_DO_NGON_NGU) / 100))
 
         route_languages = {str(region["language"]) for region in regions}
         if len(regions) == 1:
@@ -1028,7 +1153,7 @@ class PhoWhisperGPU:
                 audio,
                 beam_size,
                 hotwords,
-                on_pt,
+                _pt_stt,
                 language=str(regions[0]["language"]),
             )
             return (
@@ -1049,11 +1174,19 @@ class PhoWhisperGPU:
             slice_end = min(duration, core_end + LANGUAGE_ROUTE_CONTEXT_S)
             sample_start = int(slice_start * SAMPLE_RATE)
             sample_end = int(slice_end * SAMPLE_RATE)
+
+            # Tiến độ TRONG một vùng: ánh xạ 0-100 của vùng vào đúng phần nó chiếm trên
+            # trục thời gian gốc. Trước đây truyền None nên thanh chỉ nhích khi xong hẳn
+            # một vùng — file ít vùng thì gần như đứng im suốt.
+            def _pt_vung(pt: int, _s=core_start, _e=core_end) -> None:
+                vi_tri = _s + (_e - _s) * pt / 100.0
+                _pt_stt(min(100, int(vi_tri * 100 / duration)) if duration > 0 else 0)
+
             region_words, _, _, region_recovery, _, _ = self._chay_stt(
                 audio[sample_start:sample_end],
                 beam_size,
                 hotwords,
-                None,
+                _pt_vung,
                 language=str(region["language"]),
             )
             for word in region_words:
@@ -1078,8 +1211,8 @@ class PhoWhisperGPU:
                     )
                 shifted_item["language"] = region["language"]
                 recovery_debug.append(shifted_item)
-            if on_pt and duration > 0:
-                on_pt(min(99, int(core_end * 100 / duration)))
+            if duration > 0:
+                _pt_stt(min(100, int(core_end * 100 / duration)))
 
         resolved = next(iter(route_languages)) if len(route_languages) == 1 else "mixed"
         return (
@@ -1111,8 +1244,7 @@ class PhoWhisperGPU:
         model, initial_prompt, decode_language, _model_name = (
             self._model_for_language(route_language)
         )
-        segments, _ = model.transcribe(
-            stt_audio,
+        tham_so = dict(
             language=decode_language,
             vad_filter=True,
             vad_parameters=dict(MEETING_VAD_PARAMETERS),
@@ -1125,6 +1257,16 @@ class PhoWhisperGPU:
             initial_prompt=initial_prompt,
             hotwords=hotwords or None,
         )
+        if STT_BATCH_SIZE > 0:
+            from faster_whisper import BatchedInferencePipeline
+
+            # condition_on_previous_text không áp dụng ở chế độ batched.
+            tham_so.pop("condition_on_previous_text")
+            segments, _ = BatchedInferencePipeline(model=model).transcribe(
+                stt_audio, batch_size=STT_BATCH_SIZE, **tham_so
+            )
+        else:
+            segments, _ = model.transcribe(stt_audio, **tham_so)
         do_dai = len(audio) / SAMPLE_RATE
         words = []
         rejected_segments = []
@@ -1282,9 +1424,12 @@ class PhoWhisperGPU:
         emb_model: str = "",
         min_on: float = 0.4,
         min_off: float = 0.6,
+        diar_threads: int = 0,
     ):
         t0 = time.perf_counter()
-        engine = self._engine(num_speakers, threshold, emb_model, min_on, min_off)
+        engine = self._engine(
+            num_speakers, threshold, emb_model, min_on, min_off, diar_threads
+        )
         diar_audio = prepare_audio_for_diarization(audio)
 
         def _cb(done: int, total: int) -> int:
@@ -1389,6 +1534,7 @@ class PhoWhisperGPU:
         emb_model: str = "",
         min_on: float = 0.4,
         min_off: float = 0.6,
+        diar_threads: int = 0,
     ):
         from faster_whisper.audio import decode_audio
 
@@ -1430,6 +1576,7 @@ class PhoWhisperGPU:
                 emb_model,
                 min_on,
                 min_off,
+                diar_threads,
             )
             # Stream progress while waiting
             while not (fut_stt.done() and fut_diar.done()):
@@ -1477,6 +1624,80 @@ class PhoWhisperGPU:
                 else VI_MODEL
             ),
             "language_regions": language_regions,
+        }
+
+    @modal.method()
+    def probe_do_ngonngu(self, audio_bytes: bytes) -> dict:
+        """So chi phí ba cách dò ngôn ngữ — bước này chiếm quá nửa thời gian STT.
+
+        Chỉ để CHẨN ĐOÁN. Đo thật (file 28 phút): dò ~7 phút, transcribe ~5 phút. Nghi
+        ngờ chính là `vad_filter=True` bắt Silero quét lại từng cửa sổ, trong khi VAD cả
+        file đã tính sẵn ở `_speech_windows`.
+        """
+        from faster_whisper.audio import decode_audio
+        from faster_whisper.vad import VadOptions
+
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+        audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+        prepared = prepare_audio_for_stt(audio)
+        duration = len(prepared) / SAMPLE_RATE
+
+        t0 = time.perf_counter()
+        speech = _speech_windows(prepared)
+        t_vad = time.perf_counter() - t0
+
+        def _quet(cua_so: float, dung_vad: bool) -> tuple[float, int, list[str]]:
+            t = time.perf_counter()
+            so_lan = 0
+            ket: list[str] = []
+            start = 0.0
+            while start < duration:
+                end = min(duration, start + cua_so)
+                co_tieng = any(
+                    min(end, se) - max(start, ss) >= 0.3 for ss, se in speech
+                )
+                if co_tieng:
+                    so_lan += 1
+                    i0, i1 = int(start * SAMPLE_RATE), int(end * SAMPLE_RATE)
+                    try:
+                        if dung_vad:
+                            d, p, _ = self.model_en.detect_language(
+                                prepared[i0:i1],
+                                vad_filter=True,
+                                vad_parameters=VadOptions(**MEETING_VAD_PARAMETERS),
+                                language_detection_threshold=LANGUAGE_ROUTE_THRESHOLD,
+                            )
+                        else:
+                            d, p, _ = self.model_en.detect_language(
+                                prepared[i0:i1],
+                                language_detection_threshold=LANGUAGE_ROUTE_THRESHOLD,
+                            )
+                        ket.append(f"{d}:{p:.2f}")
+                    except Exception as exc:
+                        ket.append(f"ERR:{type(exc).__name__}")
+                start = end
+            return time.perf_counter() - t, so_lan, ket
+
+        a_s, a_n, a_k = _quet(LANGUAGE_ROUTE_WINDOW_S, True)
+        b_s, b_n, b_k = _quet(LANGUAGE_ROUTE_WINDOW_S, False)
+        c_s, c_n, c_k = _quet(30.0, True)
+        d_s, d_n, d_k = _quet(30.0, False)
+
+        def _tom(ket: list[str]) -> dict:
+            dem: dict[str, int] = {}
+            for x in ket:
+                dem[x.split(":")[0]] = dem.get(x.split(":")[0], 0) + 1
+            return dem
+
+        return {
+            "thoi_luong_s": round(duration, 1),
+            "vad_ca_file_s": round(t_vad, 1),
+            "A_15s_vad": {"s": round(a_s, 1), "so_lan": a_n, "ngon_ngu": _tom(a_k)},
+            "B_15s_khong_vad": {"s": round(b_s, 1), "so_lan": b_n, "ngon_ngu": _tom(b_k)},
+            "C_30s_vad": {"s": round(c_s, 1), "so_lan": c_n, "ngon_ngu": _tom(c_k)},
+            "D_30s_khong_vad": {"s": round(d_s, 1), "so_lan": d_n, "ngon_ngu": _tom(d_k)},
         }
 
     @modal.method()
@@ -1540,6 +1761,85 @@ class PhoWhisperGPU:
         return self._probe_context(audio, hotwords)
 
     @modal.method()
+    def probe_toc_do(
+        self,
+        audio_bytes: bytes,
+        beam_size: int = 5,
+        hotwords: str = "",
+        compute_type: str = "",
+        speech_pad_ms: int = -1,
+        batch_size: int = 0,
+        language: str = "vi",
+    ) -> dict:
+        """CHỈ ĐỂ ĐO — không nằm trên đường production.
+
+        Quét compute_type / beam_size / speech_pad_ms / batch_size mà không phải
+        deploy lại mỗi lần. Chạy STT một mình (không kèm diarization) để tách bạch
+        biến số. batch_size>0 -> dùng BatchedInferencePipeline.
+        """
+        from faster_whisper import BatchedInferencePipeline, WhisperModel
+        from faster_whisper.audio import decode_audio
+
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+        audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+
+        t_nap = 0.0
+        if compute_type and compute_type != "int8_float16":
+            t0 = time.perf_counter()
+            model = WhisperModel(VI_MODEL, device="cuda", compute_type=compute_type)
+            t_nap = time.perf_counter() - t0
+        else:
+            model = self.model_vi
+
+        vad = dict(MEETING_VAD_PARAMETERS)
+        if speech_pad_ms >= 0:
+            vad["speech_pad_ms"] = speech_pad_ms
+
+        t0 = time.perf_counter()
+        stt_audio = prepare_audio_for_stt(audio)
+        chung = dict(
+            language="vi",
+            vad_filter=True,
+            vad_parameters=vad,
+            beam_size=beam_size,
+            temperature=0.0,
+            condition_on_previous_text=False,
+            no_speech_threshold=0.5,
+            compression_ratio_threshold=2.4,
+            word_timestamps=True,
+            initial_prompt=MEETING_INITIAL_PROMPT,
+            hotwords=hotwords or None,
+        )
+        if batch_size > 0:
+            # BatchedInferencePipeline gom nhiều cửa sổ VAD decode CÙNG LÚC trên GPU
+            # thay vì lần lượt. condition_on_previous_text không áp dụng ở chế độ này.
+            chung.pop("condition_on_previous_text")
+            segments, _ = BatchedInferencePipeline(model=model).transcribe(
+                stt_audio, batch_size=batch_size, **chung
+            )
+        else:
+            segments, _ = model.transcribe(stt_audio, **chung)
+        words = []
+        for s in segments:
+            if _segment_is_reliable(s):
+                for w in s.words or []:
+                    words.append(w.word.strip())
+        t_stt = time.perf_counter() - t0
+        return {
+            "text": " ".join(words),
+            "so_tu": len(words),
+            "t_stt_s": t_stt,
+            "t_nap_s": t_nap,
+            "audio_duration_s": len(audio) / SAMPLE_RATE,
+            "compute_type": compute_type or "int8_float16",
+            "beam_size": beam_size,
+            "speech_pad_ms": vad["speech_pad_ms"],
+            "batch_size": batch_size,
+        }
+
+    @modal.method()
     def transcribe(
         self,
         audio_bytes: bytes,
@@ -1575,6 +1875,7 @@ class PhoWhisperGPU:
         emb_model: str = "",
         min_on: float = 0.4,
         min_off: float = 0.6,
+        diar_threads: int = 0,
     ):
         yield from self._pipeline(
             audio_bytes,
@@ -1587,7 +1888,74 @@ class PhoWhisperGPU:
             emb_model,
             min_on,
             min_off,
+            diar_threads,
         )
+
+
+# ĐO PHƯƠNG ÁN TÁCH TIẾN TRÌNH (doc 19 §7).
+#
+# Diarization chạy sherpa-onnx ONNX Runtime trên CPU — KHÔNG dùng GPU chút nào
+# (không có provider CUDA, xem _engine). Nên tách nó sang container CPU-only:
+#   - xoá tranh chấp GIL với faster-whisper (doc 13 §5b: STT nhanh hơn 1,5x khi
+#     diarization đã xong)
+#   - KHÔNG trả tiền GPU cho việc không dùng GPU
+@app.cls(cpu=16.0, image=image, scaledown_window=300, timeout=7200)
+class DiarizeCPU:
+    # Mượn _engine của PhoWhisperGPU: nó chỉ đọc self._diar_base và
+    # self._emb_cache (tạo lazy), DiarizeCPU dựng đủ cả hai trong nap().
+    _engine = PhoWhisperGPU._engine
+
+    @modal.enter()
+    def nap(self) -> None:
+        import sherpa_onnx
+
+        # Dựng _diar_base giống PhoWhisperGPU.nap để _engine() dùng lại được.
+        self._diar_base = sherpa_onnx.OfflineSpeakerDiarizationConfig(
+            segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+                pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
+                    model=SEG_MODEL
+                ),
+                num_threads=DIAR_NUM_THREADS,
+            ),
+            embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+                model=EMB_MODEL,
+                num_threads=DIAR_NUM_THREADS,
+            ),
+            clustering=sherpa_onnx.FastClusteringConfig(
+                num_clusters=-1, threshold=DIAR_CLUSTER_THRESHOLD
+            ),
+        )
+        self.so_lan_goi = 0
+
+    @modal.method()
+    def chay(
+        self,
+        audio_bytes: bytes,
+        num_speakers: int = -1,
+        cluster_threshold: float = DIAR_CLUSTER_THRESHOLD,
+        merge_gap_s: float = 0.8,
+    ) -> dict:
+        from faster_whisper.audio import decode_audio
+
+        self.so_lan_goi += 1
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+        t_decode0 = time.perf_counter()
+        audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+        t_decode = time.perf_counter() - t_decode0
+
+        t0 = time.perf_counter()
+        segs, t_diar = PhoWhisperGPU._chay_diarize(
+            self, audio, num_speakers, cluster_threshold, merge_gap_s, None, "", 0.4, 0.6, 0
+        )
+        return {
+            "segments": segs,
+            "t_diar_s": t_diar,
+            "t_decode_s": t_decode,
+            "t_tong_s": time.perf_counter() - t0,
+            "audio_duration_s": len(audio) / SAMPLE_RATE,
+        }
 
 
 @app.local_entrypoint()

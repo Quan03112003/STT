@@ -18,7 +18,20 @@ from src.config import get_settings
 settings = get_settings()
 _connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
 
-engine = create_engine(settings.database_url, connect_args=_connect_args, pool_pre_ping=True)
+# pool_recycle=300: bỏ kết nối đã nằm trong pool quá 5 phút thay vì tái dùng. Job STT
+# chờ Modal nhiều phút liền không chạm DB; đã từng gặp "SSL connection has been closed
+# unexpectedly" ở commit ngay sau đó.
+#
+# ĐO THẬT (2026-08-18): kết nối Neon nằm im 400 giây vẫn sống, nên nguyên nhân lần đó
+# nhiều khả năng là đứt mạng nhất thời chứ không phải Neon chủ động đóng. Giữ hai tham
+# số này làm lớp phòng thủ; KHÔNG thả kết nối tay trong lúc chờ — cách đó làm mọi
+# object ORM detached và sinh DetachedInstanceError (đã thử và hoàn nguyên).
+engine = create_engine(
+    settings.database_url,
+    connect_args=_connect_args,
+    pool_pre_ping=True,
+    pool_recycle=300,
+)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 

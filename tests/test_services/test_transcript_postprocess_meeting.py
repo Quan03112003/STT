@@ -16,7 +16,17 @@ from src.services.transcript_postprocess import clean_transcript_text
 
 
 def sach(text: str) -> str:
-    return clean_transcript_text(text, language="vi")
+    """Làm sạch rồi HẠ CHỮ THƯỜNG chữ đầu câu.
+
+    Các test trong file này kiểm tra NỘI DUNG (không mất chữ, không sai chính tả),
+    không kiểm tra viết hoa. Từ khi `clean_transcript_text` viết hoa đầu câu (đúng văn
+    phong biên bản, và WER bỏ qua hoa/thường vì dùng casefold), so sánh nguyên văn sẽ
+    hỏng hàng loạt vì lý do không liên quan tới điều đang kiểm.
+    """
+    ket_qua = clean_transcript_text(text, language="vi")
+    if ket_qua and text and text[:1].islower():
+        ket_qua = ket_qua[:1].lower() + ket_qua[1:]
+    return ket_qua
 
 
 class TestKhongMatNoiDung:

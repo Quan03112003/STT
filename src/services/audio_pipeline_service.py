@@ -39,6 +39,7 @@ import asyncio
 import logging
 import os
 import tempfile
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -47,6 +48,7 @@ from pathlib import Path
 
 from rq import get_current_job
 from sqlalchemy import delete, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from src.agents.formatting import Transcript, parse_transcript, to_meeting_format
@@ -63,11 +65,55 @@ from src.db.models import (
     TranscriptSegment,
 )
 from src.db.session import SessionLocal
+from src.services import job_progress
 from src.services.confidence_scorer import ConfidenceScorer
 from src.services.storage_service import StorageError, get_storage_service
 from src.services.transcription import transcribe_audio
 
 logger = logging.getLogger(__name__)
+
+# Giãn cách tối thiểu giữa hai lần ghi tiến độ xuống DB. Một commit lên Neon mất
+# ~930ms, mà Modal yield mỗi 0,4s — không giãn thì phần chờ DB lớn hơn cả STT
+# (đo file 28 phút: 918 lần yield = 855s chờ DB, nhiều hơn 367s STT thật).
+#
+# 2,0s: file 28 phút còn 143 commit (~2,2 phút) thay vì 918 commit (~14,2 phút).
+# Thanh tiến độ vẫn nhích mỗi ~2,6s nên người dùng không thấy đứng hình.
+# Không hạ thấp hơn: commit mất ~0,93s nên dưới ~1,2s là gần như commit liên tục lại.
+# (Đo: 1,3s và 1,5s cho kết quả hệt nhau — 169 commit — vì tiến độ chỉ đổi khi phần
+# trăm nhảy số, không phải mỗi lần Modal yield.)
+GIAN_CACH_TIEN_DO_S = 2.0
+
+def commit_hoi_phuc(db: Session, job_id: uuid.UUID) -> AudioJob:
+    """`db.commit()` chịu được kết nối đã chết trong lúc chờ lâu. Trả về `job` còn dùng được.
+
+    Vì sao cần: bước STT chờ Modal 6–8 phút mà không chạm DB. ĐO THẬT trên job thất
+    bại: kết nối nằm im **453 giây** rồi commit kế tiếp nổ
+    `psycopg2.OperationalError: SSL connection has been closed unexpectedly`,
+    vứt bỏ toàn bộ 7 phút xử lý đã xong.
+
+    (Một phép thử 400 giây trước đó báo "kết nối vẫn sống" — nhưng nó thử THIẾU ngưỡng
+    so với 453s thật, nên kết luận đó sai. Đừng tin lại con số 400s.)
+
+    `pool_pre_ping` không cứu được vì nó chỉ kiểm tra lúc LẤY kết nối khỏi pool, không
+    kiểm tra kết nối mà session đang giữ sẵn. Thả kết nối tay cũng không dùng được —
+    làm mọi object ORM detached (`DetachedInstanceError`, đã thử và hoàn nguyên).
+    Cách còn lại: cứ commit, hỏng thì rollback để SQLAlchemy lấy kết nối mới, rồi nạp
+    lại job và commit lần nữa.
+    """
+    try:
+        db.commit()
+    except OperationalError:
+        logger.warning(
+            "Kết nối DB đứt trong lúc chờ — mở lại và commit lần nữa (job %s)", job_id
+        )
+        # rollback trả kết nối hỏng về pool; lần dùng kế tiếp sẽ mở kết nối mới.
+        # Mọi thay đổi chưa commit MẤT theo rollback -> hàm gọi phải đặt lại giá trị
+        # trên object mới trả về rồi commit tiếp.
+        db.rollback()
+    job = db.get(AudioJob, job_id)
+    if job is None:
+        raise RuntimeError(f"Job {job_id} biến mất")
+    return job
 
 # `on_step` của run_meeting_pipeline() báo tin khi một node VỪA XONG (astream "updates"),
 # không phải lúc nó bắt đầu. Nên nhãn phải là tên bước KẾ TIẾP — nếu để tên bước vừa xong,
@@ -132,10 +178,17 @@ def _transcribe(db: Session, job: AudioJob) -> None:
     db.commit()
 
     tmp_path = _tai_ve_tam(job.source_object_key)
+    job_id = job.id
     try:
         items, do_dai = _chay_stt(db, job, tmp_path)
     finally:
         os.unlink(tmp_path)
+
+    # `_chay_stt` có thể đã phải mở lại kết nối (xem commit_hoi_phuc) -> object `job`
+    # cũ không còn gắn với session. Lấy bản mới thay vì tin tham chiếu cũ.
+    job = db.get(AudioJob, job_id)
+    if job is None:
+        raise RuntimeError(f"Job {job_id} biến mất giữa chừng")
 
     job.duration_sec = round(do_dai)
     job.progress_stage = "đang lưu transcript"
@@ -172,20 +225,56 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
         job.progress_diarize = 0
         db.commit()
 
+        # Tiến độ ghi vào REDIS, không phải Postgres: commit lên Neon mất ~958ms còn
+        # Redis ~0,69ms (nhanh hơn ~1383 lần). Trước đây commit thẳng mỗi lần Modal
+        # yield (0,4s/lần) khiến file 28 phút mất ~860s CHỈ để chờ DB — nhiều hơn gấp
+        # đôi STT thật. Với Redis, 918 lần ghi chỉ tốn ~0,6s nên KHÔNG cần giãn cách:
+        # thanh tiến độ mượt hơn mà vẫn rẻ hơn. Xem doc 19 §8.
+        moc_ghi = {"t": 0.0, "stt": -1, "diarize": -1}
+
         def ghi_tien_do_modal(pt: dict[str, int]) -> None:
-            job.progress_stt = pt.get("stt", 0)
-            job.progress_diarize = pt.get("diarize", 0)
+            stt = pt.get("stt", 0)
+            diar = pt.get("diarize", 0)
+            if stt == moc_ghi["stt"] and diar == moc_ghi["diarize"]:
+                return
+            moc_ghi.update(stt=stt, diarize=diar)
+            if job_progress.ghi(job.id, stt, diar):
+                return
+            # Redis chết -> quay về Postgres, nhưng phải giãn để không tự bóp mình
+            # (commit lên Neon ~958ms, Modal yield mỗi 0,4s).
+            gio = time.monotonic()
+            xong = stt >= 100 and diar >= 100
+            if not xong and gio - moc_ghi["t"] < GIAN_CACH_TIEN_DO_S:
+                return
+            job.progress_stt = stt
+            job.progress_diarize = diar
+            moc_ghi["t"] = gio
             db.commit()
 
+        # Giữ nguyên session trong lúc chờ Modal — ĐÃ ĐO: kết nối Neon nằm im 400 giây
+        # (dài hơn cả thời gian chờ thật) vẫn sống. Bản trước thả kết nối rồi nạp lại
+        # để phòng "SSL connection closed", nhưng cách đó làm mọi object ORM detached
+        # và sinh ra DetachedInstanceError ở các hàm gọi phía trên — chữa bệnh không có.
+        # Lớp phòng thủ thật sự là `pool_recycle` + `pool_pre_ping` trong db/session.py.
         r = diarize_and_transcribe(
             path,
             num_speakers=job.num_speakers,
             hotwords=job.stt_hotwords,
             on_progress=ghi_tien_do_modal,
         )
+        # Mốc cuối ghi thẳng Postgres: Redis có TTL và sẽ bị xoá, còn giá trị 100%
+        # phải sống cùng job.
+        #
+        # Dùng commit_hoi_phuc: kết nối vừa nằm im suốt thời gian chờ Modal (đo thật
+        # 453 giây) nên có thể đã chết. Nó tự mở lại và trả về `job` còn dùng được;
+        # đặt lại giá trị SAU đó vì rollback đã xoá thay đổi chưa kịp commit.
+        job.progress_stt = 100
+        job.progress_diarize = 100
+        job = commit_hoi_phuc(db, job.id)
         job.progress_stt = 100
         job.progress_diarize = 100
         db.commit()
+        job_progress.xoa(job.id)
         logger.info(
             "STT xong | audio %.1fs · stt %.1fs (Modal) · diarize %.1fs (Modal) · tổng %.1fs "
             "· song song=%s · %d lượt nói",
@@ -224,11 +313,26 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
     job.progress_diarize = 0
     db.commit()
 
+    moc_local = {"t": 0.0, "stt": -1, "diarize": -1}
+
     def ghi_tien_do(pt: dict[str, int]) -> None:
         # Chỉ được gọi từ luồng chính của diarize_and_transcribe (nó đã gom số từ hai
         # luồng con rồi mới gọi ra) — nên chạm DB ở đây là an toàn.
-        job.progress_stt = pt.get("stt", 0)
-        job.progress_diarize = pt.get("diarize", 0)
+        # Ghi Redis trước, Postgres chỉ là dự phòng — xem nhánh Modal ở trên.
+        stt = pt.get("stt", 0)
+        diar = pt.get("diarize", 0)
+        if stt == moc_local["stt"] and diar == moc_local["diarize"]:
+            return
+        moc_local.update(stt=stt, diarize=diar)
+        if job_progress.ghi(job.id, stt, diar):
+            return
+        gio = time.monotonic()
+        xong = stt >= 100 and diar >= 100
+        if not xong and gio - moc_local["t"] < GIAN_CACH_TIEN_DO_S:
+            return
+        job.progress_stt = stt
+        job.progress_diarize = diar
+        moc_local["t"] = gio
         db.commit()
 
     r = diarize_and_transcribe(
@@ -332,6 +436,12 @@ def _summarize(db: Session, job: AudioJob) -> None:
 
     payload = asyncio.run(run_meeting_pipeline(tr, on_step=bao_tien_do))
 
+    # Curator sửa `tr.segments` TẠI CHỖ, nên sau pipeline `tr` đang giữ bản đã làm sạch.
+    # Trước đây bản đó chỉ sống trong RAM để sinh tóm tắt rồi bị vứt — người dùng vẫn
+    # đọc transcript thô đầy lỗi ("họp" -> "học"...) dù đã trả tiền LLM cho việc làm
+    # sạch. Ghi xuống `text_cleaned`; `text_raw` giữ nguyên để còn đối chiếu.
+    _ghi_text_cleaned(db, tr, id_theo_ma)
+
     # Fact Extractor chạy song song: Analyst/Critic hỏng vẫn phải giữ sự kiện đã trích.
     # Commit trước khi raise — nếu không, `_chay_mot_giai_doan` rollback nuốt hết.
     _ghi_ket_qua(
@@ -344,6 +454,29 @@ def _summarize(db: Session, job: AudioJob) -> None:
     if payload.get("pipeline_error"):
         db.commit()
         raise RuntimeError(f"Pipeline dừng giữa chừng: {payload['pipeline_error']}")
+
+
+def _ghi_text_cleaned(db: Session, tr: Transcript, id_theo_ma: dict[str, uuid.UUID]) -> None:
+    """Lưu bản Curator đã làm sạch vào `transcript_segments.text_cleaned`.
+
+    Chỉ ghi khi khác `text_raw` — Curator để nguyên đoạn nào thì cột này vẫn trống, và
+    `TranscriptSegment` đọc ra sẽ tự rơi về `text_raw` (xem `formatting.Segment.text`).
+    """
+    so_ghi = 0
+    for seg in tr.segments:
+        sach = (seg.text_cleaned or "").strip()
+        if not sach or sach == (seg.text_raw or "").strip():
+            continue
+        row_id = id_theo_ma.get(seg.id)
+        if row_id is None:
+            continue
+        row = db.get(TranscriptSegment, row_id)
+        if row is None:
+            continue
+        row.text_cleaned = sach
+        so_ghi += 1
+    db.flush()
+    logger.info("Ghi text_cleaned | %d/%d đoạn được Curator sửa", so_ghi, len(tr.segments))
 
 
 def _transcript_tu_db(db: Session, job: AudioJob) -> tuple[Transcript, dict[str, uuid.UUID]]:
@@ -605,6 +738,13 @@ def _chay_mot_giai_doan(
 
         ham(db, job)
 
+        # `ham` có thể đã mở lại kết nối giữa chừng (bước STT chờ Modal nhiều phút,
+        # xem commit_hoi_phuc) -> nạp lại job thay vì dùng tham chiếu cũ.
+        job = db.get(AudioJob, job_id)
+        if job is None:
+            logger.error("audio_job %s biến mất sau bước %s", job_id, ten)
+            return
+
         job.status = AudioJobStatus.DONE
         job.progress_stage = None
         job.progress_stt = None
@@ -640,16 +780,29 @@ def _con_luot_thu_lai() -> bool:
 
 
 def _tai_ve_tam(object_key: str) -> str:
-    """Tải file từ R2 xuống một file tạm trên đĩa — `transcribe_audio()` cần path thật."""
+    """Tải file từ R2 xuống một file tạm trên đĩa — `transcribe_audio()` cần path thật.
+
+    Có log thời gian: bước này trước đây hoàn toàn không đo, mà file họp 20MB tải từ
+    R2 có thể mất hàng phút tuỳ đường truyền — đủ lớn để lẫn vào "sao chạy lâu thế".
+    """
     storage = get_storage_service()
+    t0 = time.perf_counter()
     try:
         raw = storage.download_file(object_key)
     except StorageError as exc:
         raise RuntimeError(f"Không tải được file gốc từ R2 ({object_key})") from exc
+    t_tai = time.perf_counter() - t0
 
     suffix = Path(object_key).suffix or ".mp3"
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as f:
         f.write(raw)
+        mb = len(raw) / 1024 / 1024
+        logger.info(
+            "Tải R2 xong | %.1f MB · %.1fs · %.2f MB/s",
+            mb,
+            t_tai,
+            mb / t_tai if t_tai > 0 else 0.0,
+        )
         return f.name
 
 
