@@ -32,3 +32,9 @@ jobs:
         # Kích hoạt chạy test trong thư mục tests/ đã hiển thị trong cấu trúc dự án của bạn
         # Cài đặt pytest nếu chưa có trong requirements: pip install pytest
         pytest tests/
+      env:
+        APP_ENV: test
+        # Giá trị giả — không có test nào gọi LLM thật (ainvoke_ket_qua luôn được mock).
+        # Nhưng vài client (ChatOpenAI) đòi có key ngay lúc khởi tạo object, trước khi
+        # mock kịp chặn, nên vẫn cần một chuỗi bất kỳ ở đây.
+        OPENAI_API_KEY: test-key

@@ -220,9 +220,17 @@ template rỗng, chưa điền** (deliverable #10, chưa làm).
 
 ## 9. Team
 
-| | **Tiến** — tầng tiếng nói | **Hùng** — tầng hiểu |
+| Thành viên | Phụ trách |
+|---|---|
+| **Thắng** | UI/UX, một số phần backend, chat realtime qua WebSocket |
+| **Quân** | Module Cuộc họp (LiveKit, ghi âm, tóm tắt trực tiếp trong lúc họp) |
+| **Tiến** | Tầng tiếng nói — STT (fine-tune PhoWhisper trên ViMD), diarization |
+| **Hùng** | Tầng hiểu — FastAPI, LangGraph multi-agent, RAG, frontend; đồng thời bổ sung, hoàn thiện code của các thành viên khác |
+
+Ranh giới bàn giao Tiến ↔ Hùng (tầng tiếng nói → tầng hiểu):
+
+| | **Tiến** | **Hùng** |
 |---|---|---|
-| Phụ trách | STT (fine-tune PhoWhisper trên ViMD), diarization | FastAPI, LangGraph multi-agent, RAG, frontend |
 | Đo bằng | WER trên ViMD (`scripts/eval_wer.py`) | % claim có trích dẫn, recall truy hồi |
 | Ranh giới bàn giao | `transcript_segments.text_raw` + `start_ms`/`end_ms` | `text_cleaned`, `summary_items`, `facts`, `citations` |
 
