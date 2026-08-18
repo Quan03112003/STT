@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import os
 import tarfile
 import tempfile
 import threading
@@ -26,7 +27,14 @@ VI_MODEL = "diepho/PhoWhisper-medium-ct2"
 EN_MODEL = "Systran/faster-whisper-medium"
 # Backward-compatible alias used by local tooling/tests.
 MODEL = VI_MODEL
-GPU = "T4"
+GPU = os.environ.get("P034_GPU", "T4")
+# Batched: gom nhiều cửa sổ VAD decode cùng lúc trên GPU. 0 = tắt (tuần tự, như cũ).
+# Đo doc 19 §4: b=16 nhanh hơn 1,59x trên file 28 phút, WER lệch +0,39đ.
+#
+# LƯU Ý: biến này đọc ở top-level, chạy cả ở máy deploy LẪN trong container Modal.
+# Muốn container thấy được thì phải bơm qua image.env() bên dưới — đặt env ở máy
+# deploy KHÔNG tự truyền sang container.
+STT_BATCH_SIZE = int(os.environ.get("P034_STT_BATCH", "0"))
 SAMPLE_RATE = 16000
 TARGET_SPEECH_RMS_DB = -20.0
 MAX_STT_GAIN_DB = 12.0
@@ -202,7 +210,12 @@ image = (
     .run_function(_tai_diarization)
 )
 
-app = modal.App("p034-stt-gpu", image=image)
+# Tên app đổi theo GPU để bản đo (L4) không đè lên bản production (T4).
+# Không đặt P034_GPU -> "p034-stt-gpu" + T4, đúng như cũ.
+APP_NAME = "p034-stt-gpu" if GPU == "T4" else f"p034-stt-gpu-{GPU.lower()}"
+# Bơm cấu hình xuống container: không có dòng này thì container luôn thấy mặc định.
+image = image.env({"P034_STT_BATCH": str(STT_BATCH_SIZE)})
+app = modal.App(APP_NAME, image=image)
 
 
 def _sanitize_pcm(audio: np.ndarray) -> np.ndarray:
@@ -1220,8 +1233,7 @@ class PhoWhisperGPU:
         model, initial_prompt, decode_language, _model_name = (
             self._model_for_language(route_language)
         )
-        segments, _ = model.transcribe(
-            stt_audio,
+        tham_so = dict(
             language=decode_language,
             vad_filter=True,
             vad_parameters=dict(MEETING_VAD_PARAMETERS),
@@ -1234,6 +1246,16 @@ class PhoWhisperGPU:
             initial_prompt=initial_prompt,
             hotwords=hotwords or None,
         )
+        if STT_BATCH_SIZE > 0:
+            from faster_whisper import BatchedInferencePipeline
+
+            # condition_on_previous_text không áp dụng ở chế độ batched.
+            tham_so.pop("condition_on_previous_text")
+            segments, _ = BatchedInferencePipeline(model=model).transcribe(
+                stt_audio, batch_size=STT_BATCH_SIZE, **tham_so
+            )
+        else:
+            segments, _ = model.transcribe(stt_audio, **tham_so)
         do_dai = len(audio) / SAMPLE_RATE
         words = []
         rejected_segments = []
@@ -1727,6 +1749,85 @@ class PhoWhisperGPU:
         return self._probe_context(audio, hotwords)
 
     @modal.method()
+    def probe_toc_do(
+        self,
+        audio_bytes: bytes,
+        beam_size: int = 5,
+        hotwords: str = "",
+        compute_type: str = "",
+        speech_pad_ms: int = -1,
+        batch_size: int = 0,
+        language: str = "vi",
+    ) -> dict:
+        """CHỈ ĐỂ ĐO — không nằm trên đường production.
+
+        Quét compute_type / beam_size / speech_pad_ms / batch_size mà không phải
+        deploy lại mỗi lần. Chạy STT một mình (không kèm diarization) để tách bạch
+        biến số. batch_size>0 -> dùng BatchedInferencePipeline.
+        """
+        from faster_whisper import BatchedInferencePipeline, WhisperModel
+        from faster_whisper.audio import decode_audio
+
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+        audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+
+        t_nap = 0.0
+        if compute_type and compute_type != "int8_float16":
+            t0 = time.perf_counter()
+            model = WhisperModel(VI_MODEL, device="cuda", compute_type=compute_type)
+            t_nap = time.perf_counter() - t0
+        else:
+            model = self.model_vi
+
+        vad = dict(MEETING_VAD_PARAMETERS)
+        if speech_pad_ms >= 0:
+            vad["speech_pad_ms"] = speech_pad_ms
+
+        t0 = time.perf_counter()
+        stt_audio = prepare_audio_for_stt(audio)
+        chung = dict(
+            language="vi",
+            vad_filter=True,
+            vad_parameters=vad,
+            beam_size=beam_size,
+            temperature=0.0,
+            condition_on_previous_text=False,
+            no_speech_threshold=0.5,
+            compression_ratio_threshold=2.4,
+            word_timestamps=True,
+            initial_prompt=MEETING_INITIAL_PROMPT,
+            hotwords=hotwords or None,
+        )
+        if batch_size > 0:
+            # BatchedInferencePipeline gom nhiều cửa sổ VAD decode CÙNG LÚC trên GPU
+            # thay vì lần lượt. condition_on_previous_text không áp dụng ở chế độ này.
+            chung.pop("condition_on_previous_text")
+            segments, _ = BatchedInferencePipeline(model=model).transcribe(
+                stt_audio, batch_size=batch_size, **chung
+            )
+        else:
+            segments, _ = model.transcribe(stt_audio, **chung)
+        words = []
+        for s in segments:
+            if _segment_is_reliable(s):
+                for w in s.words or []:
+                    words.append(w.word.strip())
+        t_stt = time.perf_counter() - t0
+        return {
+            "text": " ".join(words),
+            "so_tu": len(words),
+            "t_stt_s": t_stt,
+            "t_nap_s": t_nap,
+            "audio_duration_s": len(audio) / SAMPLE_RATE,
+            "compute_type": compute_type or "int8_float16",
+            "beam_size": beam_size,
+            "speech_pad_ms": vad["speech_pad_ms"],
+            "batch_size": batch_size,
+        }
+
+    @modal.method()
     def transcribe(
         self,
         audio_bytes: bytes,
@@ -1777,6 +1878,72 @@ class PhoWhisperGPU:
             min_off,
             diar_threads,
         )
+
+
+# ĐO PHƯƠNG ÁN TÁCH TIẾN TRÌNH (doc 19 §7).
+#
+# Diarization chạy sherpa-onnx ONNX Runtime trên CPU — KHÔNG dùng GPU chút nào
+# (không có provider CUDA, xem _engine). Nên tách nó sang container CPU-only:
+#   - xoá tranh chấp GIL với faster-whisper (doc 13 §5b: STT nhanh hơn 1,5x khi
+#     diarization đã xong)
+#   - KHÔNG trả tiền GPU cho việc không dùng GPU
+@app.cls(cpu=16.0, image=image, scaledown_window=300, timeout=7200)
+class DiarizeCPU:
+    # Mượn _engine của PhoWhisperGPU: nó chỉ đọc self._diar_base và
+    # self._emb_cache (tạo lazy), DiarizeCPU dựng đủ cả hai trong nap().
+    _engine = PhoWhisperGPU._engine
+
+    @modal.enter()
+    def nap(self) -> None:
+        import sherpa_onnx
+
+        # Dựng _diar_base giống PhoWhisperGPU.nap để _engine() dùng lại được.
+        self._diar_base = sherpa_onnx.OfflineSpeakerDiarizationConfig(
+            segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
+                pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(
+                    model=SEG_MODEL
+                ),
+                num_threads=DIAR_NUM_THREADS,
+            ),
+            embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(
+                model=EMB_MODEL,
+                num_threads=DIAR_NUM_THREADS,
+            ),
+            clustering=sherpa_onnx.FastClusteringConfig(
+                num_clusters=-1, threshold=DIAR_CLUSTER_THRESHOLD
+            ),
+        )
+        self.so_lan_goi = 0
+
+    @modal.method()
+    def chay(
+        self,
+        audio_bytes: bytes,
+        num_speakers: int = -1,
+        cluster_threshold: float = DIAR_CLUSTER_THRESHOLD,
+        merge_gap_s: float = 0.8,
+    ) -> dict:
+        from faster_whisper.audio import decode_audio
+
+        self.so_lan_goi += 1
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+        t_decode0 = time.perf_counter()
+        audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+        t_decode = time.perf_counter() - t_decode0
+
+        t0 = time.perf_counter()
+        segs, t_diar = PhoWhisperGPU._chay_diarize(
+            self, audio, num_speakers, cluster_threshold, merge_gap_s, None, "", 0.4, 0.6, 0
+        )
+        return {
+            "segments": segs,
+            "t_diar_s": t_diar,
+            "t_decode_s": t_decode,
+            "t_tong_s": time.perf_counter() - t0,
+            "audio_duration_s": len(audio) / SAMPLE_RATE,
+        }
 
 
 @app.local_entrypoint()

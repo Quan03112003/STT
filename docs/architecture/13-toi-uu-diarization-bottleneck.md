@@ -1,8 +1,17 @@
 # 13 — Nút cổ chai diarization & lộ trình tối ưu
 
-> ⚠️ **KẾT LUẬN CỦA TÀI LIỆU NÀY ĐÃ LỖI THỜI (cập nhật 2026-08-18).**
-> Sau khi §2 Bước 1 được áp dụng, diarization nhanh lên ~5,5 lần và **NÚT CỔ CHAI ĐÃ ĐỔI
-> SANG STT**. Đọc §0 mới bên dưới trước khi dùng bất kỳ con số nào trong tài liệu này.
+> ⚠️ **KẾT LUẬN CỦA TÀI LIỆU NÀY ĐÃ LỖI THỜI HAI LẦN (cập nhật 2026-08-18).**
+>
+> 1. Sau khi §2 Bước 1 được áp dụng, diarization nhanh lên ~5,5 lần và nút cổ chai
+>    đổi sang **STT**. Đọc §0 mới bên dưới.
+> 2. Nhưng cả §0 đó cũng chỉ đúng **trong phạm vi Modal**. Đo cả job RQ cho thấy
+>    phần Modal chỉ chiếm ~35% thời gian người dùng thật sự chờ — 65% còn lại là
+>    **`db.commit()` trong callback tiến độ**. Sửa chỗ đó đưa job 28 phút từ
+>    **17:36 xuống 6:59**, nhiều hơn mọi tối ưu GPU cộng lại.
+>    → Xem [19 — Tối ưu tốc độ xử lý audio](19-toi-uu-toc-do-stt.md) §8.
+>
+> Bài học: tài liệu này đo đúng nhưng **đo sai phạm vi**. Trước khi tối ưu tiếp, hãy
+> đo toàn bộ đường người dùng đi, không chỉ đoạn đang quan tâm.
 >
 > Cập nhật gốc: 2026-08-17. Nối tiếp [12 — Tiến độ dự án](12-tien-do-du-an.md) §8.
 >
