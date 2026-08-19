@@ -344,8 +344,78 @@ def test_fill_document_job_thanh_cong_ghi_field_candidate_va_citation(db_session
     assert cits[0].quote == "Bên A là Công ty ABC."
 
 
+def test_fill_document_job_fact_ref_sai_khong_persist_nguon_va_citation(
+    db_session, monkeypatch
+):
+    monkeypatch.setattr(cfs, "SessionLocal", lambda: _SessionKhongDong(db_session))
+    _gan_fake(monkeypatch)
+
+    user = _user(db_session, "wrong-ref@example.com")
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    _template_field(db_session, template, "ngan_sach")
+    fact_khai = _fact(db_session, job, "Bên A là Công ty ABC.")
+    _fact(db_session, job, "Ngân sách được duyệt là 200 triệu đồng.")
+    seg = _segment(db_session, job, "Nội dung transcript không chứa ngân sách.")
+    db_session.add(
+        Citation(
+            claim_type=ClaimType.FACT.value,
+            claim_id=fact_khai.id,
+            source_type=CitationSourceType.TRANSCRIPT_SEGMENT.value,
+            source_id=seg.id,
+            quote="Bên A là Công ty ABC.",
+            start_ms=0,
+            end_ms=1000,
+        )
+    )
+    filled = FilledDocument(
+        template_id=template.id,
+        user_id=user.id,
+        source_type="audio_job",
+        source_id=job.id,
+        status="processing",
+    )
+    db_session.add(filled)
+    db_session.commit()
+
+    monkeypatch.setattr(fm, "get_structured_llm", lambda schema, temperature=None: object())
+
+    async def ainvoke_gia(llm, prompt, *, ten, so_lan_thu=2):
+        return DanhSachTruongDaDienTho(
+            fields=[
+                TruongDaDienTho(
+                    field_key="ngan_sach",
+                    candidates=[
+                        UngVienTruong(
+                            raw_quote="Ngân sách được duyệt là 200 triệu đồng",
+                            normalized_value="200.000.000 đồng",
+                            plausibility=0.99,
+                            fact_ref="FACT_1",
+                        )
+                    ],
+                )
+            ]
+        )
+
+    monkeypatch.setattr(fm, "ainvoke_ket_qua", ainvoke_gia)
+
+    fill_document_job(filled.id)
+
+    field = db_session.query(FilledDocumentField).filter_by(
+        filled_document_id=filled.id
+    ).one()
+    assert field.value == "200.000.000 đồng"
+    assert field.needs_review is True
+    assert field.source_fact_id is None
+    assert field.candidates[0].source_fact_id is None
+    assert db_session.query(Citation).filter_by(
+        claim_type=ClaimType.TEMPLATE_FIELD.value,
+        claim_id=field.id,
+    ).count() == 0
+
+
 def test_fill_document_job_bo_qua_fact_chua_duyet(db_session, monkeypatch):
-    """Fact needs_review=True KHÔNG được dùng để điền — cổng HITL đã duyệt trước đó."""
+    """Fact bị Critic đánh dấu needs_review=True không được dùng làm nguồn điền."""
     monkeypatch.setattr(cfs, "SessionLocal", lambda: _SessionKhongDong(db_session))
     _gan_fake(monkeypatch)
 
@@ -523,18 +593,27 @@ def test_fill_document_job_meeting_dien_ten_ngay_va_bo_fact_chua_duyet(
 
     updated = db_session.get(FilledDocument, filled.id)
     assert updated.status == "ready"
-    fields = {
-        field.template_field.field_key: field.value
+    field_rows = {
+        field.template_field.field_key: field
         for field in db_session.query(FilledDocumentField)
         .filter_by(filled_document_id=filled.id)
         .all()
     }
-    assert fields["ds_nguoi_tham_du"] == (
+    assert field_rows["ds_nguoi_tham_du"].value == (
         "- Host - Nguyễn Văn An\n- Member - Trần Thị Bình"
     )
-    assert fields["ngay_hop"] == "17/08/2026"
-    assert fields["ds_quyet_dinh"] == "- Dùng phương án đã duyệt"
-    assert "Không được đưa vào biên bản" not in fields["ds_quyet_dinh"]
+    assert field_rows["ngay_hop"].value == "17/08/2026"
+    assert field_rows["ds_quyet_dinh"].value == "- Dùng phương án đã duyệt"
+    assert "Không được đưa vào biên bản" not in field_rows["ds_quyet_dinh"].value
+    assert field_rows["ds_quyet_dinh"].needs_review is True
+
+    # Fact do AI sinh vẫn phải qua HITL #2 trước khi xuất, dù resolver chọn đúng FactType.
+    ContractFillService(db_session).cap_nhat_truong(
+        host.id,
+        filled.id,
+        field_rows["ds_quyet_dinh"].id,
+        value=field_rows["ds_quyet_dinh"].value,
+    )
 
     ContractFillService(db_session).xuat_ban(host.id, filled.id)
     exported = db_session.get(FilledDocument, filled.id)

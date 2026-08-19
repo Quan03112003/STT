@@ -175,6 +175,15 @@ def test_vai_goi_y_ngoai_tap_bi_bo_va_roi_xuong_field_mapper():
     assert con_lai == [field]
 
 
+def test_ngay_cap_khong_nhan_goi_y_ngay_hop_de_lay_ngay_cuoc_hop():
+    field = _field("ngay_cap", vai_goi_y="ngay_hop")
+
+    da_dien, con_lai = _resolver().giai_quyet([field])
+
+    assert da_dien == []
+    assert con_lai == [field]
+
+
 # ---------------------------------------------------------------- metadata
 
 
@@ -212,6 +221,8 @@ def test_muc_dich_lay_overview_va_khong_bia_khi_overview_rong():
     )
 
     assert co_overview[0].value == "Thống nhất kế hoạch phát hành."
+    assert co_overview[0].needs_review is True
+    assert co_overview[0].reason_code == "SYNTHESIZED_VALUE"
     assert khong_overview[0].value is None
     assert khong_overview[0].needs_review is True
 
@@ -237,6 +248,7 @@ def test_nguoi_tham_du_chua_dat_ten_dung_nhan_tho():
     resolver = _resolver(segments=segments)
     da_dien, _ = resolver.giai_quyet([_field("ds_nguoi_tham_du")])
     assert da_dien[0].value == "- SPEAKER_00"
+    assert da_dien[0].needs_review is True
 
 
 def test_nguoi_tham_du_rong_khi_khong_co_segment():
@@ -258,6 +270,7 @@ def test_dien_quyet_dinh_tu_fact_type_decision():
     resolver = _resolver(facts=facts)
     da_dien, _ = resolver.giai_quyet([_field("ds_quyet_dinh")])
     assert da_dien[0].value == "- Dùng Cloudflare R2\n- Deadline 20/08"
+    assert da_dien[0].needs_review is True
 
 
 def test_viec_can_lam_co_du_nguoi_va_han():
@@ -273,6 +286,7 @@ def test_viec_can_lam_co_du_nguoi_va_han():
     resolver = _resolver(facts=facts, ten_nguoi={nguoi: "Chi"})
     da_dien, _ = resolver.giai_quyet([_field("ds_viec_can_lam")])
     assert da_dien[0].value == "- Viết báo cáo (Người thực hiện: Chi — Hạn: 20/08/2026)"
+    assert da_dien[0].needs_review is True
 
 
 def test_viec_can_lam_khong_co_nguoi_khong_co_han():
@@ -329,6 +343,8 @@ def test_noi_dung_thao_luan_dung_summary_items_theo_thu_tu():
     assert da_dien[0].value == (
         "- Mở đầu cuộc họp\n- Ngân sách: Thống nhất 200 triệu"
     )
+    assert da_dien[0].needs_review is True
+    assert da_dien[0].reason_code == "SYNTHESIZED_VALUE"
 
 
 # ---------------------------------------------------------------- kết quả trống là bình thường

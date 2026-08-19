@@ -544,12 +544,9 @@ def fill_document_job(filled_document_id: uuid.UUID) -> None:
                 .order_by(TemplateField.order_index)
             ).all()
         )
-        # `needs_review.is_(False)`: CHỈ dùng fact ĐÃ được người dùng duyệt qua `PATCH
-        # /facts/{id}` làm nguồn điền hợp đồng/biên bản — cùng cổng mà `retrieval.py` đã áp
-        # cho RAG chat (`dieu_kien_acl`). Một fact còn nghi ngờ mà lại được dùng để tự động
-        # điền vào văn bản là đúng kiểu rủi ro nặng nhất mà doc 18 §1.1 cảnh báo — im lặng đem
-        # chỗ dữ liệu YẾU NHẤT hệ thống đi vào nơi cần CHẮC NHẤT. Áp DÙNG CHUNG cho cả hai
-        # nhánh bên dưới — `MinutesFieldResolver` KHÔNG được nới cổng này.
+        # `needs_review.is_(False)` loại fact mà Critic đã đánh dấu yếu. Cờ này không lưu
+        # provenance duyệt của con người, nên resolver vẫn bắt nội dung AI qua HITL #2 trước
+        # khi xuất. Áp dụng chung cho cả hai nhánh; không nới cổng lọc tại đây.
         fact_source_type = FactSourceType(filled.source_type).value
         facts = list(
             db.scalars(

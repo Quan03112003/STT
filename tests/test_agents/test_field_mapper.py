@@ -381,3 +381,269 @@ async def test_llm_loi_thi_moi_truong_rong(monkeypatch) -> None:
 
     assert len(ket_qua) == 2
     assert all(r.value is None and r.needs_review is True for r in ket_qua)
+
+
+async def _dien_mot_ung_vien(
+    monkeypatch,
+    *,
+    field_key: str,
+    facts: list[Fact],
+    segments: list[TranscriptSegment],
+    raw_quote: str,
+    normalized_value: str,
+    plausibility: float = 0.99,
+    fact_ref: str = "FACT_1",
+):
+    _gan_llm(
+        monkeypatch,
+        DanhSachTruongDaDienTho(
+            fields=[
+                TruongDaDienTho(
+                    field_key=field_key,
+                    candidates=[
+                        UngVienTruong(
+                            raw_quote=raw_quote,
+                            normalized_value=normalized_value,
+                            plausibility=plausibility,
+                            fact_ref=fact_ref,
+                        )
+                    ],
+                )
+            ]
+        ),
+    )
+    return (
+        await _mapper().dien_cac_truong([_field(field_key)], facts, segments)
+    )[0]
+
+
+@pytest.mark.asyncio
+async def test_ngay_cap_exact_source_thieu_neo_cap_van_rong(monkeypatch) -> None:
+    result = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key="ngay_cap",
+        facts=[_fact("Hôm nay cuộc họp diễn ra ngày 16/08/2026.")],
+        segments=[],
+        raw_quote="cuộc họp diễn ra ngày 16/08/2026",
+        normalized_value="16/08/2026",
+    )
+
+    assert result.value is None
+    assert result.reason_code == "SENSITIVE_FIELD_SEMANTIC_MISMATCH"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field_key", ["thang", "nam", "gio"])
+async def test_truong_thoi_gian_tach_phan_loai_gia_tri_ca_ngay(
+    monkeypatch, field_key
+) -> None:
+    result = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key=field_key,
+        facts=[_fact("Cuộc họp diễn ra ngày 16/08/2026.")],
+        segments=[],
+        raw_quote="16/08/2026",
+        normalized_value="16/08/2026",
+    )
+
+    assert result.value is None
+    assert result.reason_code == "VALUE_SHAPE_MISMATCH"
+
+
+@pytest.mark.asyncio
+async def test_truong_khong_co_nguon_bo_qua_llm(monkeypatch) -> None:
+    llm_da_goi = False
+
+    def get_structured_llm_theo_doi(schema, temperature=None):
+        nonlocal llm_da_goi
+        llm_da_goi = True
+        return object()
+
+    monkeypatch.setattr(fm, "get_structured_llm", get_structured_llm_theo_doi)
+    result = (
+        await _mapper().dien_cac_truong(
+            [_field("thanh_vien_vang_mat")],
+            [_fact("SPEAKER_00 và SPEAKER_01 có mặt")],
+            [_segment(text_cleaned="SPEAKER_00 và SPEAKER_01 có mặt")],
+        )
+    )[0]
+
+    assert llm_da_goi is False
+    assert result.value is None
+    assert result.reason_code == "NO_SOURCE_AVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_fact_ref_sai_nhung_quote_o_fact_khac_la_other_fact_match(
+    monkeypatch,
+) -> None:
+    fact_khai = _fact("Bên A là Công ty ABC")
+    fact_that = _fact("Ngân sách được duyệt là 200 triệu đồng")
+    result = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key="ngan_sach",
+        facts=[fact_khai, fact_that],
+        segments=[],
+        raw_quote="Ngân sách được duyệt là 200 triệu đồng",
+        normalized_value="200.000.000 đồng",
+        fact_ref="FACT_1",
+    )
+
+    assert result.value == "200.000.000 đồng"
+    assert result.evidence_strength == "other_fact_match"
+    assert result.needs_review is True
+    assert result.source_fact_id is None
+
+
+@pytest.mark.asyncio
+async def test_quote_chi_co_trong_transcript_la_transcript_match(monkeypatch) -> None:
+    result = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key="dia_diem_hop",
+        facts=[_fact("Cuộc họp bàn về kế hoạch quý ba")],
+        segments=[_segment(text_cleaned="Địa điểm họp là phòng A301")],
+        raw_quote="Địa điểm họp là phòng A301",
+        normalized_value="Phòng A301",
+    )
+
+    assert result.evidence_strength == "transcript_match"
+    assert result.needs_review is True
+    assert result.source_fact_id is None
+
+
+@pytest.mark.asyncio
+async def test_plausibility_cao_khong_auto_fill_transcript_match(monkeypatch) -> None:
+    result = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key="dia_diem_hop",
+        facts=[_fact("Cuộc họp bàn về kế hoạch quý ba")],
+        segments=[_segment(text_cleaned="Địa điểm họp là phòng A301")],
+        raw_quote="Địa điểm họp là phòng A301",
+        normalized_value="Phòng A301",
+        plausibility=0.99,
+    )
+
+    assert result.confidence <= 0.6
+    assert result.needs_review is True
+
+
+@pytest.mark.asyncio
+async def test_ngay_cap_co_neo_dung_duoc_giu_nhung_can_duyet(monkeypatch) -> None:
+    result = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key="ngay_cap",
+        facts=[_fact("Giấy phép được cấp ngày 20/08/2026.")],
+        segments=[],
+        raw_quote="Giấy phép được cấp ngày 20/08/2026",
+        normalized_value="20/08/2026",
+    )
+
+    assert result.value == "20/08/2026"
+    assert result.evidence_strength == "exact_source"
+    assert result.needs_review is True
+
+
+@pytest.mark.asyncio
+async def test_ma_so_thue_co_neo_dung_duoc_giu_nhung_can_duyet(monkeypatch) -> None:
+    result = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key="ma_so_thue",
+        facts=[_fact("Mã số thuế của công ty là 0123456789.")],
+        segments=[],
+        raw_quote="Mã số thuế của công ty là 0123456789",
+        normalized_value="0123456789",
+    )
+
+    assert result.value == "0123456789"
+    assert result.evidence_strength == "exact_source"
+    assert result.needs_review is True
+
+
+@pytest.mark.asyncio
+async def test_tom_tat_chung_khong_duoc_dien_y_kien_ca_nhan(monkeypatch) -> None:
+    result = (
+        await _mapper().dien_cac_truong(
+            [_field("y_kien_phat_bieu")],
+            [_fact("Tóm tắt chung: nhóm thống nhất triển khai phương án A")],
+            [],
+        )
+    )[0]
+
+    assert result.value is None
+    assert result.reason_code == "NO_SOURCE_AVAILABLE"
+
+
+@pytest.mark.parametrize(
+    ("field_key", "value"),
+    [
+        ("thang", "tháng 8"),
+        ("nam", "năm 2026"),
+        ("ngay", "ngày 16"),
+        ("gio", "9 giờ"),
+        ("gio", "09h30"),
+        ("gio", "09:30"),
+        ("phut", "30 phút"),
+    ],
+)
+def test_shape_cho_phep_dang_tieng_viet_hop_le(field_key, value) -> None:
+    assert FieldMapper._dung_hinh_dang(field_key, value) is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("field_key", "evidence", "normalized_value"),
+    [
+        ("ngay_cap", "Cuộc họp cập nhật ngày 16/08/2026.", "16/08/2026"),
+        ("ngay_cap", "Ngày cập nhật báo cáo là 16/08/2026.", "16/08/2026"),
+        ("ngay_ky", "Kỳ họp diễn ra ngày 16/08/2026.", "16/08/2026"),
+        ("ngay_ky", "Ngày kỳ họp tiếp theo là 16/08/2026.", "16/08/2026"),
+        ("so_cmnd", "Báo cáo chứng minh hiệu quả phương án.", "0123456789"),
+    ],
+)
+async def test_neo_bo_dau_khong_duoc_nhan_nham_khai_niem(
+    monkeypatch, field_key, evidence, normalized_value
+) -> None:
+    result = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key=field_key,
+        facts=[_fact(evidence)],
+        segments=[],
+        raw_quote=evidence,
+        normalized_value=normalized_value,
+    )
+
+    assert result.value is None
+    assert result.reason_code == "SENSITIVE_FIELD_SEMANTIC_MISMATCH"
+
+
+@pytest.mark.asyncio
+async def test_so_phieu_can_count_tuong_minh_va_khop_evidence(monkeypatch) -> None:
+    khong_co_count = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key="so_phieu_tan_thanh",
+        facts=[_fact("Cuộc họp đã biểu quyết nhưng chưa công bố số phiếu.")],
+        segments=[],
+        raw_quote="Cuộc họp đã biểu quyết nhưng chưa công bố số phiếu",
+        normalized_value="3",
+    )
+    sai_count = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key="so_phieu_tan_thanh",
+        facts=[_fact("Kết quả có 3 phiếu tán thành.")],
+        segments=[],
+        raw_quote="Kết quả có 3 phiếu tán thành",
+        normalized_value="5",
+    )
+    dung_count = await _dien_mot_ung_vien(
+        monkeypatch,
+        field_key="so_phieu_tan_thanh",
+        facts=[_fact("Kết quả có 3 phiếu tán thành.")],
+        segments=[],
+        raw_quote="Kết quả có 3 phiếu tán thành",
+        normalized_value="3",
+    )
+
+    assert khong_co_count.value is None
+    assert sai_count.value is None
+    assert dung_count.value == "3"
+    assert dung_count.needs_review is True

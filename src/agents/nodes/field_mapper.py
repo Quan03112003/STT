@@ -43,14 +43,106 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
+from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
+from src.agents.date_grounding import bo_dau
 from src.core.logging import get_logger
 from src.db.models import Fact, TemplateField, TranscriptSegment
 from src.services.llm import ainvoke_ket_qua, get_structured_llm
 
 logger = get_logger(__name__)
+
+
+class EvidenceStrength(StrEnum):
+    """Mức liên kết giữa quote và nguồn thật; chỉ tồn tại trong RAM."""
+
+    EXACT_SOURCE = "exact_source"
+    TRANSCRIPT_MATCH = "transcript_match"
+    OTHER_FACT_MATCH = "other_fact_match"
+    NONE = "none"
+
+
+class ReasonCode(StrEnum):
+    """Lý do quyết định fill, dùng cho test và log; không persist vào DB."""
+
+    EXACT_SOURCE_MATCH = "EXACT_SOURCE_MATCH"
+    TRANSCRIPT_MATCH = "TRANSCRIPT_MATCH"
+    OTHER_FACT_MATCH = "OTHER_FACT_MATCH"
+    NO_EVIDENCE = "NO_EVIDENCE"
+    NO_SOURCE_AVAILABLE = "NO_SOURCE_AVAILABLE"
+    SYNTHESIZED_VALUE = "SYNTHESIZED_VALUE"
+    VALUE_SHAPE_MISMATCH = "VALUE_SHAPE_MISMATCH"
+    SENSITIVE_FIELD_SEMANTIC_MISMATCH = "SENSITIVE_FIELD_SEMANTIC_MISMATCH"
+    ROLE_REQUIRES_EXPLICIT_EVIDENCE = "ROLE_REQUIRES_EXPLICIT_EVIDENCE"
+    LLM_FAILED = "LLM_FAILED"
+    DETERMINISTIC_SOURCE = "DETERMINISTIC_SOURCE"
+    AI_GENERATED_VALUE = "AI_GENERATED_VALUE"
+    UNRESOLVED_IDENTITY = "UNRESOLVED_IDENTITY"
+
+
+TRUONG_NHAY_CAM: frozenset[str] = frozenset(
+    {
+        "ngay_cap",
+        "thang_cap",
+        "nam_cap",
+        "ngay_ky",
+        "ngay_hieu_luc",
+        "ma_so_thue",
+        "so_giay_phep",
+        "so_cmnd",
+        "so_can_cuoc",
+        "so_tai_khoan",
+        "dia_chi",
+        "so_phieu_tan_thanh",
+        "so_phieu_khong_tan_thanh",
+        "so_phieu_trang",
+    }
+)
+
+NEO_TU_VUNG: dict[str, tuple[str, ...]] = {
+    "ngay_cap": ("ban hanh",),
+    "thang_cap": ("ban hanh",),
+    "nam_cap": ("ban hanh",),
+    "ngay_ky": ("ky ket",),
+    "ngay_hieu_luc": ("hieu luc",),
+    "ma_so_thue": ("ma so thue", "mst"),
+    "so_giay_phep": ("giay phep", "so giay phep"),
+    "so_cmnd": ("cmnd", "chung minh nhan dan"),
+    "so_can_cuoc": ("can cuoc", "cccd"),
+    "so_tai_khoan": ("tai khoan", "stk"),
+    "dia_chi": ("dia chi", "tru so"),
+    "so_phieu_tan_thanh": ("phieu tan thanh", "tan thanh"),
+    "so_phieu_khong_tan_thanh": ("phieu khong tan thanh", "khong tan thanh"),
+    "so_phieu_trang": ("phieu trang",),
+}
+
+# Các neo này mất nghĩa nếu bỏ dấu (`cấp`/`cập`, `ký`/`kỳ`), nên phải khớp trên văn bản gốc.
+NEO_TU_VUNG_CO_DAU: dict[str, tuple[str, ...]] = {
+    "ngay_cap": ("cấp ngày", "ngày cấp"),
+    "thang_cap": ("cấp ngày", "ngày cấp"),
+    "nam_cap": ("cấp ngày", "ngày cấp"),
+    "ngay_ky": ("ký ngày", "ngày ký", "ký kết"),
+}
+
+TRUONG_SO_PHIEU: frozenset[str] = frozenset(
+    {"so_phieu_tan_thanh", "so_phieu_khong_tan_thanh", "so_phieu_trang"}
+)
+
+KHONG_CO_NGUON: frozenset[str] = frozenset(
+    {
+        "thanh_vien_vang_mat",
+        "danh_sach_vang_mat",
+        "thanh_vien_khong_du",
+        "y_kien_phat_bieu",
+        "y_kien_tung_thanh_vien",
+        "y_kien_cua_tung_thanh_vien",
+        "phat_bieu_cua",
+    }
+)
+
+TRUONG_HINH_DANG: frozenset[str] = frozenset({"gio", "phut", "ngay", "thang", "nam"})
 
 # Tỉ lệ giống nhau tối thiểu giữa `raw_quote` và một cửa sổ trong evidence để coi là "có thật".
 # 0.8 = cho lệch ~1/5 ký tự, đủ nuốt sai số ASR và khác biệt dấu câu.
@@ -138,18 +230,35 @@ class FieldCandidateResult:
     chiếu: `raw_quote` chỉ là bằng chứng, không phải thứ đem điền vào hợp đồng.
     """
 
-    __slots__ = ("value", "plausibility", "source_fact_id")
+    __slots__ = ("value", "plausibility", "source_fact_id", "evidence_strength")
 
-    def __init__(self, *, value: str, plausibility: float, source_fact_id) -> None:
+    def __init__(
+        self,
+        *,
+        value: str,
+        plausibility: float,
+        source_fact_id,
+        evidence_strength: EvidenceStrength = EvidenceStrength.NONE,
+    ) -> None:
         self.value = value
         self.plausibility = plausibility
         self.source_fact_id = source_fact_id
+        self.evidence_strength = evidence_strength
 
 
 class FilledFieldResult:
     """Kết quả điền 1 trường — value object trả cho `ContractFillService` ghi DB."""
 
-    __slots__ = ("field_key", "value", "confidence", "needs_review", "source_fact_id", "candidates")
+    __slots__ = (
+        "field_key",
+        "value",
+        "confidence",
+        "needs_review",
+        "source_fact_id",
+        "candidates",
+        "evidence_strength",
+        "reason_code",
+    )
 
     def __init__(
         self,
@@ -160,6 +269,8 @@ class FilledFieldResult:
         needs_review: bool,
         source_fact_id,
         candidates: list[FieldCandidateResult],
+        evidence_strength: EvidenceStrength = EvidenceStrength.NONE,
+        reason_code: ReasonCode = ReasonCode.NO_EVIDENCE,
     ) -> None:
         self.field_key = field_key
         self.value = value
@@ -167,6 +278,8 @@ class FilledFieldResult:
         self.needs_review = needs_review
         self.source_fact_id = source_fact_id
         self.candidates = candidates
+        self.evidence_strength = evidence_strength
+        self.reason_code = reason_code
 
 
 class FieldMapper:
@@ -191,18 +304,35 @@ class FieldMapper:
         """Điểm vào chính — gọi từ `fill_document_job` (RQ)."""
         if not fields:
             return []
+
+        from src.services.minutes_field_resolver import chuan_hoa_field_key
+
+        ket_qua_theo_key = {
+            field.field_key: self._truong_rong(
+                field.field_key, reason_code=ReasonCode.NO_SOURCE_AVAILABLE
+            )
+            for field in fields
+            if chuan_hoa_field_key(field.field_key) in KHONG_CO_NGUON
+        }
+        fields_co_nguon = [field for field in fields if field.field_key not in ket_qua_theo_key]
+        if not fields_co_nguon:
+            return self._log_ket_qua([ket_qua_theo_key[field.field_key] for field in fields])
         if not facts:
             # Không có fact nào (job chưa tóm tắt xong, hoặc cuộc họp không trích được gì) ->
             # mọi trường để trống, KHÔNG gọi LLM (không có gì để nó đọc).
-            return [self._truong_rong(f.field_key) for f in fields]
+            ket_qua_theo_key.update(
+                {f.field_key: self._truong_rong(f.field_key) for f in fields_co_nguon}
+            )
+            return self._log_ket_qua([ket_qua_theo_key[field.field_key] for field in fields])
 
         ma_theo_fact = {f.id: f"FACT_{i}" for i, f in enumerate(facts, start=1)}
-        fact_theo_ma = {ma: f for f, ma in ma_theo_fact.items()}
+        fact_id_theo_ma = {ma: fact_id for fact_id, ma in ma_theo_fact.items()}
+        fact_theo_ma = {ma_theo_fact[fact.id]: fact for fact in facts}
 
         try:
             llm = get_structured_llm(DanhSachTruongDaDienTho, temperature=0.0)
             prompt = _MAP_PROMPT.format(
-                danh_sach_truong=self._dinh_dang_truong(fields),
+                danh_sach_truong=self._dinh_dang_truong(fields_co_nguon),
                 danh_sach_fact=self._dinh_dang_fact(facts, ma_theo_fact),
             )
             ket_qua: DanhSachTruongDaDienTho = await ainvoke_ket_qua(
@@ -212,29 +342,61 @@ class FieldMapper:
             logger.warning(
                 "FieldMapper: LLM thất bại (%s) — mọi trường để trống, cần điền tay", exc
             )
-            return [self._truong_rong(f.field_key) for f in fields]
+            ket_qua_theo_key.update(
+                {
+                    f.field_key: self._truong_rong(
+                        f.field_key, reason_code=ReasonCode.LLM_FAILED
+                    )
+                    for f in fields_co_nguon
+                }
+            )
+            return self._log_ket_qua(
+                [ket_qua_theo_key[field.field_key] for field in fields]
+            )
 
-        # Chuẩn hoá kho đối chiếu ĐÚNG MỘT LẦN cho cả mẫu, không phải mỗi ứng viên một lần:
-        # với mẫu 15 trường x 5 ứng viên, làm lại từ đầu sẽ là 75 lần regex trên toàn transcript.
-        kho_chuan = self._chuan_hoa_kho(self._gom_van_ban_doi_chieu(segments, facts))
+        # Giữ riêng từng loại nguồn để không biến một quote ở FACT_17 thành citation FACT_3.
+        # Mỗi kho vẫn chỉ chuẩn hoá đúng một lần cho cả mẫu.
+        kho_segments = self._chuan_hoa_kho(self._gom_van_ban_doi_chieu(segments, []))
+        kho_facts = self._chuan_hoa_kho(self._gom_van_ban_doi_chieu([], facts))
+        kho_theo_fact = {
+            ma: self._chuan_hoa_kho([fact.content]) for ma, fact in fact_theo_ma.items()
+        }
+        van_ban_theo_fact = {ma: fact.content for ma, fact in fact_theo_ma.items()}
 
         theo_key = {t.field_key: t for t in ket_qua.fields}
-        return [
-            self._xu_ly_mot_truong(f.field_key, theo_key.get(f.field_key), kho_chuan, fact_theo_ma)
-            for f in fields
-        ]
+        ket_qua_theo_key.update({
+            f.field_key:
+            self._xu_ly_mot_truong(
+                f.field_key,
+                theo_key.get(f.field_key),
+                kho_segments,
+                kho_facts,
+                kho_theo_fact,
+                van_ban_theo_fact,
+                fact_id_theo_ma,
+            )
+            for f in fields_co_nguon
+        })
+        return self._log_ket_qua([ket_qua_theo_key[field.field_key] for field in fields])
 
     def _xu_ly_mot_truong(
         self,
         field_key: str,
         tho: TruongDaDienTho | None,
-        kho_chuan: list[str],
-        fact_theo_ma: dict[str, object],
+        kho_segments: list[str],
+        kho_facts: list[str],
+        kho_theo_fact: dict[str, list[str]],
+        van_ban_theo_fact: dict[str, str],
+        fact_id_theo_ma: dict[str, object],
     ) -> FilledFieldResult:
         if tho is None:
             return self._truong_rong(field_key)
 
+        from src.services.minutes_field_resolver import chuan_hoa_field_key
+
+        key_chuan = chuan_hoa_field_key(field_key)
         ung_vien_that: list[FieldCandidateResult] = []
+        reason_loai = ReasonCode.NO_EVIDENCE
         for c in tho.candidates[:5]:
             gia_tri = self._chon_gia_tri_hien_thi(c)
             if not gia_tri:
@@ -243,31 +405,177 @@ class FieldMapper:
             # sửa của V2. LLM không trả `raw_quote` thì lùi về đối chiếu `normalized_value`
             # (giữ bất biến "phải có bằng chứng", chỉ là khắt khe hơn cho ứng viên đó).
             bang_chung = (c.raw_quote or "").strip() or gia_tri
-            if not self._khop_kho_chuan(bang_chung, kho_chuan):
+            do_manh = self._xac_dinh_bang_chung(
+                bang_chung,
+                c.fact_ref,
+                kho_segments=kho_segments,
+                kho_facts=kho_facts,
+                kho_theo_fact=kho_theo_fact,
+            )
+            if do_manh is EvidenceStrength.NONE:
+                continue
+            if key_chuan in TRUONG_NHAY_CAM:
+                if do_manh is not EvidenceStrength.EXACT_SOURCE:
+                    reason_loai = ReasonCode.ROLE_REQUIRES_EXPLICIT_EVIDENCE
+                    continue
+                if not self._co_neo_tu_vung(
+                    key_chuan, van_ban_theo_fact.get(c.fact_ref, "")
+                ):
+                    reason_loai = ReasonCode.SENSITIVE_FIELD_SEMANTIC_MISMATCH
+                    continue
+                if key_chuan in TRUONG_SO_PHIEU and not self._so_phieu_khop_bang_chung(
+                    key_chuan, gia_tri, van_ban_theo_fact.get(c.fact_ref, "")
+                ):
+                    reason_loai = ReasonCode.SENSITIVE_FIELD_SEMANTIC_MISMATCH
+                    continue
+            if not self._dung_hinh_dang(key_chuan, gia_tri):
+                reason_loai = ReasonCode.VALUE_SHAPE_MISMATCH
                 continue
             ung_vien_that.append(
                 FieldCandidateResult(
                     value=gia_tri,
                     plausibility=max(0.0, min(1.0, c.plausibility)),
-                    source_fact_id=fact_theo_ma.get(c.fact_ref),
+                    source_fact_id=(
+                        fact_id_theo_ma.get(c.fact_ref)
+                        if do_manh is EvidenceStrength.EXACT_SOURCE
+                        else None
+                    ),
+                    evidence_strength=do_manh,
                 )
             )
         ung_vien_that.sort(key=self._diem_ung_vien, reverse=True)
 
         if not ung_vien_that:
-            return self._truong_rong(field_key)
+            return self._truong_rong(field_key, reason_code=reason_loai)
 
         tot_nhat = ung_vien_that[0]
+        confidence, needs_review = self._chinh_sach_tin_cay(tot_nhat)
+        if key_chuan in TRUONG_NHAY_CAM:
+            needs_review = True
+        if (
+            len(ung_vien_that) > 1
+            and ung_vien_that[1].plausibility == tot_nhat.plausibility
+            and ung_vien_that[1].evidence_strength is EvidenceStrength.EXACT_SOURCE
+            and tot_nhat.evidence_strength is EvidenceStrength.EXACT_SOURCE
+            and ung_vien_that[1].value != tot_nhat.value
+        ):
+            needs_review = True
         return FilledFieldResult(
             field_key=field_key,
             value=tot_nhat.value,
-            confidence=tot_nhat.plausibility,
-            needs_review=tot_nhat.plausibility < self._nguong_tin_cay,
+            confidence=confidence,
+            needs_review=needs_review,
             source_fact_id=tot_nhat.source_fact_id,
             candidates=ung_vien_that,
+            evidence_strength=tot_nhat.evidence_strength,
+            reason_code=self._reason_cho_bang_chung(tot_nhat.evidence_strength),
         )
 
-    def _truong_rong(self, field_key: str) -> FilledFieldResult:
+    @staticmethod
+    def _co_neo_tu_vung(field_key: str, evidence: str) -> bool:
+        van_ban_goc = " ".join(evidence.casefold().split())
+        van_ban = " ".join(bo_dau(evidence, ke_ca_chu_d=True).casefold().split())
+        return any(
+            re.search(rf"(?<!\w){re.escape(neo)}(?!\w)", van_ban)
+            for neo in NEO_TU_VUNG.get(field_key, ())
+        ) or any(
+            re.search(rf"(?<!\w){re.escape(neo)}(?!\w)", van_ban_goc)
+            for neo in NEO_TU_VUNG_CO_DAU.get(field_key, ())
+        )
+
+    @staticmethod
+    def _dung_hinh_dang(field_key: str, value: str) -> bool:
+        if field_key not in TRUONG_HINH_DANG:
+            return True
+        value = " ".join(bo_dau(value, ke_ca_chu_d=True).casefold().split())
+        if field_key == "nam":
+            nam = re.fullmatch(r"(?:nam\s+)?(\d{4})", value)
+            return bool(nam) and 1900 <= int(nam.group(1)) <= 2200
+        if field_key == "gio":
+            gio_phut = re.fullmatch(r"(\d{1,2})(?::|h)(\d{2})", value.casefold())
+            if gio_phut:
+                return 0 <= int(gio_phut.group(1)) <= 23 and 0 <= int(gio_phut.group(2)) <= 59
+            gio = re.fullmatch(r"(\d{1,2})(?:\s+gio)?", value)
+            return bool(gio) and 0 <= int(gio.group(1)) <= 23
+        nhan = {"ngay": "ngay", "thang": "thang", "phut": "phut"}[field_key]
+        so_co_nhan = re.fullmatch(rf"(?:{nhan}\s+)?(\d{{1,2}})(?:\s+{nhan})?", value)
+        if not so_co_nhan:
+            return False
+        so = int(so_co_nhan.group(1))
+        if field_key == "ngay":
+            return 1 <= so <= 31
+        if field_key == "thang":
+            return 1 <= so <= 12
+        return 0 <= so <= 59
+
+    @staticmethod
+    def _so_phieu_khop_bang_chung(field_key: str, value: str, evidence: str) -> bool:
+        """Chỉ nhận số phiếu được nêu cạnh đúng loại phiếu trong fact nguồn."""
+        so_trong_gia_tri = re.fullmatch(r"\D*(\d+)\D*", value.strip())
+        if so_trong_gia_tri is None:
+            return False
+
+        van_ban = " ".join(bo_dau(evidence, ke_ca_chu_d=True).casefold().split())
+        cum = {
+            "so_phieu_tan_thanh": "phieu tan thanh",
+            "so_phieu_khong_tan_thanh": "phieu khong tan thanh",
+            "so_phieu_trang": "phieu trang",
+        }[field_key]
+        mau = (
+            rf"(?<!\w)(\d+)\s+{re.escape(cum)}(?!\w)",
+            rf"(?<!\w){re.escape(cum)}\D{{0,10}}(\d+)(?!\w)",
+        )
+        so_trong_bang_chung = {
+            ket_qua.group(1)
+            for pattern in mau
+            for ket_qua in re.finditer(pattern, van_ban)
+        }
+        return so_trong_gia_tri.group(1) in so_trong_bang_chung
+
+    def _chinh_sach_tin_cay(self, ung_vien: FieldCandidateResult) -> tuple[float, bool]:
+        """LLM plausibility chỉ là một tín hiệu; nguồn yếu không bao giờ auto-fill."""
+        if ung_vien.evidence_strength is EvidenceStrength.EXACT_SOURCE:
+            return ung_vien.plausibility, ung_vien.plausibility < self._nguong_tin_cay
+        if ung_vien.evidence_strength is EvidenceStrength.TRANSCRIPT_MATCH:
+            return min(ung_vien.plausibility, 0.6), True
+        if ung_vien.evidence_strength is EvidenceStrength.OTHER_FACT_MATCH:
+            return min(ung_vien.plausibility, 0.4), True
+        return 0.0, True
+
+    def _xac_dinh_bang_chung(
+        self,
+        raw_quote: str,
+        fact_ref: str,
+        *,
+        kho_segments: list[str],
+        kho_facts: list[str],
+        kho_theo_fact: dict[str, list[str]],
+    ) -> EvidenceStrength:
+        """Xác định nguồn thật theo thứ tự mạnh nhất, không tin `fact_ref` do LLM khai."""
+        kho_fact_da_khai = kho_theo_fact.get(fact_ref, [])
+        if self._khop_kho_chuan(raw_quote, kho_fact_da_khai):
+            return EvidenceStrength.EXACT_SOURCE
+        if self._khop_kho_chuan(raw_quote, kho_segments):
+            return EvidenceStrength.TRANSCRIPT_MATCH
+        if self._khop_kho_chuan(raw_quote, kho_facts):
+            return EvidenceStrength.OTHER_FACT_MATCH
+        return EvidenceStrength.NONE
+
+    @staticmethod
+    def _reason_cho_bang_chung(do_manh: EvidenceStrength) -> ReasonCode:
+        return {
+            EvidenceStrength.EXACT_SOURCE: ReasonCode.EXACT_SOURCE_MATCH,
+            EvidenceStrength.TRANSCRIPT_MATCH: ReasonCode.TRANSCRIPT_MATCH,
+            EvidenceStrength.OTHER_FACT_MATCH: ReasonCode.OTHER_FACT_MATCH,
+            EvidenceStrength.NONE: ReasonCode.NO_EVIDENCE,
+        }[do_manh]
+
+    def _truong_rong(
+        self,
+        field_key: str,
+        *,
+        reason_code: ReasonCode = ReasonCode.NO_EVIDENCE,
+    ) -> FilledFieldResult:
         """Không có ứng viên nào sống sót qua `_kiem_tra_verbatim` (hoặc LLM không trả gì) —
         ĐÂY LÀ KẾT QUẢ ĐÚNG khi cuộc họp không nói tới trường này, không phải lỗi."""
         return FilledFieldResult(
@@ -277,7 +585,33 @@ class FieldMapper:
             needs_review=True,
             source_fact_id=None,
             candidates=[],
+            evidence_strength=EvidenceStrength.NONE,
+            reason_code=reason_code,
         )
+
+    @staticmethod
+    def _log_ket_qua(results: list[FilledFieldResult]) -> list[FilledFieldResult]:
+        for result in results:
+            decision = (
+                "EMPTY"
+                if result.value is None
+                else "REVIEW"
+                if result.needs_review
+                else "AUTO_FILL"
+            )
+            logger.info(
+                "Fill decision field_key=%s role=%s resolver=field_mapper "
+                "has_source_fact=%s evidence_strength=%s reason_code=%s "
+                "needs_review=%s decision=%s",
+                result.field_key,
+                None,
+                result.source_fact_id is not None,
+                result.evidence_strength.value,
+                result.reason_code.value,
+                result.needs_review,
+                decision,
+            )
+        return results
 
     def _kiem_tra_verbatim(
         self,
