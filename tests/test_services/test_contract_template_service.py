@@ -372,6 +372,7 @@ def test_parse_template_job_heuristic_ghi_dung_nguon(db_session, monkeypatch):
                     is_placeholder=True,
                     field_key="Họ và tên",
                     label="Họ và tên",
+                    vai_goi_y="nguoi_tham_du",
                 )
             ]
         )
@@ -393,6 +394,7 @@ def test_parse_template_job_heuristic_ghi_dung_nguon(db_session, monkeypatch):
     field = db_session.query(TemplateField).filter_by(template_id=response.id).one()
     assert field.field_key == "ho_va_ten"
     assert field.detected_by == "heuristic"
+    assert field.vai_goi_y == "nguoi_tham_du"
 
 
 def test_parse_template_job_r2_loi_thi_status_failed(db_session, monkeypatch):

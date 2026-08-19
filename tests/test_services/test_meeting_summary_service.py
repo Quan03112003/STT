@@ -277,6 +277,8 @@ def test_summarize_persist_fact_summary_va_citation_cho_meeting(
     out = meeting_summary_service.summarize_meeting(db_session, user, meeting.id)
 
     assert out.status == "done"
+    db_session.refresh(meeting)
+    assert meeting.overview == "Nhóm chốt dùng DeepSeek."
     assert (
         db_session.scalar(
             select(func.count())

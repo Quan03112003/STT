@@ -27,6 +27,7 @@ export interface TemplateField {
   label: string;
   field_type: TemplateFieldType;
   detected_by: FieldDetectionSource;
+  vai_goi_y: string | null;
   order_index: number;
 }
 
@@ -64,6 +65,8 @@ export interface FilledDocumentField {
   label: string;
   field_type: TemplateFieldType;
   detected_by: FieldDetectionSource;
+  vai_goi_y: string | null;
+  co_vai: boolean;
   /** null = chưa tìm được giá trị nào có bằng chứng verbatim — bình thường, không phải lỗi. */
   value: string | null;
   confidence: number;

@@ -50,6 +50,7 @@ class MinutesSource(Protocol):
     title: str
     created_at: datetime | None
     duration_sec: int | None
+    overview: str | None
 
 # --- Bộ từ khoá dành riêng: field_key (đã chuẩn hoá) -> tên "vai" nội bộ ---
 #
@@ -72,9 +73,18 @@ _VAI_THEO_KEY: dict[str, str] = {
     "ds_nguoi_tham_du": "nguoi_tham_du",
     "nguoi_tham_du": "nguoi_tham_du",
     "thanh_phan_tham_du": "nguoi_tham_du",
+    "cac_thanh_vien_co_mat": "nguoi_tham_du",
+    "thanh_vien_co_mat": "nguoi_tham_du",
+    "thanh_phan_co_mat": "nguoi_tham_du",
+    "nguoi_co_mat": "nguoi_tham_du",
+    "danh_sach_tham_du": "nguoi_tham_du",
+    "thanh_vien_du_hop": "nguoi_tham_du",
     "ds_quyet_dinh": "quyet_dinh",
     "quyet_dinh": "quyet_dinh",
     "cac_quyet_dinh": "quyet_dinh",
+    "ket_luan": "quyet_dinh",
+    "ket_luan_cuoc_hop": "quyet_dinh",
+    "nghi_quyet": "quyet_dinh",
     "ds_viec_can_lam": "viec_can_lam",
     "viec_can_lam": "viec_can_lam",
     "phan_cong_cong_viec": "viec_can_lam",
@@ -84,7 +94,32 @@ _VAI_THEO_KEY: dict[str, str] = {
     "noi_dung_thao_luan": "noi_dung_thao_luan",
     "noi_dung_cuoc_hop": "noi_dung_thao_luan",
     "tom_tat": "noi_dung_thao_luan",
+    "noi_dung_trao_doi": "noi_dung_thao_luan",
+    "dien_bien_cuoc_hop": "noi_dung_thao_luan",
+    "noi_dung_chinh": "noi_dung_thao_luan",
+    # -- nội dung tổng hợp đã qua Analyst + Critic --
+    "muc_dich": "muc_dich",
+    "muc_dich_hop": "muc_dich",
+    "muc_dich_cuoc_hop": "muc_dich",
+    "muc_dich_chuong_trinh": "muc_dich",
+    "chuong_trinh_hop": "muc_dich",
+    "noi_dung_hop": "muc_dich",
+    "ly_do_hop": "muc_dich",
 }
+
+VAI_HOP_LE: frozenset[str] = frozenset(
+    {
+        "tieu_de",
+        "ngay_hop",
+        "thoi_luong",
+        "nguoi_tham_du",
+        "quyet_dinh",
+        "viec_can_lam",
+        "van_de_ton_dong",
+        "noi_dung_thao_luan",
+        "muc_dich",
+    }
+)
 
 # Vai nào cho ra nhiều dòng -> `template_fields.field_type = 'list'` -> `DocumentExporter` bọc
 # `docxtpl.Listing`. Dùng chung với `TemplateFieldParser` nên để ở đây, một nguồn sự thật.
@@ -114,6 +149,17 @@ def chuan_hoa_field_key(field_key: str) -> str:
 def vai_cua_field_key(field_key: str) -> str | None:
     """Trả tên vai, hoặc None nếu không thuộc bộ từ khoá dành riêng."""
     return _VAI_THEO_KEY.get(chuan_hoa_field_key(field_key))
+
+
+def vai_goi_y_hop_le(vai_goi_y: str | None) -> str | None:
+    """Chỉ nhận vai thuộc tập đóng; mọi chuỗi LLM tự bịa đều bị bỏ."""
+    vai = (vai_goi_y or "").strip()
+    return vai if vai in VAI_HOP_LE else None
+
+
+def vai_cua_template_field(field: TemplateField) -> str | None:
+    """Alias tất định luôn thắng gợi ý LLM; gợi ý chỉ là fallback đã kiểm tập đóng."""
+    return vai_cua_field_key(field.field_key) or vai_goi_y_hop_le(field.vai_goi_y)
 
 
 def la_truong_danh_sach(field_key: str) -> bool:
@@ -166,7 +212,7 @@ class MinutesFieldResolver:
         con_lai: list[TemplateField] = []
 
         for field in fields:
-            vai = vai_cua_field_key(field.field_key)
+            vai = vai_cua_template_field(field)
             if vai is None:
                 con_lai.append(field)
                 continue
@@ -198,6 +244,8 @@ class MinutesFieldResolver:
             return self._ket_qua(field_key, self._van_de_ton_dong())
         if vai == "noi_dung_thao_luan":
             return self._ket_qua(field_key, self._noi_dung_thao_luan())
+        if vai == "muc_dich":
+            return self._ket_qua(field_key, self._job.overview)
 
         # Không thể xảy ra nếu `_VAI_THEO_KEY` và các nhánh trên còn khớp nhau. Log thay vì
         # raise: thêm một bí danh mà quên thêm nhánh thì chỉ mất 1 trường, không hỏng cả lần điền.

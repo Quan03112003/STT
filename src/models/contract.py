@@ -25,6 +25,7 @@ class TemplateFieldResponse(BaseModel):
     label: str = Field(..., description="Nhãn tiếng Việt LLM gợi ý, để hiển thị")
     field_type: TemplateFieldType
     detected_by: FieldDetectionSource
+    vai_goi_y: str | None = None
     order_index: int
 
 
@@ -103,6 +104,8 @@ class FilledDocumentFieldResponse(BaseModel):
     label: str
     field_type: TemplateFieldType
     detected_by: FieldDetectionSource
+    vai_goi_y: str | None = None
+    co_vai: bool
     value: str | None = Field(
         default=None,
         description="NULL = chưa tìm được giá trị nào có bằng chứng verbatim — bình thường",

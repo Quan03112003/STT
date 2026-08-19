@@ -35,7 +35,7 @@ def _hit(index: int) -> PlaceholderHit:
         raw="___",
         context_truoc=f"Trường {index}:",
         context_sau="",
-        vi_tri=PlaceholderPosition(para_index=index, run_index=0),
+        vi_tri=PlaceholderPosition(para_index=index),
     )
 
 
@@ -195,6 +195,31 @@ def test_doi_chieu_hit_khu_trung_va_chuan_hoa_key_co_dau() -> None:
     assert all(field.detected_by == "heuristic" for field in result)
 
 
+def test_doi_chieu_hit_chi_nhan_vai_goi_y_trong_tap_dong() -> None:
+    result = TemplateFieldParser()._doi_chieu_voi_hit(
+        [_hit(0), _hit(1)],
+        [
+            TruongSuyDoan(
+                index=0,
+                is_placeholder=True,
+                field_key="Mục chương trình",
+                label="Mục chương trình",
+                vai_goi_y="muc_dich",
+            ),
+            TruongSuyDoan(
+                index=1,
+                is_placeholder=True,
+                field_key="Trường lạ",
+                label="Trường lạ",
+                vai_goi_y="vai_llm_tu_bia",
+            ),
+        ],
+    )
+
+    assert result[0].vai_goi_y == "muc_dich"
+    assert result[1].vai_goi_y is None
+
+
 @pytest.mark.asyncio
 async def test_suy_ten_tu_hit_llm_loi_tra_rong(monkeypatch) -> None:
     def get_structured_llm_loi(schema, temperature=None):
@@ -204,6 +229,30 @@ async def test_suy_ten_tu_hit_llm_loi_tra_rong(monkeypatch) -> None:
     monkeypatch.setattr(tp, "get_structured_llm", get_structured_llm_loi)
 
     assert await TemplateFieldParser()._suy_ten_tu_hit([_hit(0)]) == []
+
+
+@pytest.mark.asyncio
+async def test_suy_ten_tu_hit_truyen_context_dong_truoc_cho_llm(monkeypatch) -> None:
+    hit = PlaceholderHit(
+        raw="………………",
+        context_truoc="",
+        context_sau="",
+        vi_tri=PlaceholderPosition(para_index=1),
+        context_dong_truoc="Quyết định:",
+    )
+
+    async def ainvoke_heuristic(llm, prompt, *, ten, so_lan_thu=2):
+        assert "context_dong_truoc='Quyết định:'" in prompt
+        assert "`muc_dich`" in prompt
+        assert "nếu không chắc thì để chuỗi rỗng" in prompt
+        return DanhSachTruongSuyDoan(
+            fields=[TruongSuyDoan(index=0, is_placeholder=False)]
+        )
+
+    monkeypatch.setattr(tp, "get_structured_llm", lambda schema, temperature=None: object())
+    monkeypatch.setattr(tp, "ainvoke_ket_qua", ainvoke_heuristic)
+
+    assert await TemplateFieldParser()._suy_ten_tu_hit([hit]) == []
 
 
 @pytest.mark.asyncio

@@ -17,10 +17,16 @@ from src.core.logging import get_logger
 
 logger = get_logger(__name__)
 
-_PLACEHOLDER_RE = re.compile(r"[.…]{4,}|…{2,}|_{3,}|\[([^\]]{1,40})\]")
+_PLACEHOLDER_RE = re.compile(r"[.…_]{2,}|\[([^\]]{1,40})\]")
 _ADJACENT_SEPARATOR_RE = re.compile(r"[\s/.,;:–—-]*")
 _CONTEXT_CHARS = 80
-_MAX_HITS = 60
+_DO_RONG_TOI_THIEU = 4
+_MAX_HITS = 120
+
+
+def _do_rong(text: str) -> int:
+    """`…` (U+2026) hiển thị bằng ba dấu chấm nên phải tính độ rộng là ba."""
+    return sum(3 if ky_tu == "…" else 1 for ky_tu in text)
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,7 +37,6 @@ class PlaceholderPosition:
     table_index: int | None = None
     row: int | None = None
     col: int | None = None
-    run_index: int | None = None
     start: int | None = None
     end: int | None = None
 
@@ -43,21 +48,37 @@ class PlaceholderHit:
     context_sau: str
     vi_tri: PlaceholderPosition
     goi_y: str | None = None
+    context_dong_truoc: str = ""
 
 
 class PlaceholderScanner:
     """Find placeholder candidates in paragraphs and table cells using Python only."""
 
     def quet(self, docx_bytes: bytes) -> list[PlaceholderHit]:
+        """Trả hit theo thứ tự tài liệu, tối đa `_MAX_HITS`.
+
+        Việc cắt theo thứ tự là giới hạn đã biết: mẫu dài có thể mất hit ở phần cuối. Chưa
+        xếp hạng ứng viên vì hiện không có dữ liệu chứng minh tiêu chí xếp hạng nào đúng.
+        """
         document = Document(BytesIO(docx_bytes))
         hits: list[PlaceholderHit] = []
+        dong_truoc = ""
 
         for para_index, paragraph in enumerate(document.paragraphs):
-            hits.extend(self._quet_paragraph(paragraph, para_index=para_index))
+            hits.extend(
+                self._quet_paragraph(
+                    paragraph,
+                    para_index=para_index,
+                    context_dong_truoc=dong_truoc,
+                )
+            )
+            if paragraph.text.strip():
+                dong_truoc = paragraph.text.strip()
 
         for table_index, table in enumerate(document.tables):
             for row_index, row in enumerate(table.rows):
                 for col_index, cell in enumerate(row.cells):
+                    label = self._nhan_o_trong(table, row_index, col_index) or ""
                     for para_index, paragraph in enumerate(cell.paragraphs):
                         hits.extend(
                             self._quet_paragraph(
@@ -66,12 +87,12 @@ class PlaceholderScanner:
                                 table_index=table_index,
                                 row=row_index,
                                 col=col_index,
+                                context_dong_truoc=label,
                             )
                         )
 
                     if cell.text.strip():
                         continue
-                    label = self._nhan_o_trong(table, row_index, col_index)
                     if label:
                         hits.append(
                             PlaceholderHit(
@@ -83,6 +104,7 @@ class PlaceholderScanner:
                                     row=row_index,
                                     col=col_index,
                                 ),
+                                context_dong_truoc=label,
                             )
                         )
 
@@ -103,54 +125,40 @@ class PlaceholderScanner:
         table_index: int | None = None,
         row: int | None = None,
         col: int | None = None,
+        context_dong_truoc: str = "",
     ) -> list[PlaceholderHit]:
         text = paragraph.text
         hits: list[PlaceholderHit] = []
-        run_offset = 0
 
-        for run_index, run in enumerate(paragraph.runs):
-            matches = self._gop_khop_lien_ke(run.text)
-            for start, end, raw, goi_y in matches:
-                absolute_start = run_offset + start
-                absolute_end = run_offset + end
-                if not self._co_nhan_gan(text[:absolute_start]):
-                    continue
-                hits.append(
-                    PlaceholderHit(
-                        raw=raw,
-                        context_truoc=text[
-                            max(0, absolute_start - _CONTEXT_CHARS) : absolute_start
-                        ],
-                        context_sau=text[
-                            absolute_end : absolute_end + _CONTEXT_CHARS
-                        ],
-                        vi_tri=PlaceholderPosition(
-                            para_index=para_index,
-                            table_index=table_index,
-                            row=row,
-                            col=col,
-                            run_index=run_index,
-                            start=start,
-                            end=end,
-                        ),
-                        goi_y=goi_y,
-                    )
+        for start, end, raw, goi_y in self._gop_khop_lien_ke(text):
+            hits.append(
+                PlaceholderHit(
+                    raw=raw,
+                    context_truoc=text[max(0, start - _CONTEXT_CHARS) : start],
+                    context_sau=text[end : end + _CONTEXT_CHARS],
+                    vi_tri=PlaceholderPosition(
+                        para_index=para_index,
+                        table_index=table_index,
+                        row=row,
+                        col=col,
+                        start=start,
+                        end=end,
+                    ),
+                    goi_y=goi_y,
+                    context_dong_truoc=context_dong_truoc[-_CONTEXT_CHARS:],
                 )
-            run_offset += len(run.text)
+            )
         return hits
 
     @staticmethod
-    def _co_nhan_gan(text_truoc: str) -> bool:
-        gan = text_truoc[-_CONTEXT_CHARS:]
-        colon_index = gan.rfind(":")
-        if colon_index < 0:
-            return False
-        nhan = gan[:colon_index].strip()
-        return len(nhan) >= 3
-
-    @staticmethod
     def _gop_khop_lien_ke(text: str) -> list[tuple[int, int, str, str | None]]:
-        matches = list(_PLACEHOLDER_RE.finditer(text))
+        matches = [
+            match
+            for match in _PLACEHOLDER_RE.finditer(text)
+            if match.group(1) is not None
+            or "_" in match.group(0)
+            or _do_rong(match.group(0)) >= _DO_RONG_TOI_THIEU
+        ]
         if not matches:
             return []
 

@@ -348,6 +348,9 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
     payload = asyncio.run(_chay())
     id_theo_ma = {f"S{i}": row.id for i, row in enumerate(source_rows)}
     _xoa_ket_qua_meeting(db, meeting.id)
+    summary = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
+    overview = summary.get("overview") or payload.get("overview")
+    meeting.overview = overview if isinstance(overview, str) and overview.strip() else None
     _ghi_ket_qua(
         db,
         PipelinePersistenceTarget.meeting(meeting.id),

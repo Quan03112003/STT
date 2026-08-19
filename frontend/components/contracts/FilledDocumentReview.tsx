@@ -213,6 +213,9 @@ function FieldRow({
 }) {
   const [giaTri, setGiaTri] = useState(field.value ?? "");
   const coNgheLai = doan !== null;
+  const placeholderRong = field.co_vai
+    ? "Chưa tìm thấy trong cuộc họp"
+    : "Cần nhập tay — hệ thống không có dữ liệu cho mục này";
 
   useEffect(() => {
     setGiaTri(field.value ?? "");
@@ -248,7 +251,7 @@ function FieldRow({
           <textarea
             rows={Math.max(3, giaTri.split("\n").length)}
             value={giaTri}
-            placeholder={field.value === null ? "Chưa tìm thấy trong cuộc họp" : ""}
+            placeholder={field.value === null ? placeholderRong : ""}
             onChange={(e) => setGiaTri(e.target.value)}
             onBlur={() => {
               if (giaTri.trim() && giaTri !== field.value) onXacNhan(giaTri);
@@ -258,7 +261,7 @@ function FieldRow({
           <input
             type="text"
             value={giaTri}
-            placeholder={field.value === null ? "Chưa tìm thấy trong cuộc họp" : ""}
+            placeholder={field.value === null ? placeholderRong : ""}
             onChange={(e) => setGiaTri(e.target.value)}
             onBlur={() => {
               if (giaTri.trim() && giaTri !== field.value) onXacNhan(giaTri);

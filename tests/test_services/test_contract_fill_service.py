@@ -122,6 +122,7 @@ def _template_field(
     order: int = 0,
     *,
     detected_by: str = "jinja",
+    vai_goi_y: str | None = None,
 ) -> TemplateField:
     f = TemplateField(
         template_id=template.id,
@@ -129,6 +130,7 @@ def _template_field(
         label=key,
         field_type="text",
         detected_by=detected_by,
+        vai_goi_y=vai_goi_y,
         order_index=order,
     )
     db.add(f)
@@ -543,6 +545,53 @@ def test_fill_document_job_meeting_dien_ten_ngay_va_bo_fact_chua_duyet(
     assert "17/08/2026" in rendered
     assert "Dùng phương án đã duyệt" in rendered
     assert "Không được đưa vào biên bản" not in rendered
+
+
+def test_fill_document_job_heuristic_meeting_dien_overview_va_van_can_duyet(
+    db_session, monkeypatch
+):
+    monkeypatch.setattr(cfs, "SessionLocal", lambda: _SessionKhongDong(db_session))
+    _gan_fake(monkeypatch)
+
+    host = _user(db_session, "host-purpose@example.com")
+    meeting = Meeting(
+        host_id=host.id,
+        title="Họp mục đích",
+        room_name=f"PHONG-{uuid.uuid4().hex[:8]}",
+        status=MeetingStatus.ENDED,
+        overview="Thống nhất mục tiêu và kế hoạch phát hành quý ba.",
+    )
+    db_session.add(meeting)
+    db_session.flush()
+    template = _template(db_session, host)
+    template.document_type = DocumentType.MINUTES.value
+    _template_field(
+        db_session,
+        template,
+        "muc_dich_chuong_trinh",
+        detected_by="heuristic",
+        vai_goi_y="muc_dich",
+    )
+    filled = FilledDocument(
+        template_id=template.id,
+        user_id=host.id,
+        source_type=FactSourceType.MEETING.value,
+        source_id=meeting.id,
+        status="processing",
+    )
+    db_session.add(filled)
+    db_session.commit()
+
+    fill_document_job(filled.id)
+
+    field = db_session.query(FilledDocumentField).filter_by(
+        filled_document_id=filled.id
+    ).one()
+    assert field.value == "Thống nhất mục tiêu và kế hoạch phát hành quý ba."
+    assert field.needs_review is True
+    response = ContractFillService(db_session).lay_chi_tiet_cua_toi(host.id, filled.id)
+    assert response.fields[0].vai_goi_y == "muc_dich"
+    assert response.fields[0].co_vai is True
 
 
 # ---------------------------------------------------------------------------

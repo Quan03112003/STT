@@ -294,6 +294,7 @@ def parse_template_job(template_id: uuid.UUID) -> None:
                     label=pf.label,
                     field_type=pf.field_type,
                     detected_by=pf.detected_by,
+                    vai_goi_y=pf.vai_goi_y,
                     order_index=pf.order_index,
                 )
             )

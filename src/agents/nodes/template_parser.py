@@ -20,7 +20,11 @@ from src.agents.nodes.placeholder_scanner import PlaceholderHit, PlaceholderScan
 from src.config import get_settings
 from src.core.logging import get_logger
 from src.services.llm import ainvoke_ket_qua, get_structured_llm
-from src.services.minutes_field_resolver import chuan_hoa_field_key, la_truong_danh_sach
+from src.services.minutes_field_resolver import (
+    chuan_hoa_field_key,
+    la_truong_danh_sach,
+    vai_goi_y_hop_le,
+)
 
 logger = get_logger(__name__)
 
@@ -50,12 +54,24 @@ Với mỗi mục:
 - `field_key`: nếu true, đặt snake_case ASCII không dấu, ví dụ `ho_va_ten`.
 - `label`: nhãn tiếng Việt ngắn gọn.
 - `field_type`: một trong text | date | currency | number.
+- `vai_goi_y`: chọn đúng một vai trong tập đóng: `tieu_de`, `ngay_hop`, `thoi_luong`,
+  `nguoi_tham_du`, `quyet_dinh`, `viec_can_lam`, `van_de_ton_dong`,
+  `noi_dung_thao_luan`, `muc_dich`; nếu không chắc thì để chuỗi rỗng. Không tự tạo vai mới.
 
 Ví dụ âm tính bắt buộc:
 1. `và các nội dung khác …………` là dấu chấm lửng trong câu văn -> is_placeholder=false.
 2. `[Ghi chú]` dùng làm tiêu đề mục, không phải chỗ điền -> is_placeholder=false.
+3. Nếu `raw` chỉ có dấu chấm mà cả `context_truoc` và `context_dong_truoc` đều không cho
+   biết ô đó dùng để điền gì -> is_placeholder=false; tuyệt đối không đoán tên.
 
-Phải dùng cả ngữ cảnh trước và sau, không suy đoán chỉ từ chuỗi `_____`.
+Quy tắc cho các dạng Word thường gặp:
+- Nhãn không nhất thiết có dấu `:`. Với `CÔNG TY …………`, cụm chữ hoa ngay trước ô là nhãn.
+- Nếu ô chỉ có dấu chấm và nhãn nằm ở paragraph trước, dùng `context_dong_truoc` làm nhãn;
+  ví dụ `Quyết định:` ở dòng trước -> field_key `quyet_dinh`.
+- Một câu có nhiều ô thì phân loại từng index riêng. `hồi …… ngày …… tháng …… năm ……` là
+  bốn ô `gio`, `ngay`, `thang`, `nam`, không được gộp thành một field.
+
+Phải dùng cả ngữ cảnh trước, sau và dòng trước; không suy đoán chỉ từ chuỗi `_____`.
 
 Các vị trí nghi ngờ:
 {danh_sach}
@@ -80,6 +96,7 @@ class TruongSuyDoan(BaseModel):
     field_key: str = ""
     label: str = ""
     field_type: Literal["text", "date", "currency", "number"] = "text"
+    vai_goi_y: str = ""
 
 
 class DanhSachTruongSuyDoan(BaseModel):
@@ -89,7 +106,14 @@ class DanhSachTruongSuyDoan(BaseModel):
 class ParsedField:
     """Kết quả 1 biến đã parse — value object trả cho `ContractTemplateService` ghi DB."""
 
-    __slots__ = ("field_key", "label", "field_type", "order_index", "detected_by")
+    __slots__ = (
+        "field_key",
+        "label",
+        "field_type",
+        "order_index",
+        "detected_by",
+        "vai_goi_y",
+    )
 
     def __init__(
         self,
@@ -99,12 +123,14 @@ class ParsedField:
         field_type: str,
         order_index: int,
         detected_by: Literal["jinja", "heuristic"],
+        vai_goi_y: str | None = None,
     ) -> None:
         self.field_key = field_key
         self.label = label
         self.field_type = field_type
         self.order_index = order_index
         self.detected_by = detected_by
+        self.vai_goi_y = vai_goi_y
 
 
 class TemplateFieldParser:
@@ -213,7 +239,9 @@ class TemplateFieldParser:
         danh_sach = "\n".join(
             (
                 f"[{index}] raw={hit.raw!r}; goi_y={hit.goi_y!r}; "
-                f"context_truoc={hit.context_truoc!r}; context_sau={hit.context_sau!r}"
+                f"context_truoc={hit.context_truoc!r}; "
+                f"context_dong_truoc={hit.context_dong_truoc!r}; "
+                f"context_sau={hit.context_sau!r}"
             )
             for index, hit in enumerate(hits)
         )
@@ -267,6 +295,7 @@ class TemplateFieldParser:
                     field_type=self._quyet_dinh_field_type(field_key, item),
                     order_index=len(result),
                     detected_by="heuristic",
+                    vai_goi_y=vai_goi_y_hop_le(item.vai_goi_y),
                 )
             )
         return result

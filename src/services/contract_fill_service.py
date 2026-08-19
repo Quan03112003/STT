@@ -53,6 +53,7 @@ from src.models.contract import (
 from src.models.voice import CitationItem
 from src.queue import get_queue
 from src.services import meeting_service, meeting_transcript_service
+from src.services.minutes_field_resolver import vai_cua_template_field
 from src.services.storage_service import StorageError, get_storage_service
 
 # Tái dùng NGUYÊN ACL check của voice_service thay vì chép lại — đây là logic BẢO MẬT (ai
@@ -68,6 +69,7 @@ class _MinutesSourceData:
     title: str
     created_at: datetime | None
     duration_sec: int | None
+    overview: str | None
 
 
 class ContractFillService:
@@ -383,6 +385,8 @@ class ContractFillService:
             label=tf.label,
             field_type=tf.field_type,
             detected_by=tf.detected_by,
+            vai_goi_y=tf.vai_goi_y,
+            co_vai=vai_cua_template_field(tf) is not None,
             value=field.value,
             confidence=field.confidence,
             needs_review=field.needs_review,
@@ -464,6 +468,7 @@ def _dien_bang_minutes_resolver(
                 title=meeting.title,
                 created_at=meeting.started_at,
                 duration_sec=meeting_service._duration_sec(meeting),
+                overview=meeting.overview,
             )
             summary_filter = SummaryItem.meeting_id == filled.source_id
             speaker_names = {
@@ -471,7 +476,17 @@ def _dien_bang_minutes_resolver(
                 for speaker in meeting_transcript_service._build_speakers(db, meeting)
             }
     else:
-        source = db.get(AudioJob, filled.source_id)
+        job = db.get(AudioJob, filled.source_id)
+        source = (
+            _MinutesSourceData(
+                title=job.title,
+                created_at=job.created_at,
+                duration_sec=job.duration_sec,
+                overview=job.summary_text,
+            )
+            if job is not None
+            else None
+        )
         summary_filter = SummaryItem.job_id == filled.source_id
 
     if source is None:

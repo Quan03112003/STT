@@ -124,6 +124,8 @@ class TemplateField(Base):
         server_default=FieldDetectionSource.JINJA.value,
     )
 
+    vai_goi_y: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
     order_index: Mapped[int] = mapped_column(Integer, nullable=False)
 
     template: Mapped["ContractTemplate"] = relationship(back_populates="fields")
