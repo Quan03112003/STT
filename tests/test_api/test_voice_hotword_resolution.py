@@ -1,7 +1,10 @@
 import uuid
 from types import SimpleNamespace
 
+import pytest
+
 from src.api.endpoints import voice
+from src.core.exceptions import ConflictError
 from src.db.enums import AudioJobStatus
 from src.db.models import AudioJob
 
@@ -63,3 +66,53 @@ def test_start_transcribe_resolves_title_and_explicit_hotwords(monkeypatch) -> N
     assert orm.num_speakers == 3
     assert orm.stt_hotwords == "Bến Lức, VEC, J3-1"
     assert db.committed is True
+
+
+def test_start_summarize_contract_khong_do_duoc_confidence_tra_409(monkeypatch) -> None:
+    job_id = uuid.uuid4()
+    job = SimpleNamespace(
+        status=AudioJobStatus.DONE,
+        has_transcript=True,
+        for_contract=True,
+    )
+    monkeypatch.setattr(voice.voice_service, "get_job", lambda *_args: job)
+    monkeypatch.setattr(
+        voice.voice_service,
+        "thong_ke_do_tin_cay",
+        lambda *_args: (2, 0, 0),
+    )
+
+    with pytest.raises(ConflictError) as exc_info:
+        voice.start_summarize(
+            db=SimpleNamespace(),
+            user=SimpleNamespace(id=uuid.uuid4()),
+            job_id=job_id,
+        )
+
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.code == "stt_confidence_unavailable"
+
+
+def test_start_summarize_khong_phai_contract_van_thanh_cong(monkeypatch) -> None:
+    job_id = uuid.uuid4()
+    job = SimpleNamespace(
+        status=AudioJobStatus.DONE,
+        has_transcript=True,
+        for_contract=False,
+    )
+    response = SimpleNamespace(status=AudioJobStatus.PENDING)
+    monkeypatch.setattr(voice.voice_service, "get_job", lambda *_args: job)
+    monkeypatch.setattr(
+        voice.voice_service,
+        "thong_ke_do_tin_cay",
+        lambda *_args: pytest.fail("Job thường không được đi qua cổng confidence"),
+    )
+    monkeypatch.setattr(voice, "_dat_vao_hang_doi", lambda *_args: response)
+
+    result = voice.start_summarize(
+        db=SimpleNamespace(),
+        user=SimpleNamespace(id=uuid.uuid4()),
+        job_id=job_id,
+    )
+
+    assert result is response

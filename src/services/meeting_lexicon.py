@@ -574,6 +574,20 @@ def resolve_meeting_hotwords(
             if _append_bounded(output, term, seen):
                 remaining -= 1
 
+    # KHÔNG lấp ngân sách token còn thừa bằng từ vựng nền — đã thử và ĐO THẤY TỆ ĐI.
+    #
+    # Trần thật của Whisper là 223 token (~25 hotword) và hiện chỉ dùng ~39 token, nên
+    # thoạt nhìn "còn thừa chỗ, lấp thêm cho phủ rộng" nghe rất hợp lý. Đo qua đường
+    # production (`.tmp/verify_production.py`, 9 file): WER 7,00% -> 7,29%, tệ đi ở 6/9.
+    #
+    # Nguyên nhân: hotword là GỢI Ý CÓ TRỌNG SỐ, không phải từ điển tra cứu. Kiểm tra
+    # thực tế cho thấy 11/12 từ vựng nền được bơm vào KHÔNG hề xuất hiện trong nội dung
+    # cuộc họp — chúng chỉ làm loãng tín hiệu của vài hotword thật sự đúng.
+    #
+    # Module `meeting_hotword_core` vẫn giữ lại: phần đo trần token và bộ từ vựng theo
+    # ngữ cảnh dùng được cho luồng NGƯỜI DÙNG TỰ CHỌN hotword trước cuộc họp — nơi từ
+    # vựng được chọn vì thật sự liên quan, chứ không bơm tự động.
+
     return ", ".join(output) if output else None
 
 

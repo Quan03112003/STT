@@ -37,3 +37,7 @@ class ConfidenceScorer:
         if confidence is None:
             return False
         return confidence < self._nguong
+
+    def do_luong_duoc(self, confidence: float | None) -> bool:
+        """True khi worker STT đã trả tín hiệu độ tin cậy cho đoạn."""
+        return confidence is not None

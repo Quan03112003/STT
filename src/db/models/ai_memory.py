@@ -18,7 +18,22 @@ import uuid
 from datetime import date, datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, Uuid, false, func
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    Uuid,
+    false,
+    func,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -39,17 +54,30 @@ class SummaryItem(CreatedAtMixin, Base):
     """Một ý trong bản tóm tắt cuộc họp, gắn trích dẫn riêng qua `citations`."""
 
     __tablename__ = "summary_items"
-    __table_args__ = (Index("ix_summary_items_job_order", "job_id", "order_index"),)
+    __table_args__ = (
+        Index("ix_summary_items_job_order", "job_id", "order_index"),
+        Index("ix_summary_items_meeting_order", "meeting_id", "order_index"),
+        CheckConstraint(
+            "(job_id IS NOT NULL) <> (meeting_id IS NOT NULL)",
+            name="ck_summary_items_one_source",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
-    job_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("audio_jobs.id", ondelete="CASCADE"), nullable=False)
+    job_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("audio_jobs.id", ondelete="CASCADE"), nullable=True
+    )
+    meeting_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=True
+    )
     order_index: Mapped[int] = mapped_column(Integer, nullable=False)
     topic: Mapped[str | None] = mapped_column(Text, nullable=True)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     # Critic hạ điểm khi bằng chứng yếu; < 1.0 thì FE gắn nhãn "AI suy luận"
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=1.0, server_default="1.0")
 
-    job: Mapped["AudioJob"] = relationship(back_populates="summary_items")  # noqa: F821
+    job: Mapped["AudioJob | None"] = relationship(back_populates="summary_items")  # noqa: F821
+    meeting: Mapped["Meeting | None"] = relationship(back_populates="summary_items")  # noqa: F821
 
 
 class Citation(CreatedAtMixin, Base):

@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
+import zipfile
 from io import BytesIO
 from pathlib import Path
 
@@ -37,7 +38,30 @@ ALLOWED_CONTENT_TYPES = {
 # Mẫu hợp đồng là văn bản — 20MB đã rất rộng rãi, không cần ngưỡng lớn như audio (100MB).
 MAX_FILE_SIZE = 20 * 1024 * 1024
 
+_WML_MAIN = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+)
+_DOTX_MAIN = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"
+)
 _RE_KY_TU_LA = re.compile(r"[^\w\-]+", re.UNICODE)
+
+
+def _loai_file_thuc_te(data: bytes) -> str:
+    """Đọc duy nhất `[Content_Types].xml` để nhận diện loại OOXML thực tế."""
+    try:
+        with zipfile.ZipFile(BytesIO(data)) as archive:
+            content_types = archive.read("[Content_Types].xml").decode(
+                "utf-8", "ignore"
+            )
+    except (zipfile.BadZipFile, KeyError):
+        return "khong_phai_ooxml"
+
+    if _WML_MAIN in content_types:
+        return "docx"
+    if _DOTX_MAIN in content_types:
+        return "dotx"
+    return "ooxml_khac"
 
 
 class ContractTemplateService:
@@ -194,6 +218,24 @@ class ContractTemplateService:
             raise BadRequestError("File tải lên không có dữ liệu")
         if len(file_data) > MAX_FILE_SIZE:
             raise BadRequestError("Dung lượng mẫu không được vượt quá 20 MB")
+
+        loai_file = _loai_file_thuc_te(file_data)
+        if loai_file == "dotx":
+            raise BadRequestError(
+                "Đây là file mẫu Word (.dotx). Mở bằng Word rồi 'Lưu thành' định dạng "
+                "Word Document (.docx)."
+            )
+        if loai_file == "ooxml_khac":
+            raise BadRequestError(
+                "File này không phải văn bản Word. Nếu bạn đổi tên một file khác thành "
+                ".docx thì mở bằng Word và lưu lại đúng định dạng."
+            )
+        if loai_file == "khong_phai_ooxml":
+            raise BadRequestError(
+                "File không đọc được như .docx. Có thể là .doc đời cũ hoặc file đã hỏng "
+                "— mở bằng Word rồi lưu lại thành .docx."
+            )
+
         if Path(filename).suffix.lower() not in ALLOWED_EXTENSIONS:
             raise BadRequestError(
                 "Chỉ hỗ trợ mẫu .docx (cú pháp Jinja2 {{ten_bien}}) — xem "
@@ -251,6 +293,8 @@ def parse_template_job(template_id: uuid.UUID) -> None:
                     field_key=pf.field_key,
                     label=pf.label,
                     field_type=pf.field_type,
+                    detected_by=pf.detected_by,
+                    vai_goi_y=pf.vai_goi_y,
                     order_index=pf.order_index,
                 )
             )
@@ -259,7 +303,7 @@ def parse_template_job(template_id: uuid.UUID) -> None:
         template.error_message = None
         db.commit()
 
-    except Exception as exc:
+    except Exception:
         db.rollback()
         logger.exception("Parse contract_template %s thất bại", template_id)
 
@@ -273,7 +317,9 @@ def parse_template_job(template_id: uuid.UUID) -> None:
         template = db.get(ContractTemplate, template_id)
         if template is not None:
             template.status = ContractTemplateStatus.FAILED
-            template.error_message = str(exc)[:2000]
+            template.error_message = (
+                "Không đọc được nội dung mẫu .docx. File có thể hỏng hoặc sai định dạng."
+            )
             db.commit()
     finally:
         db.close()

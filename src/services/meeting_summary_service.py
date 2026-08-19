@@ -14,6 +14,7 @@ import threading
 import uuid
 from pathlib import Path
 
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from src.agents.formatting import parse_transcript, to_meeting_format
@@ -21,10 +22,12 @@ from src.agents.meeting_graph import run_meeting_pipeline
 from src.agents.nodes.fact_extractor import extract_facts
 from src.core.exceptions import BadRequestError
 from src.core.logging import get_logger
-from src.db.models import User
+from src.db.enums import ClaimType, FactSourceType
+from src.db.models import Citation, Fact, SummaryItem, User
 from src.db.session import SessionLocal
 from src.models.meeting_summary import LiveMeetingSummaryResponse
 from src.services import meeting_service, meeting_transcript_service
+from src.services.audio_pipeline_service import PipelinePersistenceTarget, _ghi_ket_qua
 
 logger = get_logger(__name__)
 
@@ -52,6 +55,7 @@ def _to_response(
     title: str,
     *,
     status: str,
+    is_host: bool = False,
     segment_count: int = 0,
     start_ms: int = 0,
     end_ms: int = 0,
@@ -66,6 +70,7 @@ def _to_response(
         meeting_id=meeting_id,
         title=title,
         status=status,
+        is_host=is_host,
         segment_count=segment_count,
         start_ms=start_ms,
         end_ms=end_ms,
@@ -127,6 +132,7 @@ def get_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> LiveM
             meeting.id,
             meeting.title,
             status=raw.get("status") or "done",
+            is_host=meeting.host_id == user.id,
             segment_count=raw.get("segment_count") or len(rows),
             start_ms=raw.get("start_ms") or start_ms,
             end_ms=raw.get("end_ms") or end_ms,
@@ -136,6 +142,7 @@ def get_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> LiveM
         meeting.id,
         meeting.title,
         status="ready" if rows else "empty",
+        is_host=meeting.host_id == user.id,
         segment_count=len(rows),
         start_ms=start_ms,
         end_ms=end_ms,
@@ -208,6 +215,38 @@ def _run_summary_job(user_id: uuid.UUID, meeting_id: uuid.UUID) -> None:
         db.close()
 
 
+def _xoa_ket_qua_meeting(db: Session, meeting_id: uuid.UUID) -> None:
+    """Xoá claims cũ của meeting; citation đa hình phải bị xoá trước claim."""
+    fact_ids = select(Fact.id).where(
+        Fact.source_type == FactSourceType.MEETING.value,
+        Fact.source_id == meeting_id,
+    )
+    db.execute(
+        delete(Citation).where(
+            Citation.claim_type == ClaimType.FACT,
+            Citation.claim_id.in_(fact_ids),
+        )
+    )
+    db.execute(
+        delete(Fact).where(
+            Fact.source_type == FactSourceType.MEETING.value,
+            Fact.source_id == meeting_id,
+        )
+    )
+
+    summary_item_ids = select(SummaryItem.id).where(
+        SummaryItem.meeting_id == meeting_id
+    )
+    db.execute(
+        delete(Citation).where(
+            Citation.claim_type == ClaimType.SUMMARY_ITEM,
+            Citation.claim_id.in_(summary_item_ids),
+        )
+    )
+    db.execute(delete(SummaryItem).where(SummaryItem.meeting_id == meeting_id))
+    db.flush()
+
+
 def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMeetingSummaryResponse:
     """Gộp mọi speaker theo start_ms → chạy multi-agent → lưu summary.json."""
     meeting = meeting_service._load_meeting(db, meeting_id)
@@ -229,6 +268,9 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
         progress_pct=42,
     )
 
+    source_rows = [
+        row for row in rows if (row.text_cleaned or row.text_raw or "").strip()
+    ]
     items = [
         {
             "text": (row.text_cleaned or row.text_raw or "").strip(),
@@ -237,8 +279,7 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
             "speaker_label": row.speaker_label,
             "speaker_user_id": str(row.speaker_user_id) if row.speaker_user_id else None,
         }
-        for row in rows
-        if (row.text_cleaned or row.text_raw or "").strip()
+        for row in source_rows
     ]
     if not items:
         raise BadRequestError("Transcript không có câu nói nào để tóm tắt")
@@ -305,6 +346,19 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
         rows[-1].end_ms,
     )
     payload = asyncio.run(_chay())
+    id_theo_ma = {f"S{i}": row.id for i, row in enumerate(source_rows)}
+    _xoa_ket_qua_meeting(db, meeting.id)
+    summary = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
+    overview = summary.get("overview") or payload.get("overview")
+    meeting.overview = overview if isinstance(overview, str) and overview.strip() else None
+    _ghi_ket_qua(
+        db,
+        PipelinePersistenceTarget.meeting(meeting.id),
+        transcript,
+        id_theo_ma,
+        payload,
+    )
+    db.commit()
     status = "error" if payload.get("pipeline_error") else "done"
     payload["progress_stage"] = "Hoàn tất" if status == "done" else "Tóm tắt lỗi"
     payload["progress_pct"] = 100 if status == "done" else 95
@@ -312,6 +366,7 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
         meeting.id,
         meeting.title,
         status=status,
+        is_host=meeting.host_id == user.id,
         segment_count=len(items),
         start_ms=rows[0].start_ms,
         end_ms=rows[-1].end_ms,

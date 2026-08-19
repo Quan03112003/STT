@@ -369,10 +369,22 @@ def start_summarize(
 
     # HITL #1 (docs/planning/contract_autofill_plan.md §1/§4) — CHỈ chặn job đánh dấu
     # for_contract=True, luồng tóm tắt thường không đổi hành vi.
-    if job.for_contract and voice_service.co_doan_can_xem_lai(db, job_id):
-        raise ConflictError(
-            "Còn đoạn transcript độ tin cậy thấp cần xác nhận trước khi tóm tắt"
+    if job.for_contract:
+        tong_doan, so_doan_do_duoc, so_doan_can_xem_lai = (
+            voice_service.thong_ke_do_tin_cay(db, job_id)
         )
+        if tong_doan > 0 and so_doan_do_duoc == 0:
+            raise ConflictError(
+                "Không đo được độ tin cậy STT cho file này (worker STT đang chạy bản cũ). "
+                "Không thể bảo đảm HITL #1 — liên hệ quản trị hoặc bấm 'Bỏ qua kiểm tra' "
+                "để tiếp tục.",
+                code="stt_confidence_unavailable",
+            )
+        if so_doan_can_xem_lai > 0:
+            raise ConflictError(
+                "Còn đoạn transcript độ tin cậy thấp cần xác nhận trước khi tóm tắt",
+                code="transcript_review_required",
+            )
 
     return _dat_vao_hang_doi(
         db,

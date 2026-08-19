@@ -8,7 +8,7 @@ from pathlib import Path
 from rq.command import send_stop_job_command
 from rq.exceptions import NoSuchJobError
 from rq.job import Job, JobStatus
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from src.config import get_settings
@@ -27,6 +27,7 @@ from src.db.models import (
     SummaryItem,
     TranscriptSegment,
 )
+from src.services import job_progress
 from src.models.voice import (
     AudioJobResponse,
     AudioPlaybackUrlResponse,
@@ -114,6 +115,13 @@ def _to_response(
     has_transcript: bool = False,
     has_summary: bool = False,
 ) -> AudioJobResponse:
+    # Tiến độ sống trong Redis lúc job chạy (ghi ~0,69ms thay vì ~958ms qua Postgres —
+    # xem src/services/job_progress.py). Redis chết hoặc job đã xong thì rơi về cột DB.
+    pt_stt, pt_diarize = job.progress_stt, job.progress_diarize
+    tu_redis = job_progress.doc(job.id)
+    if tu_redis is not None:
+        pt_stt, pt_diarize = tu_redis
+
     return AudioJobResponse(
         id=job.id,
         user_id=job.user_id,
@@ -130,8 +138,8 @@ def _to_response(
         progress_stage=job.progress_stage,
         has_transcript=has_transcript,
         has_summary=has_summary,
-        progress_stt=job.progress_stt,
-        progress_diarize=job.progress_diarize,
+        progress_stt=pt_stt,
+        progress_diarize=pt_diarize,
         num_speakers=job.num_speakers,
         for_contract=job.for_contract,
         stt_hotwords=job.stt_hotwords,
@@ -388,11 +396,14 @@ def get_transcript(
         for row in rows
     ]
 
+    tong_doan, so_doan_do_duoc, _ = thong_ke_do_tin_cay(db, job.id)
+
     return TranscriptResponse(
         job_id=job.id,
         title=job.title,
         duration_sec=job.duration_sec,
         segments=segments,
+        confidence_coverage=(so_doan_do_duoc / tong_doan if tong_doan else 0.0),
         full_text=" ".join(
             s.text for s in segments if s.text
         ),
@@ -427,6 +438,20 @@ def co_doan_can_xem_lai(db: Session, job_id: uuid.UUID) -> bool:
             .limit(1)
         )
     )
+
+
+def thong_ke_do_tin_cay(db: Session, job_id: uuid.UUID) -> tuple[int, int, int]:
+    """Trả (tổng đoạn, đo được confidence, cần xem lại) bằng một aggregate query."""
+    row = db.execute(
+        select(
+            func.count(TranscriptSegment.id),
+            func.count(TranscriptSegment.confidence),
+            func.count(TranscriptSegment.id).filter(
+                TranscriptSegment.needs_review.is_(True)
+            ),
+        ).where(TranscriptSegment.job_id == job_id)
+    ).one()
+    return int(row[0]), int(row[1]), int(row[2])
 
 
 def xac_nhan_het_doan_can_xem_lai(

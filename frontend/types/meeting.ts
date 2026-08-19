@@ -41,6 +41,10 @@ export type MeetingSummary = {
   title: string;
   room_name: string;
   status: string;
+  is_host: boolean;
+  has_transcript: boolean;
+  has_summary: boolean;
+  created_at: string;
   started_at: string | null;
   ended_at: string | null;
   duration_sec: number;
@@ -103,6 +107,7 @@ export type LiveMeetingSummary = {
   meeting_id: string;
   title: string;
   status: string;
+  is_host: boolean;
   segment_count: number;
   start_ms: number;
   end_ms: number;

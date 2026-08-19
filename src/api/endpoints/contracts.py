@@ -154,7 +154,7 @@ def delete_template(
     "/fill",
     response_model=FilledDocumentResponse,
     status_code=status.HTTP_201_CREATED,
-    summary="Điền tự động 1 mẫu từ facts của 1 audio_job đã tóm tắt xong",
+    summary="Điền tự động 1 mẫu từ facts của audio job hoặc meeting đã tóm tắt xong",
 )
 def create_fill(
     db: DbSession,

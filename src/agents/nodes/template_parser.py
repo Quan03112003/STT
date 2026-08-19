@@ -1,10 +1,8 @@
 """Template Field Parser — nhận diện biến trong mẫu hợp đồng/biên bản `.docx`.
 
-Xem docs/planning/contract_autofill_plan.md §0/§5.2. PHẠM VI V1 (đã chốt, không tự ý mở
-rộng): CHỈ nhận cú pháp Jinja2 `{{ten_bien}}` mà `docxtpl` hỗ trợ sẵn — `get_undeclared_
-template_variables()` liệt kê CHÍNH XÁC 100% biến thật trong file, không phải suy đoán.
-Nhận diện placeholder tự do (`[TÊN]`, ô bảng trống, `……`) là bài toán riêng, khó (xem
-docs/architecture/detail/18-phan-bien-luong-sinh-hop-dong.md §4.4) — để V2.
+Nhánh Jinja2 dùng `docxtpl` để liệt kê chính xác biến thật. Parser V2 có thêm nhánh heuristic
+được khóa sau cờ cấu hình: Python tìm vị trí placeholder, LLM chỉ đặt tên và được phép từ
+chối. Hai nguồn không bao giờ được trộn trong cùng một mẫu.
 
 LLM CHỈ làm việc PHỤ: đặt nhãn tiếng Việt dễ đọc + đoán field_type cho biến đã có sẵn tên thô
 (vd `ten_ben_a` -> "Tên bên A"). Sai ở bước này chỉ làm nhãn hiển thị xấu, KHÔNG làm sai cấu
@@ -18,9 +16,15 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from src.agents.nodes.placeholder_scanner import PlaceholderHit, PlaceholderScanner
+from src.config import get_settings
 from src.core.logging import get_logger
 from src.services.llm import ainvoke_ket_qua, get_structured_llm
-from src.services.minutes_field_resolver import la_truong_danh_sach
+from src.services.minutes_field_resolver import (
+    chuan_hoa_field_key,
+    la_truong_danh_sach,
+    vai_goi_y_hop_le,
+)
 
 logger = get_logger(__name__)
 
@@ -39,6 +43,40 @@ Danh sách biến (tên thô, cách nhau bởi dấu phẩy):
 {ten_bien}
 """
 
+_SUY_TEN_PROMPT = """Bạn xem các VỊ TRÍ NGHI LÀ placeholder trong mẫu .docx và quyết định
+vị trí nào thực sự là ô cần người dùng điền. Python đã tìm vị trí; bạn CHỈ phân loại và đặt
+tên, không được thêm vị trí mới.
+
+Với mỗi mục:
+- `index`: chép đúng index đã cho.
+- `is_placeholder`: trả false nếu đây không phải ô cần điền. Bạn ĐƯỢC PHÉP và được khuyến
+  khích từ chối khi ngữ cảnh không đủ rõ.
+- `field_key`: nếu true, đặt snake_case ASCII không dấu, ví dụ `ho_va_ten`.
+- `label`: nhãn tiếng Việt ngắn gọn.
+- `field_type`: một trong text | date | currency | number.
+- `vai_goi_y`: chọn đúng một vai trong tập đóng: `tieu_de`, `ngay_hop`, `thoi_luong`,
+  `nguoi_tham_du`, `quyet_dinh`, `viec_can_lam`, `van_de_ton_dong`,
+  `noi_dung_thao_luan`, `muc_dich`; nếu không chắc thì để chuỗi rỗng. Không tự tạo vai mới.
+
+Ví dụ âm tính bắt buộc:
+1. `và các nội dung khác …………` là dấu chấm lửng trong câu văn -> is_placeholder=false.
+2. `[Ghi chú]` dùng làm tiêu đề mục, không phải chỗ điền -> is_placeholder=false.
+3. Nếu `raw` chỉ có dấu chấm mà cả `context_truoc` và `context_dong_truoc` đều không cho
+   biết ô đó dùng để điền gì -> is_placeholder=false; tuyệt đối không đoán tên.
+
+Quy tắc cho các dạng Word thường gặp:
+- Nhãn không nhất thiết có dấu `:`. Với `CÔNG TY …………`, cụm chữ hoa ngay trước ô là nhãn.
+- Nếu ô chỉ có dấu chấm và nhãn nằm ở paragraph trước, dùng `context_dong_truoc` làm nhãn;
+  ví dụ `Quyết định:` ở dòng trước -> field_key `quyet_dinh`.
+- Một câu có nhiều ô thì phân loại từng index riêng. `hồi …… ngày …… tháng …… năm ……` là
+  bốn ô `gio`, `ngay`, `thang`, `nam`, không được gộp thành một field.
+
+Phải dùng cả ngữ cảnh trước, sau và dòng trước; không suy đoán chỉ từ chuỗi `_____`.
+
+Các vị trí nghi ngờ:
+{danh_sach}
+"""
+
 
 class TruongDuDoan(BaseModel):
     field_key: str = Field(description="Chép nguyên văn tên biến gốc, không đổi")
@@ -52,18 +90,47 @@ class DanhSachTruongDuDoan(BaseModel):
     fields: list[TruongDuDoan]
 
 
+class TruongSuyDoan(BaseModel):
+    index: int
+    is_placeholder: bool
+    field_key: str = ""
+    label: str = ""
+    field_type: Literal["text", "date", "currency", "number"] = "text"
+    vai_goi_y: str = ""
+
+
+class DanhSachTruongSuyDoan(BaseModel):
+    fields: list[TruongSuyDoan]
+
+
 class ParsedField:
     """Kết quả 1 biến đã parse — value object trả cho `ContractTemplateService` ghi DB."""
 
-    __slots__ = ("field_key", "label", "field_type", "order_index")
+    __slots__ = (
+        "field_key",
+        "label",
+        "field_type",
+        "order_index",
+        "detected_by",
+        "vai_goi_y",
+    )
 
     def __init__(
-        self, *, field_key: str, label: str, field_type: str, order_index: int
+        self,
+        *,
+        field_key: str,
+        label: str,
+        field_type: str,
+        order_index: int,
+        detected_by: Literal["jinja", "heuristic"],
+        vai_goi_y: str | None = None,
     ) -> None:
         self.field_key = field_key
         self.label = label
         self.field_type = field_type
         self.order_index = order_index
+        self.detected_by = detected_by
+        self.vai_goi_y = vai_goi_y
 
 
 class TemplateFieldParser:
@@ -85,9 +152,12 @@ class TemplateFieldParser:
         `status=failed`.
         """
         bien_tho = self._lay_bien_jinja(docx_bytes)
-        if not bien_tho:
+        if bien_tho:
+            return await self._doan_nhan_va_kieu(bien_tho)
+        if not get_settings().enable_heuristic_template_parse:
             return []
-        return await self._doan_nhan_va_kieu(bien_tho)
+        hits = PlaceholderScanner().quet(docx_bytes)
+        return await self._suy_ten_tu_hit(hits)
 
     def _lay_bien_jinja(self, docx_bytes: bytes) -> set[str]:
         """Liệt kê CHÍNH XÁC biến `{{...}}` thật trong file — API thật của docxtpl, không
@@ -130,12 +200,13 @@ class TemplateFieldParser:
                 label=nhan_theo_key[key].label if key in nhan_theo_key else key,
                 field_type=self._quyet_dinh_field_type(key, nhan_theo_key.get(key)),
                 order_index=i,
+                detected_by="jinja",
             )
             for i, key in enumerate(danh_sach_thu_tu)
         ]
 
     def _quyet_dinh_field_type(
-        self, field_key: str, du_doan: TruongDuDoan | None
+        self, field_key: str, du_doan: TruongDuDoan | TruongSuyDoan | None
     ) -> str:
         """`list` là TẤT ĐỊNH khi `field_key` khớp bộ từ khoá dành riêng của biên bản (xem
         `minutes_field_resolver`) — ĐÈ LÊN dự đoán của LLM, không hỏi ý kiến nó. LLM không
@@ -156,6 +227,75 @@ class TemplateFieldParser:
                 label=key,
                 field_type="list" if la_truong_danh_sach(key) else "text",
                 order_index=i,
+                detected_by="jinja",
             )
             for i, key in enumerate(danh_sach_thu_tu)
         ]
+
+    async def _suy_ten_tu_hit(self, hits: list[PlaceholderHit]) -> list[ParsedField]:
+        """Nhờ LLM phân loại/đặt tên hit; lỗi hoặc từ chối thì không tạo field rác."""
+        if not hits:
+            return []
+        danh_sach = "\n".join(
+            (
+                f"[{index}] raw={hit.raw!r}; goi_y={hit.goi_y!r}; "
+                f"context_truoc={hit.context_truoc!r}; "
+                f"context_dong_truoc={hit.context_dong_truoc!r}; "
+                f"context_sau={hit.context_sau!r}"
+            )
+            for index, hit in enumerate(hits)
+        )
+        try:
+            llm = get_structured_llm(DanhSachTruongSuyDoan, temperature=0.0)
+            ket_qua: DanhSachTruongSuyDoan = await ainvoke_ket_qua(
+                llm,
+                _SUY_TEN_PROMPT.format(danh_sach=danh_sach),
+                ten="TemplatePlaceholderNamer",
+            )
+        except Exception as exc:
+            logger.warning(
+                "TemplateFieldParser: LLM đặt tên placeholder thất bại (%s) — bỏ nhánh heuristic",
+                exc,
+            )
+            return []
+        return self._doi_chieu_voi_hit(hits, ket_qua.fields)
+
+    def _doi_chieu_voi_hit(
+        self,
+        hits: list[PlaceholderHit],
+        du_doan: list[TruongSuyDoan],
+    ) -> list[ParsedField]:
+        """Chỉ giữ index thật được xác nhận, chuẩn hóa và khử trùng field key."""
+        theo_index: dict[int, TruongSuyDoan] = {}
+        for item in du_doan:
+            if (
+                item.is_placeholder
+                and 0 <= item.index < len(hits)
+                and item.index not in theo_index
+            ):
+                theo_index[item.index] = item
+
+        used_keys: set[str] = set()
+        result: list[ParsedField] = []
+        for index in sorted(theo_index):
+            item = theo_index[index]
+            base_key = chuan_hoa_field_key(item.field_key)
+            if not base_key:
+                continue
+            field_key = base_key
+            suffix = 2
+            while field_key in used_keys:
+                field_key = f"{base_key}_{suffix}"
+                suffix += 1
+            used_keys.add(field_key)
+            result.append(
+                ParsedField(
+                    field_key=field_key,
+                    label=item.label.strip() or field_key,
+                    field_type=self._quyet_dinh_field_type(field_key, item),
+                    order_index=len(result),
+                    detected_by="heuristic",
+                    vai_goi_y=vai_goi_y_hop_le(item.vai_goi_y),
+                )
+            )
+        return result

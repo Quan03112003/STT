@@ -61,7 +61,8 @@ def test_preserves_temporal_nam_and_normalizes_spoken_year(
 def test_clean_transcript_collapses_decoder_repetition_and_normalizes_numbers() -> None:
     text = "Kết quả chín mươi chín phần trăm. cảm ơn cảm ơn cảm ơn cảm ơn"
 
-    assert clean_transcript_text(text) == "Kết quả 99%. cảm ơn"
+    # "Cảm ơn" viết hoa: sau dấu chấm là câu mới (xem `viet_hoa_dau_cau`).
+    assert clean_transcript_text(text) == "Kết quả 99%. Cảm ơn"
 
 
 def test_clean_transcript_preserves_english_sentences() -> None:
@@ -99,7 +100,9 @@ def test_mixed_transcript_postprocesses_each_language_span_independently() -> No
 )
 def test_normalize_spoken_technical_codes(spoken: str, expected: str) -> None:
     assert normalize_technical_codes(spoken) == expected
-    assert clean_transcript_text(spoken) == expected
+    # `clean_transcript_text` viết hoa chữ đầu câu, còn `normalize_technical_codes`
+    # thì không — so ở dạng chữ thường vì test này kiểm mã kỹ thuật, không kiểm hoa/thường.
+    assert clean_transcript_text(spoken).lower() == expected.lower()
 
 
 def test_does_not_convert_symbol_words_outside_a_code_context() -> None:

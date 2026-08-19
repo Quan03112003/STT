@@ -6,6 +6,7 @@ logic thật của service (ACL, DB write, gate xuất file).
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from io import BytesIO
 
 import pytest
@@ -14,7 +15,14 @@ from docx import Document
 from src.agents.nodes import field_mapper as fm
 from src.agents.nodes.field_mapper import DanhSachTruongDaDienTho, TruongDaDienTho, UngVienTruong
 from src.core.exceptions import BadRequestError, ConflictError, NotFoundError
-from src.db.enums import CitationSourceType, ClaimType, FactSourceType, UserRole
+from src.db.enums import (
+    CitationSourceType,
+    ClaimType,
+    DocumentType,
+    FactSourceType,
+    MeetingStatus,
+    UserRole,
+)
 from src.db.models import (
     AudioJob,
     Citation,
@@ -22,6 +30,8 @@ from src.db.models import (
     Fact,
     FilledDocument,
     FilledDocumentField,
+    Meeting,
+    MeetingParticipant,
     TemplateField,
     TranscriptSegment,
     User,
@@ -105,8 +115,24 @@ def _template(db, user: User, *, status: str = "parsed") -> ContractTemplate:
     return t
 
 
-def _template_field(db, template: ContractTemplate, key: str, order: int = 0) -> TemplateField:
-    f = TemplateField(template_id=template.id, field_key=key, label=key, field_type="text", order_index=order)
+def _template_field(
+    db,
+    template: ContractTemplate,
+    key: str,
+    order: int = 0,
+    *,
+    detected_by: str = "jinja",
+    vai_goi_y: str | None = None,
+) -> TemplateField:
+    f = TemplateField(
+        template_id=template.id,
+        field_key=key,
+        label=key,
+        field_type="text",
+        detected_by=detected_by,
+        vai_goi_y=vai_goi_y,
+        order_index=order,
+    )
     db.add(f)
     db.flush()
     return f
@@ -187,7 +213,7 @@ def test_tao_moi_nguon_meeting_bi_tu_choi(db_session, monkeypatch):
     template = _template(db_session, user)
     db_session.commit()
 
-    with pytest.raises(BadRequestError):
+    with pytest.raises(NotFoundError):
         ContractFillService(db_session).tao_moi(
             user.id, template_id=template.id, source_type="meeting", source_id=uuid.uuid4()
         )
@@ -318,8 +344,78 @@ def test_fill_document_job_thanh_cong_ghi_field_candidate_va_citation(db_session
     assert cits[0].quote == "Bên A là Công ty ABC."
 
 
+def test_fill_document_job_fact_ref_sai_khong_persist_nguon_va_citation(
+    db_session, monkeypatch
+):
+    monkeypatch.setattr(cfs, "SessionLocal", lambda: _SessionKhongDong(db_session))
+    _gan_fake(monkeypatch)
+
+    user = _user(db_session, "wrong-ref@example.com")
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    _template_field(db_session, template, "ngan_sach")
+    fact_khai = _fact(db_session, job, "Bên A là Công ty ABC.")
+    _fact(db_session, job, "Ngân sách được duyệt là 200 triệu đồng.")
+    seg = _segment(db_session, job, "Nội dung transcript không chứa ngân sách.")
+    db_session.add(
+        Citation(
+            claim_type=ClaimType.FACT.value,
+            claim_id=fact_khai.id,
+            source_type=CitationSourceType.TRANSCRIPT_SEGMENT.value,
+            source_id=seg.id,
+            quote="Bên A là Công ty ABC.",
+            start_ms=0,
+            end_ms=1000,
+        )
+    )
+    filled = FilledDocument(
+        template_id=template.id,
+        user_id=user.id,
+        source_type="audio_job",
+        source_id=job.id,
+        status="processing",
+    )
+    db_session.add(filled)
+    db_session.commit()
+
+    monkeypatch.setattr(fm, "get_structured_llm", lambda schema, temperature=None: object())
+
+    async def ainvoke_gia(llm, prompt, *, ten, so_lan_thu=2):
+        return DanhSachTruongDaDienTho(
+            fields=[
+                TruongDaDienTho(
+                    field_key="ngan_sach",
+                    candidates=[
+                        UngVienTruong(
+                            raw_quote="Ngân sách được duyệt là 200 triệu đồng",
+                            normalized_value="200.000.000 đồng",
+                            plausibility=0.99,
+                            fact_ref="FACT_1",
+                        )
+                    ],
+                )
+            ]
+        )
+
+    monkeypatch.setattr(fm, "ainvoke_ket_qua", ainvoke_gia)
+
+    fill_document_job(filled.id)
+
+    field = db_session.query(FilledDocumentField).filter_by(
+        filled_document_id=filled.id
+    ).one()
+    assert field.value == "200.000.000 đồng"
+    assert field.needs_review is True
+    assert field.source_fact_id is None
+    assert field.candidates[0].source_fact_id is None
+    assert db_session.query(Citation).filter_by(
+        claim_type=ClaimType.TEMPLATE_FIELD.value,
+        claim_id=field.id,
+    ).count() == 0
+
+
 def test_fill_document_job_bo_qua_fact_chua_duyet(db_session, monkeypatch):
-    """Fact needs_review=True KHÔNG được dùng để điền — cổng HITL đã duyệt trước đó."""
+    """Fact bị Critic đánh dấu needs_review=True không được dùng làm nguồn điền."""
     monkeypatch.setattr(cfs, "SessionLocal", lambda: _SessionKhongDong(db_session))
     _gan_fake(monkeypatch)
 
@@ -356,6 +452,227 @@ def test_fill_document_job_bo_qua_fact_chua_duyet(db_session, monkeypatch):
     assert field.needs_review is True
 
 
+def test_fill_document_job_field_heuristic_luon_can_duyet(db_session, monkeypatch):
+    monkeypatch.setattr(cfs, "SessionLocal", lambda: _SessionKhongDong(db_session))
+    _gan_fake(monkeypatch)
+
+    user = _user(db_session, "heuristic@example.com")
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    _template_field(
+        db_session,
+        template,
+        "ten_ben_a",
+        detected_by="heuristic",
+    )
+    _fact(db_session, job, "Bên A là Công ty ABC.")
+    _segment(db_session, job, "Bên A là Công ty ABC.")
+    filled = FilledDocument(
+        template_id=template.id,
+        user_id=user.id,
+        source_type="audio_job",
+        source_id=job.id,
+        status="processing",
+    )
+    db_session.add(filled)
+    db_session.commit()
+
+    monkeypatch.setattr(fm, "get_structured_llm", lambda schema, temperature=None: object())
+
+    async def ainvoke_gia(llm, prompt, *, ten, so_lan_thu=2):
+        return DanhSachTruongDaDienTho(
+            fields=[
+                TruongDaDienTho(
+                    field_key="ten_ben_a",
+                    candidates=[
+                        UngVienTruong(
+                            raw_quote="Bên A là Công ty ABC",
+                            normalized_value="Công ty ABC",
+                            plausibility=1.0,
+                            fact_ref="FACT_1",
+                        )
+                    ],
+                )
+            ]
+        )
+
+    monkeypatch.setattr(fm, "ainvoke_ket_qua", ainvoke_gia)
+
+    fill_document_job(filled.id)
+
+    field = db_session.query(FilledDocumentField).filter_by(
+        filled_document_id=filled.id
+    ).one()
+    assert field.value == "Công ty ABC"
+    assert field.confidence == 1.0
+    assert field.needs_review is True
+
+
+def test_fill_document_job_meeting_dien_ten_ngay_va_bo_fact_chua_duyet(
+    db_session, monkeypatch
+):
+    monkeypatch.setattr(cfs, "SessionLocal", lambda: _SessionKhongDong(db_session))
+    storage, _ = _gan_fake(monkeypatch)
+
+    host = _user(db_session, "host-minutes@example.com")
+    host.full_name = "Nguyễn Văn An"
+    member = _user(db_session, "member-minutes@example.com")
+    member.full_name = "Trần Thị Bình"
+    started_at = datetime(2026, 8, 17, 9, 30, tzinfo=UTC)
+    meeting = Meeting(
+        host_id=host.id,
+        title="Họp kế hoạch quý",
+        room_name=f"PHONG-{uuid.uuid4().hex[:8]}",
+        status=MeetingStatus.ENDED,
+        started_at=started_at,
+        ended_at=started_at + timedelta(minutes=75),
+    )
+    db_session.add(meeting)
+    db_session.flush()
+    db_session.add(
+        MeetingParticipant(
+            meeting_id=meeting.id,
+            person_id=uuid.uuid4(),
+            user_id=member.id,
+            joined_at=started_at,
+        )
+    )
+    db_session.add_all(
+        [
+            TranscriptSegment(
+                meeting_id=meeting.id,
+                start_ms=0,
+                end_ms=1000,
+                text_raw="Host mở đầu",
+                speaker_label="SPEAKER_00",
+                speaker_user_id=host.id,
+            ),
+            TranscriptSegment(
+                meeting_id=meeting.id,
+                start_ms=1000,
+                end_ms=2000,
+                text_raw="Bình phát biểu",
+                speaker_label="SPEAKER_01",
+                speaker_user_id=member.id,
+            ),
+            Fact(
+                type="decision",
+                content="Dùng phương án đã duyệt",
+                source_type=FactSourceType.MEETING.value,
+                source_id=meeting.id,
+                needs_review=False,
+            ),
+            Fact(
+                type="decision",
+                content="Không được đưa vào biên bản",
+                source_type=FactSourceType.MEETING.value,
+                source_id=meeting.id,
+                needs_review=True,
+            ),
+        ]
+    )
+    template = _template(db_session, host)
+    template.document_type = DocumentType.MINUTES.value
+    storage.da_upload[template.storage_object_key] = _docx_bytes(
+        "{{ ds_nguoi_tham_du }} | {{ ngay_hop }} | {{ ds_quyet_dinh }}"
+    )
+    _template_field(db_session, template, "ds_nguoi_tham_du", order=0)
+    _template_field(db_session, template, "ngay_hop", order=1)
+    _template_field(db_session, template, "ds_quyet_dinh", order=2)
+    filled = FilledDocument(
+        template_id=template.id,
+        user_id=host.id,
+        source_type=FactSourceType.MEETING.value,
+        source_id=meeting.id,
+        status="processing",
+    )
+    db_session.add(filled)
+    db_session.commit()
+
+    fill_document_job(filled.id)
+
+    updated = db_session.get(FilledDocument, filled.id)
+    assert updated.status == "ready"
+    field_rows = {
+        field.template_field.field_key: field
+        for field in db_session.query(FilledDocumentField)
+        .filter_by(filled_document_id=filled.id)
+        .all()
+    }
+    assert field_rows["ds_nguoi_tham_du"].value == (
+        "- Host - Nguyễn Văn An\n- Member - Trần Thị Bình"
+    )
+    assert field_rows["ngay_hop"].value == "17/08/2026"
+    assert field_rows["ds_quyet_dinh"].value == "- Dùng phương án đã duyệt"
+    assert "Không được đưa vào biên bản" not in field_rows["ds_quyet_dinh"].value
+    assert field_rows["ds_quyet_dinh"].needs_review is True
+
+    # Fact do AI sinh vẫn phải qua HITL #2 trước khi xuất, dù resolver chọn đúng FactType.
+    ContractFillService(db_session).cap_nhat_truong(
+        host.id,
+        filled.id,
+        field_rows["ds_quyet_dinh"].id,
+        value=field_rows["ds_quyet_dinh"].value,
+    )
+
+    ContractFillService(db_session).xuat_ban(host.id, filled.id)
+    exported = db_session.get(FilledDocument, filled.id)
+    doc = Document(BytesIO(storage.da_upload[exported.exported_object_key]))
+    rendered = "\n".join(paragraph.text for paragraph in doc.paragraphs)
+    assert "Host - Nguyễn Văn An" in rendered
+    assert "Member - Trần Thị Bình" in rendered
+    assert "17/08/2026" in rendered
+    assert "Dùng phương án đã duyệt" in rendered
+    assert "Không được đưa vào biên bản" not in rendered
+
+
+def test_fill_document_job_heuristic_meeting_dien_overview_va_van_can_duyet(
+    db_session, monkeypatch
+):
+    monkeypatch.setattr(cfs, "SessionLocal", lambda: _SessionKhongDong(db_session))
+    _gan_fake(monkeypatch)
+
+    host = _user(db_session, "host-purpose@example.com")
+    meeting = Meeting(
+        host_id=host.id,
+        title="Họp mục đích",
+        room_name=f"PHONG-{uuid.uuid4().hex[:8]}",
+        status=MeetingStatus.ENDED,
+        overview="Thống nhất mục tiêu và kế hoạch phát hành quý ba.",
+    )
+    db_session.add(meeting)
+    db_session.flush()
+    template = _template(db_session, host)
+    template.document_type = DocumentType.MINUTES.value
+    _template_field(
+        db_session,
+        template,
+        "muc_dich_chuong_trinh",
+        detected_by="heuristic",
+        vai_goi_y="muc_dich",
+    )
+    filled = FilledDocument(
+        template_id=template.id,
+        user_id=host.id,
+        source_type=FactSourceType.MEETING.value,
+        source_id=meeting.id,
+        status="processing",
+    )
+    db_session.add(filled)
+    db_session.commit()
+
+    fill_document_job(filled.id)
+
+    field = db_session.query(FilledDocumentField).filter_by(
+        filled_document_id=filled.id
+    ).one()
+    assert field.value == "Thống nhất mục tiêu và kế hoạch phát hành quý ba."
+    assert field.needs_review is True
+    response = ContractFillService(db_session).lay_chi_tiet_cua_toi(host.id, filled.id)
+    assert response.fields[0].vai_goi_y == "muc_dich"
+    assert response.fields[0].co_vai is True
+
+
 # ---------------------------------------------------------------------------
 # cap_nhat_truong (PATCH — HITL #2)
 # ---------------------------------------------------------------------------
@@ -386,6 +703,7 @@ def test_cap_nhat_truong_sua_tay(db_session, monkeypatch):
 
     assert resp.value == "Công ty XYZ (sửa tay)"
     assert resp.needs_review is False
+    assert resp.detected_by == "jinja"
     assert resp.edited_by_user is True
 
 

@@ -1,4 +1,4 @@
-"""Điền tự động 1 mẫu hợp đồng từ facts của 1 audio_job + HITL #2 + xuất `.docx`. Xem
+"""Điền tự động mẫu từ facts của audio job/cuộc họp + HITL #2 + xuất `.docx`. Xem
 docs/planning/contract_autofill_plan.md §3/§4/§5.3/§5.4.
 
 Theo quy ước tầng service (xem `src/services/fact_service.py`): không import `fastapi`,
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
 
@@ -20,7 +21,13 @@ from sqlalchemy.orm import Session
 from src.config import get_settings
 from src.core.exceptions import BadRequestError, ConflictError, ExternalServiceError, NotFoundError
 from src.core.logging import get_logger
-from src.db.enums import ClaimType, ContractTemplateStatus, DocumentType, FactSourceType
+from src.db.enums import (
+    ClaimType,
+    ContractTemplateStatus,
+    DocumentType,
+    FactSourceType,
+    FieldDetectionSource,
+)
 from src.db.models import (
     AudioJob,
     Citation,
@@ -29,6 +36,7 @@ from src.db.models import (
     FilledDocument,
     FilledDocumentField,
     FilledDocumentFieldCandidate,
+    Meeting,
     Person,
     SummaryItem,
     TemplateField,
@@ -44,6 +52,8 @@ from src.models.contract import (
 )
 from src.models.voice import CitationItem
 from src.queue import get_queue
+from src.services import meeting_service, meeting_transcript_service
+from src.services.minutes_field_resolver import vai_cua_template_field
 from src.services.storage_service import StorageError, get_storage_service
 
 # Tái dùng NGUYÊN ACL check của voice_service thay vì chép lại — đây là logic BẢO MẬT (ai
@@ -52,6 +62,14 @@ from src.services.storage_service import StorageError, get_storage_service
 from src.services.voice_service import _lay_job_cua_toi as _lay_audio_job_cua_toi
 
 logger = get_logger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class _MinutesSourceData:
+    title: str
+    created_at: datetime | None
+    duration_sec: int | None
+    overview: str | None
 
 
 class ContractFillService:
@@ -73,14 +91,8 @@ class ContractFillService:
         source_type: str,
         source_id: uuid.UUID,
     ) -> FilledDocumentResponse:
-        if source_type != "audio_job":
-            # Fact Extractor hiện chưa từng tạo fact nguồn 'meeting' — xem
-            # FactReviewService.lay_fact_cua_toi. 'meeting' sẽ luôn cho facts rỗng, không nên
-            # giả vờ hỗ trợ rồi âm thầm trả về tài liệu trống trơn.
-            raise BadRequestError(
-                "Chỉ hỗ trợ điền từ 'audio_job' ở phiên bản này — xem "
-                "docs/planning/contract_autofill_plan.md §0"
-            )
+        if source_type not in {FactSourceType.AUDIO_JOB.value, FactSourceType.MEETING.value}:
+            raise BadRequestError("source_type phải là 'audio_job' hoặc 'meeting'")
 
         template = self._lay_template_cua_toi(user_id, template_id)
         if template.status != ContractTemplateStatus.PARSED:
@@ -88,11 +100,17 @@ class ContractFillService:
                 "Mẫu chưa nhận diện xong biến — đợi status='parsed' rồi thử lại"
             )
 
-        # Kiểm quyền sở hữu audio_job — không cần dùng object trả về, chỉ cần biết nó tồn tại
-        # và thuộc đúng user (404-not-403 nếu không).
-        _lay_audio_job_cua_toi(self._db, user_id, source_id)
+        if source_type == FactSourceType.AUDIO_JOB.value:
+            # Tái dùng ACL của voice service để giữ hành vi audio_job hiện tại.
+            _lay_audio_job_cua_toi(self._db, user_id, source_id)
+        else:
+            meeting = meeting_service._load_meeting(self._db, source_id)
+            user = self._db.get(User, user_id)
+            if user is None:
+                raise NotFoundError("Không tìm thấy người dùng")
+            meeting_transcript_service._require_meeting_member(meeting, user)
 
-        self._chan_neu_khong_co_fact(source_id)
+        self._chan_neu_khong_co_fact(source_type, source_id)
 
         filled = FilledDocument(
             template_id=template.id,
@@ -266,9 +284,8 @@ class ContractFillService:
     # ACL
     # ------------------------------------------------------------------
 
-    def _chan_neu_khong_co_fact(self, source_id: uuid.UUID) -> None:
-        """Chặn sớm khi cuộc họp CHƯA có fact nào dùng được — cùng lý do đã chặn source_type
-        'meeting' ở trên: thà báo lỗi rõ ràng còn hơn âm thầm trả về tài liệu trống trơn.
+    def _chan_neu_khong_co_fact(self, source_type: str, source_id: uuid.UUID) -> None:
+        """Chặn sớm khi nguồn CHƯA có fact nào dùng được.
 
         Đây là lỗ hổng đo được khi chạy thật: job đã transcribe nhưng CHƯA bấm "Tóm tắt bằng
         AI" -> `facts` rỗng -> `FieldMapper` trả mọi trường None mà thậm chí không gọi LLM ->
@@ -279,11 +296,12 @@ class ContractFillService:
         Đếm ĐÚNG tập fact mà `fill_document_job` sẽ dùng (kể cả bộ lọc `needs_review=False`),
         không phải tập fact tổng — nếu không thì vẫn lọt ca "có fact nhưng chưa duyệt cái nào".
         """
+        fact_source_type = FactSourceType(source_type).value
         so_fact = self._db.scalar(
             select(func.count())
             .select_from(Fact)
             .where(
-                Fact.source_type == FactSourceType.AUDIO_JOB.value,
+                Fact.source_type == fact_source_type,
                 Fact.source_id == source_id,
                 Fact.needs_review.is_(False),
             )
@@ -295,7 +313,7 @@ class ContractFillService:
             select(func.count())
             .select_from(Fact)
             .where(
-                Fact.source_type == FactSourceType.AUDIO_JOB.value,
+                Fact.source_type == fact_source_type,
                 Fact.source_id == source_id,
             )
         )
@@ -306,7 +324,7 @@ class ContractFillService:
             )
         raise BadRequestError(
             "Cuộc họp này chưa được phân tích nên chưa có dữ liệu để điền. "
-            "Hãy bấm \"Tóm tắt bằng AI\" cho file ghi âm trước, rồi quay lại điền hợp đồng."
+            "Hãy bấm \"Tóm tắt bằng AI\" cho nguồn trước, rồi quay lại điền tài liệu."
         )
 
     def _lay_template_cua_toi(
@@ -366,6 +384,9 @@ class ContractFillService:
             field_key=tf.field_key,
             label=tf.label,
             field_type=tf.field_type,
+            detected_by=tf.detected_by,
+            vai_goi_y=tf.vai_goi_y,
+            co_vai=vai_cua_template_field(tf) is not None,
             value=field.value,
             confidence=field.confidence,
             needs_review=field.needs_review,
@@ -429,27 +450,55 @@ def _dien_bang_minutes_resolver(
     facts: list[Fact],
     segments: list[TranscriptSegment],
 ) -> tuple[list, list[TemplateField]]:
-    """Nạp dữ liệu có cấu trúc (`AudioJob`/`SummaryItem`/tên người) rồi chạy
+    """Nạp dữ liệu có cấu trúc (nguồn/`SummaryItem`/tên người) rồi chạy
     `MinutesFieldResolver`. Tách khỏi `fill_document_job` để hàm đó không phình to — đây là
     hàm module-level (không phải method) vì chỉ `fill_document_job` gọi, cùng quy ước
     `_ghi_ket_qua_dien`/`_lay_citation_rows_theo_fact` ở trên.
     """
     from src.services.minutes_field_resolver import MinutesFieldResolver
 
-    job = db.get(AudioJob, filled.source_id)
-    if job is None:
-        # Không thể xảy ra bình thường (filled.source_id đã được validate lúc tao_moi), nhưng
-        # nếu job bị xoá SAU khi enqueue thì không có gì để MinutesFieldResolver đọc — mọi
-        # trường rơi xuống FieldMapper thay vì làm job này fail hoàn toàn.
+    speaker_names: dict[uuid.UUID, str] = {}
+    if filled.source_type == FactSourceType.MEETING.value:
+        meeting = db.get(Meeting, filled.source_id)
+        if meeting is None:
+            source = None
+            summary_filter = SummaryItem.meeting_id == filled.source_id
+        else:
+            source = _MinutesSourceData(
+                title=meeting.title,
+                created_at=meeting.started_at,
+                duration_sec=meeting_service._duration_sec(meeting),
+                overview=meeting.overview,
+            )
+            summary_filter = SummaryItem.meeting_id == filled.source_id
+            speaker_names = {
+                speaker.speaker_user_id: speaker.speaker_label
+                for speaker in meeting_transcript_service._build_speakers(db, meeting)
+            }
+    else:
+        job = db.get(AudioJob, filled.source_id)
+        source = (
+            _MinutesSourceData(
+                title=job.title,
+                created_at=job.created_at,
+                duration_sec=job.duration_sec,
+                overview=job.summary_text,
+            )
+            if job is not None
+            else None
+        )
+        summary_filter = SummaryItem.job_id == filled.source_id
+
+    if source is None:
+        # Nguồn đã được validate lúc tao_moi, nhưng có thể bị xoá sau khi enqueue.
         logger.warning(
-            "MinutesFieldResolver: audio_job %s không còn tồn tại — bỏ qua, dùng FieldMapper",
+            "MinutesFieldResolver: %s %s không còn tồn tại — bỏ qua, dùng FieldMapper",
+            filled.source_type,
             filled.source_id,
         )
         return [], template_fields
 
-    summary_items = list(
-        db.scalars(select(SummaryItem).where(SummaryItem.job_id == filled.source_id)).all()
-    )
+    summary_items = list(db.scalars(select(SummaryItem).where(summary_filter)).all())
 
     ten_nguoi: dict[uuid.UUID, str] = {}
     person_ids = {s.speaker_person_id for s in segments if s.speaker_person_id is not None}
@@ -460,9 +509,14 @@ def _dien_bang_minutes_resolver(
     if owner_ids:
         for user in db.scalars(select(User).where(User.id.in_(owner_ids))).all():
             ten_nguoi[user.id] = user.full_name
+    ten_nguoi.update(speaker_names)
 
     resolver = MinutesFieldResolver(
-        job=job, facts=facts, segments=segments, summary_items=summary_items, ten_nguoi=ten_nguoi
+        job=source,
+        facts=facts,
+        segments=segments,
+        summary_items=summary_items,
+        ten_nguoi=ten_nguoi,
     )
     return resolver.giai_quyet(template_fields)
 
@@ -490,26 +544,29 @@ def fill_document_job(filled_document_id: uuid.UUID) -> None:
                 .order_by(TemplateField.order_index)
             ).all()
         )
-        # `needs_review.is_(False)`: CHỈ dùng fact ĐÃ được người dùng duyệt qua `PATCH
-        # /facts/{id}` làm nguồn điền hợp đồng/biên bản — cùng cổng mà `retrieval.py` đã áp
-        # cho RAG chat (`dieu_kien_acl`). Một fact còn nghi ngờ mà lại được dùng để tự động
-        # điền vào văn bản là đúng kiểu rủi ro nặng nhất mà doc 18 §1.1 cảnh báo — im lặng đem
-        # chỗ dữ liệu YẾU NHẤT hệ thống đi vào nơi cần CHẮC NHẤT. Áp DÙNG CHUNG cho cả hai
-        # nhánh bên dưới — `MinutesFieldResolver` KHÔNG được nới cổng này.
+        # `needs_review.is_(False)` loại fact mà Critic đã đánh dấu yếu. Cờ này không lưu
+        # provenance duyệt của con người, nên resolver vẫn bắt nội dung AI qua HITL #2 trước
+        # khi xuất. Áp dụng chung cho cả hai nhánh; không nới cổng lọc tại đây.
+        fact_source_type = FactSourceType(filled.source_type).value
         facts = list(
             db.scalars(
                 select(Fact).where(
-                    Fact.source_type == FactSourceType.AUDIO_JOB.value,
+                    Fact.source_type == fact_source_type,
                     Fact.source_id == filled.source_id,
                     Fact.needs_review.is_(False),
                 )
             ).all()
         )
-        segments = list(
-            db.scalars(
-                select(TranscriptSegment).where(TranscriptSegment.job_id == filled.source_id)
-            ).all()
-        )
+        if filled.source_type == FactSourceType.MEETING.value:
+            segments = meeting_transcript_service._load_segments(db, filled.source_id)
+        else:
+            segments = list(
+                db.scalars(
+                    select(TranscriptSegment).where(
+                        TranscriptSegment.job_id == filled.source_id
+                    )
+                ).all()
+            )
 
         ket_qua: list = []
         truong_can_field_mapper = template_fields
@@ -581,7 +638,11 @@ def _ghi_ket_qua_dien(
             template_field_id=tf.id,
             value=r.value,
             confidence=r.confidence,
-            needs_review=r.needs_review,
+            needs_review=(
+                True
+                if tf.detected_by == FieldDetectionSource.HEURISTIC.value
+                else r.needs_review
+            ),
             source_fact_id=r.source_fact_id,
         )
         db.add(field_row)

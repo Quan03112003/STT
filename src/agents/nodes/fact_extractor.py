@@ -383,12 +383,18 @@ class QualitativeCritic:
     CAC_TYPE_CAN_CHAM: frozenset[str] = frozenset({FactType.DECISION.value, FactType.COMMITMENT.value})
 
     def __init__(self) -> None:
-        self._llm = get_structured_llm(CommitmentAssessment, temperature=0.0)
+        # Dựng LLM client TRỄ (khi thật sự chấm điểm), không phải ở đây — instantiate
+        # FactValidator không được đòi hỏi credentials nếu Tier 2 chưa từng chạy tới
+        # (đúng trường hợp mọi fact type=info/risk/open_question).
+        self._llm: object | None = None
 
     def can_cham(self, loai_fact: str) -> bool:
         return loai_fact in self.CAC_TYPE_CAN_CHAM
 
     async def cham(self, fact: ExtractedFact, seg_theo_ma: dict[str, Segment]) -> KetQuaXacMinh:
+        if self._llm is None:
+            self._llm = get_structured_llm(CommitmentAssessment, temperature=0.0)
+
         nguon = self._gom_nguon_tu_fact(fact, seg_theo_ma)
         prompt = QUALITATIVE_CRITIC_PROMPT.format(content=fact.content, nguon="\n".join(nguon) or "(trống)")
 
@@ -535,6 +541,12 @@ async def extract_facts(
 
     theo_block = await asyncio.gather(*(run(b) for b in blocks))
     gop = [f for nhom in theo_block for f in nhom]
+
+    if len(blocks) > 1:
+        from src.agents.nodes.conclusion_consolidator import ConclusionConsolidator
+
+        de_xuat = await ConclusionConsolidator(segments, blocks).de_xuat(gop)
+        gop.extend(ExtractedFact.model_validate(fact.model_dump()) for fact in de_xuat)
 
     facts, canh_bao = validate_fact_evidence(gop, segments)
     facts, them = _khur_trung_trong_lan(facts)

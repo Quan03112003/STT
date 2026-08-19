@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, Uuid, false
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Uuid, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.enums import MeetingStatus, pg_enum
@@ -24,6 +24,10 @@ class Meeting(CreatedAtMixin, Base):
     password_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     recording_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    rq_job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    progress_stage: Mapped[str | None] = mapped_column(Text, nullable=True)
+    progress_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    overview: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -34,6 +38,11 @@ class Meeting(CreatedAtMixin, Base):
     messages: Mapped[list["MeetingMessage"]] = relationship(
         back_populates="meeting", cascade="all, delete-orphan", order_by="MeetingMessage.created_at"
     )
+    summary_items: Mapped[list["SummaryItem"]] = relationship(  # noqa: F821
+        back_populates="meeting", cascade="all, delete-orphan"
+    )
+
+
 class MeetingParticipant(Base):
     __tablename__ = "meeting_participants"
 

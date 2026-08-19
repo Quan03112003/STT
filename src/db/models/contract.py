@@ -16,10 +16,28 @@ không lặp lại lớp lỗi đó — validate giá trị hợp lệ ở tần
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, Uuid
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from src.db.enums import ContractTemplateStatus, DocumentType, TemplateFieldType, pg_enum
+from src.db.enums import (
+    ContractTemplateStatus,
+    DocumentType,
+    FieldDetectionSource,
+    TemplateFieldType,
+    pg_enum,
+)
 from src.db.session import Base, CreatedAtMixin, uuid_pk
 
 
@@ -68,16 +86,15 @@ class ContractTemplate(CreatedAtMixin, Base):
 
 
 class TemplateField(Base):
-    """Một biến Jinja2 (`{{field_key}}`) nhận diện được trong mẫu.
-
-    Nguồn: `docxtpl.DocxTemplate.get_undeclared_template_variables()` — liệt kê CHÍNH XÁC
-    100% biến thật trong file, không phải LLM đoán mò (xem `TemplateFieldParser`,
-    docs/planning/contract_autofill_plan.md §5.2).
-    """
+    """Một trường nhận diện trong mẫu, kèm nguồn Jinja chính xác hoặc heuristic cần duyệt."""
 
     __tablename__ = "template_fields"
     __table_args__ = (
         UniqueConstraint("template_id", "field_key", name="uq_template_fields_key"),
+        CheckConstraint(
+            "detected_by IN ('jinja', 'heuristic')",
+            name="ck_template_fields_detected_by",
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -100,17 +117,25 @@ class TemplateField(Base):
         default=TemplateFieldType.TEXT,
     )
 
+    detected_by: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        default=FieldDetectionSource.JINJA.value,
+        server_default=FieldDetectionSource.JINJA.value,
+    )
+
+    vai_goi_y: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
     order_index: Mapped[int] = mapped_column(Integer, nullable=False)
 
     template: Mapped["ContractTemplate"] = relationship(back_populates="fields")
 
 
 class FilledDocument(CreatedAtMixin, Base):
-    """1 lần "điền tự động" — 1 mẫu + 1 nguồn dữ liệu (audio job). Xem
-    docs/planning/contract_autofill_plan.md §3. PR3 CHỈ hỗ trợ `source_type='audio_job'` —
-    đúng phạm vi thật của Fact Extractor hiện tại (cùng quyết định đã ghi ở
-    `FactReviewService.lay_fact_cua_toi`: `fact_extractor_node` chưa từng tạo fact nguồn
-    'meeting'). Validate ở `ContractFillService`, không phải CHECK constraint DB.
+    """1 lần "điền tự động" — 1 mẫu + 1 nguồn `audio_job` hoặc `meeting` đã có facts.
+
+    Validate loại nguồn ở `CreateFillRequest`/`ContractFillService`, không dùng CHECK
+    constraint DB để giữ quy ước source đa hình có thể mở rộng.
     """
 
     __tablename__ = "filled_documents"
@@ -125,7 +150,7 @@ class FilledDocument(CreatedAtMixin, Base):
         Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
 
-    # 'audio_job' | 'meeting' (chưa hỗ trợ, xem docstring) — String thuần, xem lý do ở đầu file.
+    # 'audio_job' | 'meeting' — String thuần, xem lý do ở đầu file.
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)
     source_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
 

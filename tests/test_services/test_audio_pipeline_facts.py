@@ -28,7 +28,12 @@ from src.db.models import (
     User,
 )
 from src.services import audio_pipeline_service as aps
-from src.services.audio_pipeline_service import _ghi_ket_qua, _summarize, _xoa_ket_qua_tom_tat
+from src.services.audio_pipeline_service import (
+    PipelinePersistenceTarget,
+    _ghi_ket_qua,
+    _summarize,
+    _xoa_ket_qua_tom_tat,
+)
 
 
 def _user_job(db):
@@ -75,7 +80,13 @@ def test_ghi_facts_flush_roi_moi_citation(db_session):
         ],
         "highlights": [],
     }
-    _ghi_ket_qua(db_session, job, tr, {"S0": seg_row.id}, payload)
+    _ghi_ket_qua(
+        db_session,
+        PipelinePersistenceTarget.audio_job(job.id),
+        tr,
+        {"S0": seg_row.id},
+        payload,
+    )
     db_session.flush()
 
     fact = db_session.scalar(select(Fact))
@@ -208,7 +219,7 @@ def test_voice_chat_transcript_va_fact_gan_dung_conversation(db_session):
 
     rows = aps._ghi_facts(
         db_session,
-        job,
+        PipelinePersistenceTarget.audio_job(job.id),
         [{"type": "decision", "content": "Nhóm chốt DeepSeek"}],
     )
     db_session.flush()

@@ -11,12 +11,16 @@ import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { FileJobChat } from "@/components/voice/FileJobChat";
+import { MeetingSourcePanel } from "@/components/voice/MeetingSourcePanel";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
 import { api, ApiError } from "@/lib/api";
+import { tuAudioJob, tuMeeting } from "@/lib/sidebarItems";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
 
 import type { AudioJob } from "@/types/voice";
 import type { ContractTemplate } from "@/types/contract";
+import type { MeetingSummary } from "@/types/meeting";
+import type { ActiveSource } from "@/types/workspace";
 
 
 /* =========================================================
@@ -231,6 +235,16 @@ export function VoiceAiPanel({
   ] = useState<AudioJob[]>([]);
 
   const [
+    meetings,
+    setMeetings,
+  ] = useState<MeetingSummary[]>([]);
+
+  const [
+    active,
+    setActive,
+  ] = useState<ActiveSource | null>(null);
+
+  const [
     loading,
     setLoading,
   ] = useState(true);
@@ -241,6 +255,11 @@ export function VoiceAiPanel({
   ] = useState<string | null>(
     null,
   );
+
+  const [
+    meetingListError,
+    setMeetingListError,
+  ] = useState<string | null>(null);
 
   /** Chuỗi rỗng = null (tự nhận dạng). Chỉ gửi số khi user nhập 1–20. */
   const [
@@ -415,6 +434,7 @@ export function VoiceAiPanel({
           === item.id
         ) {
           reset();
+          setActive(null);
 
           setDangSuaTranscript(
             false,
@@ -455,20 +475,39 @@ export function VoiceAiPanel({
      LOAD FILE LIST
   ======================================================= */
 
+  const chonAudio = useCallback(
+    async (item: AudioJob) => {
+      setActive({ kind: "audio_job", job: item });
+      await select(item);
+    },
+    [select],
+  );
+
+  const chonMeeting = useCallback(
+    (meeting: MeetingSummary) => {
+      reset();
+      setDangSuaTranscript(false);
+      setChatOpen(false);
+      setMoRongKetQua(false);
+      setActive({ kind: "meeting", meeting });
+    },
+    [reset],
+  );
+
   const napDanhSach =
     useCallback(
       async () => {
         setLoading(true);
 
-        try {
-          const result =
-            await api.listVoiceJobs();
+        const [audioResult, meetingResult] = await Promise.allSettled([
+          api.listVoiceJobs(),
+          api.listMeetings({ recordings_only: true }),
+        ]);
 
+        if (audioResult.status === "fulfilled") {
+          const result = audioResult.value;
           setJobs(result);
-
-          setListError(
-            null,
-          );
+          setListError(null);
 
           /*
            * Nếu vừa upload file mới
@@ -487,26 +526,26 @@ export function VoiceAiPanel({
               && newJob.id
               !== job?.id
             ) {
-              await select(
-                newJob,
-              );
+              await chonAudio(newJob);
             }
           }
-
-        } catch {
-          setListError(
-            "Không tải được danh sách file",
-          );
-        } finally {
-          setLoading(
-            false,
-          );
+        } else {
+          setListError("Không tải được danh sách file");
         }
+
+        if (meetingResult.status === "fulfilled") {
+          setMeetings(meetingResult.value);
+          setMeetingListError(null);
+        } else {
+          setMeetingListError("Không tải được danh sách cuộc họp");
+        }
+
+        setLoading(false);
       },
       [
+        chonAudio,
         initialJobId,
         job?.id,
-        select,
       ],
     );
 
@@ -786,6 +825,15 @@ export function VoiceAiPanel({
       || summary,
     );
 
+  const audioSidebarItems = jobs.map((audioJob) => ({
+    item: tuAudioJob(audioJob),
+    source: audioJob,
+  }));
+  const meetingSidebarItems = meetings.map((meeting) => ({
+    item: tuMeeting(meeting),
+    source: meeting,
+  }));
+
 
   /* =======================================================
      RENDER
@@ -832,13 +880,13 @@ export function VoiceAiPanel({
                 <Icon name="audio" size={19} />
               </div>
 
-              <span className="voice-library-collapsed-count">{jobs.length}</span>
+              <span className="voice-library-collapsed-count">{jobs.length + meetings.length}</span>
 
-              {job && (
+              {active && (
                 <button
                   type="button"
                   className="voice-library-current-file"
-                  title={job.title}
+                  title={active.kind === "audio_job" ? active.job.title : active.meeting.title}
                   onClick={() => setFileSidebarCollapsed(false)}
                 >
                   <Icon name="files" size={17} />
@@ -849,10 +897,10 @@ export function VoiceAiPanel({
             <>
               <div className="voice-library-header">
                 <div>
-                  <span className="eyebrow">FILE ĐÃ TẢI LÊN</span>
-                  <h3>Chọn file để xử lý</h3>
+                  <span className="eyebrow">NGUỒN DỮ LIỆU</span>
+                  <h3>Chọn nội dung để xử lý</h3>
                   <p>
-                    Chọn một file trong danh sách để chuyển thành văn bản và tóm tắt.
+                    Chọn file đã tải lên hoặc một cuộc họp đã ghi âm.
                   </p>
                 </div>
 
@@ -885,6 +933,7 @@ export function VoiceAiPanel({
                 </div>
               )}
 
+              <h4 className="voice-library-section-title">File đã tải lên</h4>
               {listError && <p className="voice-ai-error">{listError}</p>}
 
               {!loading && !jobs.length && (
@@ -896,15 +945,15 @@ export function VoiceAiPanel({
               )}
 
               <ul className="voice-ai-items">
-                {jobs.map((item) => {
-                  const active = item.id === job?.id;
+                {audioSidebarItems.map(({ item, source }) => {
+                  const isActive = active?.kind === "audio_job" && item.id === active.job.id;
 
                   return (
                     <li key={item.id} className="voice-file-row">
                       <button
                         type="button"
-                        className={`voice-ai-item voice-file-card ${active ? "active" : ""}`}
-                        onClick={() => void select(item)}
+                        className={`voice-ai-item voice-file-card ${isActive ? "active" : ""}`}
+                        onClick={() => void chonAudio(source)}
                       >
                         <span className="voice-ai-item-icon">
                           <Icon name="audio" size={17} />
@@ -913,7 +962,7 @@ export function VoiceAiPanel({
                         <span className="voice-ai-item-body">
                           <b>{item.title}</b>
                           <small>
-                            {NHAN_TRANG_THAI[item.status]}
+                            {NHAN_TRANG_THAI[source.status]}
                             {item.duration_sec ? ` · ${mmss(item.duration_sec * 1000)}` : ""}
                           </small>
                         </span>
@@ -942,10 +991,10 @@ export function VoiceAiPanel({
                       <button
                         type="button"
                         className="voice-file-delete"
-                        onClick={() => void xoaFile(item)}
+                        onClick={() => void xoaFile(source)}
                         disabled={deletingId === item.id}
                         title={
-                          item.status === "processing"
+                          source.status === "processing"
                             ? "Dừng xử lý và xóa file"
                             : "Xóa file"
                         }
@@ -961,6 +1010,46 @@ export function VoiceAiPanel({
                   );
                 })}
               </ul>
+
+              <h4 className="voice-library-section-title">Cuộc họp</h4>
+              {meetingListError && <p className="voice-ai-error">{meetingListError}</p>}
+              {!loading && !meetings.length && !meetingListError ? (
+                <div className="voice-library-empty">
+                  <span><Icon name="video" size={22} /></span>
+                  <b>Chưa có cuộc họp</b>
+                  <small>Cuộc họp có ghi âm sẽ xuất hiện tại đây.</small>
+                </div>
+              ) : null}
+              <ul className="voice-ai-items">
+                {meetingSidebarItems.map(({ item, source }) => {
+                  const isActive = active?.kind === "meeting" && item.id === active.meeting.id;
+                  return (
+                    <li key={item.id} className="voice-file-row">
+                      <button
+                        type="button"
+                        className={`voice-ai-item voice-file-card ${isActive ? "active" : ""}`}
+                        onClick={() => chonMeeting(source)}
+                      >
+                        <span className="voice-ai-item-icon"><Icon name="video" size={17} /></span>
+                        <span className="voice-ai-item-body">
+                          <b>{item.title}</b>
+                          <small>
+                            Cuộc họp{item.duration_sec ? ` · ${mmss(item.duration_sec * 1000)}` : ""}
+                          </small>
+                        </span>
+                        <span className="voice-file-progress-icons">
+                          <span className={item.has_transcript ? "done" : ""} title="Transcript cuộc họp">
+                            {item.has_transcript ? <Icon name="check" size={12} /> : "T"}
+                          </span>
+                          <span className={item.has_summary ? "done" : ""} title="Tóm tắt cuộc họp">
+                            {item.has_summary ? <Icon name="check" size={12} /> : "AI"}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             </>
           )}
         </aside>
@@ -971,9 +1060,9 @@ export function VoiceAiPanel({
           MAIN RESULT PANEL
       =================================================== */}
 
-      <div className={`panel voice-ai-result voice-processing-panel${hasResults ? " has-results" : ""}`}>
+      <div className={`panel voice-ai-result voice-processing-panel${hasResults || active?.kind === "meeting" ? " has-results" : ""}`}>
 
-        {!job && (
+        {!active && (
           <div
             className="
               voice-ai-empty
@@ -1003,7 +1092,11 @@ export function VoiceAiPanel({
         )}
 
 
-        {job && (
+        {active?.kind === "meeting" && (
+          <MeetingSourcePanel key={active.meeting.id} meeting={active.meeting} />
+        )}
+
+        {active?.kind === "audio_job" && job && (
           <>
 
             {/* =============================================
@@ -2042,7 +2135,7 @@ export function VoiceAiPanel({
           FLOATING CHATBOT
       =================================================== */}
 
-      {job && (
+      {active?.kind === "audio_job" && job && (
         <button
           type="button"
           className={`file-chat-floating-button ${chatOpen ? "active" : ""}`}

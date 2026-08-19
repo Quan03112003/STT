@@ -102,7 +102,14 @@ class Settings(BaseSettings):
     diarization_num_speakers: int = Field(default=-1, ge=-1, le=20)
     # Chỉ có hiệu lực khi num_speakers=-1. LỚN hơn → ÍT speaker hơn (ít tách thừa).
     # 0.5 (mặc định cũ sherpa) hay over-split trên MP3 họp tiếng Việt + embedding zh-CN.
-    diarization_cluster_threshold: float = Field(default=0.72, ge=0.1, le=2.0)
+    #
+    # 0.80 đến từ đo thật HAI CHIỀU (2026-08-17) — quét 0,60-0,90 trên hai file có đáp án
+    # biết trước, xem docs/architecture/17-toi-uu-nhan-dang-nguoi-noi.md:
+    #   0,72 -> bài giảng 1 người bị tách thành 2 (dựng ra người thứ hai không có thật)
+    #   0,90 -> hội thoại 4 người bị dồn còn 3
+    # Khoảng đúng cả hai chiều: 0,78-0,84. Chọn 0,80 cho cách đều hai biên hỏng.
+    # Chỉ đo một chiều (một file) là sẽ chọn lệch — ngưỡng cao luôn "đẹp" trên file ít người.
+    diarization_cluster_threshold: float = Field(default=0.80, ge=0.1, le=2.0)
     # Đoạn speech ngắn hơn ngưỡng này bị sherpa bỏ (giây)
     diarization_min_duration_on: float = Field(default=0.4, ge=0.0, le=5.0)
     # Khoảng lặng cùng speaker ngắn hơn ngưỡng này được gộp trong sherpa (giây)
@@ -138,6 +145,8 @@ class Settings(BaseSettings):
     # không bị chặn xuất file ngay). Cùng tinh thần confidence-tier của `FactValidator`
     # (fact_extractor.py) — KHÔNG bắt xem lại mù quáng mọi trường, chỉ trường thật sự yếu.
     contract_field_confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
+    # Parser V2 còn phải đo trên mẫu thật trước khi bật production (TASK-008 §4B).
+    enable_heuristic_template_parse: bool = False
 
     # Database
     database_url: str = "sqlite:///./data/app.db"
@@ -159,7 +168,7 @@ class Settings(BaseSettings):
     # BẮT BUỘC đặt JWT_SECRET_KEY trong .env khi chạy production (xem validate bên dưới)
     jwt_secret_key: str = "dev-secret-doi-truoc-khi-len-production"
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = Field(default=15, ge=1)
+    access_token_expire_minutes: int = Field(default=60, ge=1)
     refresh_token_expire_days: int = Field(default=7, ge=1)
 
     # Google OAuth2 (flow authorization code)

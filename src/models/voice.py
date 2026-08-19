@@ -207,6 +207,12 @@ class TranscriptResponse(BaseModel):
     title: str
     duration_sec: int | None = None
     segments: list[TranscriptSegmentItem] = Field(default_factory=list)
+    confidence_coverage: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        description="Tỷ lệ đoạn có confidence trên tổng số đoạn transcript.",
+    )
     full_text: str = Field(
         default="",
         description="Toàn bộ transcript nối liền, để copy nhanh",

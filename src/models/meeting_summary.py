@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 class LiveMeetingSummaryResponse(BaseModel):
     meeting_id: uuid.UUID
     title: str
-    status: str = Field(..., description="empty | ready | done | error")
+    status: str = Field(..., description="empty | ready | waiting_review | processing | done | error")
+    is_host: bool = False
     segment_count: int = 0
     start_ms: int = 0
     end_ms: int = 0

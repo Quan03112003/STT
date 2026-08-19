@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -131,6 +132,18 @@ def _load_meta(meeting_id: uuid.UUID, user_id: uuid.UUID) -> tuple[int, int]:
         return 0, 0
 
 
+def _load_recording_anchor(meeting_id: uuid.UUID, user_id: uuid.UUID) -> int | None:
+    path = _meta_path(meeting_id, user_id)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        value = data.get("anchor_ms")
+        return int(value) if value is not None else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def _write_meta(
     meeting_id: uuid.UUID,
     user_id: uuid.UUID,
@@ -139,14 +152,46 @@ def _write_meta(
     end_ms: int,
     segments: list[dict[str, object]],
 ) -> None:
+    # Chỉ lưu mốc thời gian; transcript đã có nguồn sự thật trong DB, không nhân bản vào JSON.
+    _ = segments
     payload = {
         "user_id": str(user_id),
+        "anchor_ms": start_ms,
         "start_ms": start_ms,
         "end_ms": end_ms,
-        "segments": segments,
     }
     path = _meta_path(meeting_id, user_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def create_recording_anchor(
+    db: Session,
+    user: User,
+    meeting_id: uuid.UUID,
+    *,
+    now_server: datetime | None = None,
+) -> int:
+    """Chốt offset bằng đồng hồ server ngay khi client bắt đầu MediaRecorder."""
+    meeting = _require_member(db, user, meeting_id)
+    if meeting.started_at is None:
+        raise BadRequestError("Cuộc họp chưa bắt đầu")
+
+    started_at = meeting.started_at
+    if started_at.tzinfo is None:
+        started_at = started_at.replace(tzinfo=UTC)
+    current = now_server or datetime.now(UTC)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=UTC)
+    anchor_ms = max(0, int((current - started_at).total_seconds() * 1000))
+    _write_meta(
+        meeting_id,
+        user.id,
+        start_ms=anchor_ms,
+        end_ms=anchor_ms,
+        segments=[],
+    )
+    return anchor_ms
 
 
 def _to_item(
@@ -176,20 +221,21 @@ def save_speaker_mp3(
     audio_bytes: bytes,
     *,
     filename: str | None = None,
-    offset_ms: int = 0,
+    offset_ms: int | None = None,
 ) -> MeetingSpeakerRecordingItem:
     """Lưu/ghi đè MP3 mic của user hiện tại, rồi STT để có start_ms/end_ms."""
     meeting = _require_member(db, user, meeting_id)
     if not audio_bytes:
         raise BadRequestError("File audio trống")
-    if offset_ms < 0:
+    if offset_ms is not None and offset_ms < 0:
         raise BadRequestError("offset_ms phải >= 0")
 
     mp3_path = speaker_mp3_path(meeting_id, user.id)
     _write_mp3(audio_bytes, mp3_path, filename)
 
     duration_ms = _duration_ms(mp3_path)
-    start_ms = offset_ms
+    anchor_ms = _load_recording_anchor(meeting_id, user.id)
+    start_ms = anchor_ms if anchor_ms is not None else (offset_ms or 0)
     end_ms = start_ms + max(duration_ms, 0)
     segments: list[dict[str, object]] = []
     try:

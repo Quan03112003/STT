@@ -8,7 +8,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.db.enums import ContractTemplateStatus, DocumentType, TemplateFieldType
+from src.db.enums import (
+    ContractTemplateStatus,
+    DocumentType,
+    FieldDetectionSource,
+    TemplateFieldType,
+)
 from src.models.voice import CitationItem
 
 
@@ -19,6 +24,8 @@ class TemplateFieldResponse(BaseModel):
     field_key: str = Field(..., description="Đúng tên biến Jinja2 trong mẫu, vd 'ten_ben_a'")
     label: str = Field(..., description="Nhãn tiếng Việt LLM gợi ý, để hiển thị")
     field_type: TemplateFieldType
+    detected_by: FieldDetectionSource
+    vai_goi_y: str | None = None
     order_index: int
 
 
@@ -63,14 +70,16 @@ class CreateFillRequest(BaseModel):
     """Body `POST /contracts/fill`."""
 
     template_id: uuid.UUID
-    source_type: Literal["audio_job"] = Field(
+    source_type: Literal["audio_job", "meeting"] = Field(
         ...,
         description=(
-            "Chỉ 'audio_job' ở PR3 — Fact Extractor hiện chưa từng tạo fact nguồn 'meeting' "
-            "(xem FactReviewService.lay_fact_cua_toi), nên 'meeting' sẽ luôn rỗng facts."
+            "Nguồn facts dùng để điền: file ghi âm đã tóm tắt ('audio_job') hoặc cuộc họp "
+            "trực tuyến đã tóm tắt ('meeting')."
         ),
     )
-    source_id: uuid.UUID = Field(..., description="ID audio_job đã tóm tắt xong (có facts)")
+    source_id: uuid.UUID = Field(
+        ..., description="ID audio_job hoặc meeting đã tóm tắt xong (có facts)"
+    )
 
 
 class FieldCandidateResponse(BaseModel):
@@ -94,6 +103,9 @@ class FilledDocumentFieldResponse(BaseModel):
     field_key: str
     label: str
     field_type: TemplateFieldType
+    detected_by: FieldDetectionSource
+    vai_goi_y: str | None = None
+    co_vai: bool
     value: str | None = Field(
         default=None,
         description="NULL = chưa tìm được giá trị nào có bằng chứng verbatim — bình thường",
