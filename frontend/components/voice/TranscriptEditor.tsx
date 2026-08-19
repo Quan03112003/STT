@@ -16,7 +16,7 @@ function mmss(ms: number) {
 }
 
 
-/** Gom SPEAKER_0 / speaker_00 / SPEAKER_00 về một mã chuẩn. */
+/** Gom SPEAKER_0 / speaker_00 / SPEAKER_00 về một mã chuẩn ok. */
 function chuanHoaNhan(label: string): string {
   const raw = label.trim();
   const m = raw.match(/^speaker[_\s-]?(\d+)$/i);

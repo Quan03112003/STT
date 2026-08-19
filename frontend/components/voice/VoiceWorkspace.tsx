@@ -52,7 +52,7 @@ export function VoiceWorkspace() {
   ] = useState(0);
 
   /*
-   * Job đang được chọn ở VoiceAiPanel.
+   * Job đang được chọn ở VoiceAiPanel ok.
    *
    * Parent cần biết job này để phần Quy trình phía trên
    * có thể tích xanh đúng theo has_transcript / has_summary.

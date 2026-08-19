@@ -17,7 +17,7 @@ type Props = {
 };
 
 /**
- * Một fact chỉ có một nút nghe lại.
+ * Một fact chỉ có một nút nghe lại ok.
  * Khoảng phát = citation sớm nhất -> citation muộn nhất.
  */
 function khoangPhat(hit: FactHit): { startMs: number; endMs: number } | null {

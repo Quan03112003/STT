@@ -193,7 +193,7 @@ type Props = {
   reloadKey?: number;
 
   /*
-   * Job vừa upload.
+   * Job vừa upload ok.
    * Có thể dùng sau này để auto select.
    */
   initialJobId?: string;
