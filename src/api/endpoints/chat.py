@@ -397,3 +397,8 @@ async def chat_ws(
             conversation_id,
             websocket,
         )
+
+
+from src.services.memory_install import install_memory_hooks
+
+install_memory_hooks(router)

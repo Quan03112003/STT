@@ -153,3 +153,4 @@ vấn. Cách làm khi tới lúc đó: gom các segment liền kề thành cửa
 
 - [06 — Lưu trữ & Schema](06-luu-tru-va-schema.md) — bảng `facts`
 - [07 — Lộ trình](07-lo-trinh-trien-khai.md) — Bước 8 (full-text) và Bước 9 (vector)
+- [19 — Bộ nhớ ngắn / dài hạn](19-bo-nho-ngan-dai-han.md) — short-term · episodic · semantic trên đúng luồng chat/họp/file

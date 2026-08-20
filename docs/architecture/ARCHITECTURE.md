@@ -179,6 +179,7 @@ Sắp theo thứ tự nên đọc — tổng quan trước, chi tiết sau.
 | **08** | [Chất lượng & Rủi ro](detail/08-chat-luong-va-rui-ro.md) | Bộ đánh giá cố định · bảng rủi ro | Song song Bước 4–5 |
 | **09** | [Sơ đồ Database](detail/09-so-do-database.md) | ERD 21 bảng theo từng module · bảng nào có sẵn, bảng nào cần tạo | Khi động vào DB |
 | **10** | [Phân tích Database](detail/10-phan-tich-database.md) | Mỗi bảng để làm gì · cột nào đáng chú ý · 4 kiểu quan hệ | Khi cần *hiểu* DB chứ không chỉ tra |
+| **19** | [Bộ nhớ ngắn / dài hạn](detail/19-bo-nho-ngan-dai-han.md) | Short-term · long-term · episodic · semantic trên luồng RAG hiện có | Khi đụng chat / họp / file và sợ nhét nhầm ngữ cảnh |
 
 **Tài liệu liên quan trong repo:**
 
