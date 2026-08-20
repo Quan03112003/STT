@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Icon } from "@/components/ui/Icon";
 import { useCurrentUser } from "@/hooks/useAuth";
 import { api, ApiError, API_BASE_URL } from "@/lib/api";
 import { authStore } from "@/lib/authStore";
+import type { ContractTemplate } from "@/types/contract";
 import type { LiveMeetingSummary, MeetingDetail, MeetingSummary } from "@/types/meeting";
 import { useLiveKitRoom } from "./useLiveKitRoom";
 
@@ -72,6 +73,7 @@ async function downloadRecording(meetingId: string, title: string) {
 
 export function MeetingWorkspace() {
   const user = useCurrentUser();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [phase, setPhase] = useState<"lobby" | "prejoin" | "meeting" | "summarizing" | "summary">("lobby");
   const [lastSummary, setLastSummary] = useState<LiveMeetingSummary | null>(null);
@@ -104,6 +106,12 @@ export function MeetingWorkspace() {
   const [historyQuery, setHistoryQuery] = useState("");
   const [historyLoading, setHistoryLoading] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [minutesTemplates, setMinutesTemplates] = useState<ContractTemplate[]>([]);
+  const [minutesTemplate, setMinutesTemplate] = useState<ContractTemplate | null>(null);
+  const [minutesTemplatesLoading, setMinutesTemplatesLoading] = useState(false);
+  const [minutesTemplateUploading, setMinutesTemplateUploading] = useState(false);
+  const [minutesFillBusy, setMinutesFillBusy] = useState(false);
+  const [minutesError, setMinutesError] = useState<string | null>(null);
   /** User đã mở WS / vào phòng thật (không tính đang prejoin) */
   const [inCallIds, setInCallIds] = useState<Set<string>>(() => new Set());
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -114,6 +122,7 @@ export function MeetingWorkspace() {
   const mixConnectedRef = useRef<Set<string>>(new Set());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const summaryQueryHandledRef = useRef(false);
   /** Ghi riêng mic local → 1 file MP3 / người khi leave/end */
   const speakerRecorderRef = useRef<MediaRecorder | null>(null);
   const speakerChunksRef = useRef<Blob[]>([]);
@@ -171,6 +180,54 @@ export function MeetingWorkspace() {
     }, 300);
     return () => clearTimeout(t);
   }, [historyQuery, reloadHistory]);
+
+  useEffect(() => {
+    if (phase !== "summary") return undefined;
+    let cancelled = false;
+    setMinutesTemplatesLoading(true);
+    setMinutesError(null);
+    void api.listContractTemplates("minutes")
+      .then((templates) => {
+        if (cancelled) return;
+        const parsed = templates.filter((template) => template.status === "parsed");
+        setMinutesTemplates(parsed);
+        setMinutesTemplate((current) => {
+          if (current?.status === "uploaded") return current;
+          return parsed.find((template) => template.id === current?.id) ?? parsed[0] ?? null;
+        });
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setMinutesError(error instanceof ApiError ? error.message : "Không tải được danh sách mẫu biên bản");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setMinutesTemplatesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [phase, lastSummary?.meeting_id]);
+
+  useEffect(() => {
+    if (!minutesTemplate || minutesTemplate.status !== "uploaded") return undefined;
+    const templateId = minutesTemplate.id;
+    const timer = window.setInterval(() => {
+      void api.getContractTemplate(templateId).then((updated) => {
+        setMinutesTemplate(updated);
+        if (updated.status === "parsed") {
+          setMinutesTemplates((current) => [
+            updated,
+            ...current.filter((template) => template.id !== updated.id),
+          ]);
+        }
+        if (updated.status === "failed") {
+          setMinutesError(updated.error_message ?? "Phân tích mẫu biên bản thất bại");
+        }
+      }).catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [minutesTemplate]);
 
   /** Gọi disconnect LiveKit khi về lobby (hook khai báo sau). */
   const disconnectLiveKitRef = useRef<() => Promise<void>>(async () => undefined);
@@ -796,6 +853,7 @@ export function MeetingWorkspace() {
     let summary = await api.runMeetingSummary(meetingId);
     setWait(summary.progress_stage || "Đang chờ trong hàng đợi tóm tắt", summary.progress_pct ?? 50);
     for (let i = 0; i < 90; i += 1) {
+      if (summary.status === "waiting_review") return summary;
       if (summary.status === "done" || summary.status === "error") return summary;
       await new Promise((resolve) => setTimeout(resolve, 1000));
       summary = await api.getMeetingSummary(meetingId);
@@ -834,6 +892,10 @@ export function MeetingWorkspace() {
         return;
       }
       const summary = await pollMeetingSummary(meetingId);
+      if (summary.status === "waiting_review") {
+        setLastSummary(summary);
+        return;
+      }
       if (summary.status === "error") {
         setToast(summary.pipeline_error || "Tóm tắt lỗi");
       }
@@ -866,6 +928,10 @@ export function MeetingWorkspace() {
         return;
       }
       summary = await pollMeetingSummary(meetingId);
+      if (summary.status === "waiting_review") {
+        setLastSummary(summary);
+        return;
+      }
       if (summary.status === "error") {
         setToast(summary.pipeline_error || "Tóm tắt lỗi");
       }
@@ -880,30 +946,103 @@ export function MeetingWorkspace() {
     }
   }
 
+  useEffect(() => {
+    const summaryMeetingId = searchParams.get("summary");
+    if (!summaryMeetingId || summaryQueryHandledRef.current) return;
+    summaryQueryHandledRef.current = true;
+    router.replace("/dashboard/zoom");
+    void openHistorySummary(summaryMeetingId);
+    // Chỉ xử lý query điều hướng từ trang duyệt một lần khi workspace được mở.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function uploadMinutesTemplate(file: File) {
+    setMinutesTemplateUploading(true);
+    setMinutesError(null);
+    try {
+      const created = await api.uploadContractTemplate(file, undefined, "minutes");
+      setMinutesTemplate(created);
+      if (created.status === "parsed") {
+        setMinutesTemplates((current) => [
+          created,
+          ...current.filter((template) => template.id !== created.id),
+        ]);
+      }
+    } catch (error) {
+      setMinutesError(error instanceof ApiError ? error.message : "Không tải được mẫu biên bản");
+    } finally {
+      setMinutesTemplateUploading(false);
+    }
+  }
+
+  async function createMinutesFromMeeting() {
+    if (!lastSummary || !minutesTemplate || minutesTemplate.status !== "parsed") return;
+    setMinutesFillBusy(true);
+    setMinutesError(null);
+    try {
+      const filled = await api.createContractFill({
+        template_id: minutesTemplate.id,
+        source_type: "meeting",
+        source_id: lastSummary.meeting_id,
+      });
+      router.push(`/dashboard/contracts?filledId=${filled.id}`);
+    } catch (error) {
+      setMinutesError(
+        error instanceof ApiError ? error.message : "Không tạo được biên bản điền tự động",
+      );
+      setMinutesFillBusy(false);
+    }
+  }
+
   if (phase === "summarizing") {
+    const waitingReview = lastSummary?.status === "waiting_review";
     return (
       <div className="zoom-root">
         {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
         <div className="zoom-lobby">
           <div className="zoom-card" style={{ maxWidth: 520, margin: "2rem auto" }}>
             <div className="zoom-card-head">
-              <div className="emoji"><Icon name="loader" size={36} className="zoom-spin"/></div>
-              <h1>Đang xử lý cuộc họp</h1>
-              <p>{endingHint || "Đang xếp hàng tóm tắt..."}</p>
+              <div className="emoji">
+                <Icon name={waitingReview ? "files" : "loader"} size={36} className={waitingReview ? undefined : "zoom-spin"}/>
+              </div>
+              <h1>{waitingReview ? "Transcript cần được duyệt" : "Đang xử lý cuộc họp"}</h1>
+              <p>
+                {waitingReview
+                  ? "Tóm tắt chỉ chạy sau khi chủ phòng xác nhận transcript."
+                  : endingHint || "Đang xếp hàng tóm tắt..."}
+              </p>
             </div>
             <div className="zoom-card-body">
-              <div className="zoom-progress-wrap">
-                <div className="zoom-progress-meta">
-                  <span>Tiến trình</span>
-                  <b>{Math.max(0, Math.min(100, summaryPct))}%</b>
-                </div>
-                <div className="zoom-progress-track" role="progressbar" aria-valuenow={summaryPct} aria-valuemin={0} aria-valuemax={100}>
-                  <span className="zoom-progress-fill" style={{ width: `${Math.max(0, Math.min(100, summaryPct))}%` }} />
-                </div>
-              </div>
-              <p style={{ margin: "1rem 0 0", textAlign: "center", color: "var(--zoom-muted)" }}>
-                Đang xử lý ghi âm và tóm tắt. Vui lòng không đóng trang.
-              </p>
+              {waitingReview ? (
+                lastSummary.is_host ? (
+                  <button
+                    type="button"
+                    className="zoom-primary"
+                    onClick={() => router.push(`/dashboard/meetings/${lastSummary.meeting_id}/review`)}
+                  >
+                    <Icon name="files" size={16}/> Duyệt transcript
+                  </button>
+                ) : (
+                  <p style={{ margin: 0, textAlign: "center", color: "var(--zoom-muted)" }}>
+                    Đang chờ chủ phòng duyệt transcript
+                  </p>
+                )
+              ) : (
+                <>
+                  <div className="zoom-progress-wrap">
+                    <div className="zoom-progress-meta">
+                      <span>Tiến trình</span>
+                      <b>{Math.max(0, Math.min(100, summaryPct))}%</b>
+                    </div>
+                    <div className="zoom-progress-track" role="progressbar" aria-valuenow={summaryPct} aria-valuemin={0} aria-valuemax={100}>
+                      <span className="zoom-progress-fill" style={{ width: `${Math.max(0, Math.min(100, summaryPct))}%` }} />
+                    </div>
+                  </div>
+                  <p style={{ margin: "1rem 0 0", textAlign: "center", color: "var(--zoom-muted)" }}>
+                    Đang xử lý ghi âm và tóm tắt. Vui lòng không đóng trang.
+                  </p>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -957,6 +1096,80 @@ export function MeetingWorkspace() {
                   </ul>
                 </section>
               )}
+              <section className="voice-contract-fill">
+                <div className="voice-contract-fill-head">
+                  <Icon name="files" size={18} />
+                  <div>
+                    <h4>Tạo biên bản từ cuộc họp này</h4>
+                    <p>Chọn mẫu đã có hoặc tải format `.docx` mới, rồi hệ thống tự điền từ kết quả vừa tóm tắt.</p>
+                  </div>
+                </div>
+
+                {minutesError ? <p className="voice-ai-error">{minutesError}</p> : null}
+
+                <label style={{ display: "grid", gap: ".35rem", fontSize: ".85rem" }}>
+                  <span>Mẫu biên bản đã nhận diện</span>
+                  <select
+                    value={minutesTemplate?.status === "parsed" ? minutesTemplate.id : ""}
+                    disabled={minutesTemplatesLoading || minutesTemplateUploading || minutesFillBusy}
+                    onChange={(event) => {
+                      setMinutesTemplate(
+                        minutesTemplates.find((template) => template.id === event.target.value) ?? null,
+                      );
+                    }}
+                    style={{ padding: ".65rem .75rem", borderRadius: 8, border: "1px solid #d8dce8" }}
+                  >
+                    <option value="">
+                      {minutesTemplatesLoading ? "Đang tải mẫu..." : "Chọn một mẫu biên bản"}
+                    </option>
+                    {minutesTemplates.map((template) => (
+                      <option key={template.id} value={template.id}>{template.title}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="voice-contract-upload-row">
+                  <label className="voice-contract-upload">
+                    <input
+                      type="file"
+                      accept=".docx"
+                      hidden
+                      disabled={minutesTemplateUploading || minutesFillBusy}
+                      onChange={(event) => {
+                        const file = event.currentTarget.files?.[0];
+                        event.currentTarget.value = "";
+                        if (file) void uploadMinutesTemplate(file);
+                      }}
+                    />
+                    <Icon name="upload" size={16} />
+                    {minutesTemplateUploading ? "Đang tải mẫu..." : "Tải format .docx mới"}
+                  </label>
+                </div>
+
+                {minutesTemplate?.status === "uploaded" ? (
+                  <div className="voice-contract-template-status">
+                    <span className="voice-ai-spinner" aria-hidden="true" />
+                    Đang nhận diện các trường trong “{minutesTemplate.original_filename}”...
+                  </div>
+                ) : null}
+
+                {minutesTemplate?.status === "parsed" ? (
+                  <div className="voice-contract-template-ready">
+                    <span>
+                      <Icon name="check" size={14} /> Đã sẵn sàng: {minutesTemplate.title}
+                    </span>
+                    <button
+                      type="button"
+                      className="zoom-primary"
+                      disabled={minutesFillBusy}
+                      onClick={() => void createMinutesFromMeeting()}
+                    >
+                      <Icon name="sparkles" size={17} />
+                      {minutesFillBusy ? "Đang tạo biên bản..." : "Điền tự động và xem lại"}
+                    </button>
+                  </div>
+                ) : null}
+              </section>
               <button
                 type="button"
                 className="zoom-primary"
@@ -1112,6 +1325,15 @@ export function MeetingWorkspace() {
                         <small>{item.room_name} · {formatDuration(item.duration_sec)} · {item.participant_count} người</small>
                       </div>
                       <div className="zoom-history-actions">
+                        {item.is_host && (
+                          <button
+                            type="button"
+                            className="zoom-link-btn"
+                            onClick={() => router.push(`/dashboard/meetings/${item.id}/review`)}
+                          >
+                            <Icon name="files" size={14}/> Duyệt transcript
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="zoom-link-btn"

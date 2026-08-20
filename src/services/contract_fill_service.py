@@ -21,7 +21,13 @@ from sqlalchemy.orm import Session
 from src.config import get_settings
 from src.core.exceptions import BadRequestError, ConflictError, ExternalServiceError, NotFoundError
 from src.core.logging import get_logger
-from src.db.enums import ClaimType, ContractTemplateStatus, DocumentType, FactSourceType
+from src.db.enums import (
+    ClaimType,
+    ContractTemplateStatus,
+    DocumentType,
+    FactSourceType,
+    FieldDetectionSource,
+)
 from src.db.models import (
     AudioJob,
     Citation,
@@ -47,6 +53,7 @@ from src.models.contract import (
 from src.models.voice import CitationItem
 from src.queue import get_queue
 from src.services import meeting_service, meeting_transcript_service
+from src.services.minutes_field_resolver import vai_cua_template_field
 from src.services.storage_service import StorageError, get_storage_service
 
 # Tái dùng NGUYÊN ACL check của voice_service thay vì chép lại — đây là logic BẢO MẬT (ai
@@ -62,6 +69,7 @@ class _MinutesSourceData:
     title: str
     created_at: datetime | None
     duration_sec: int | None
+    overview: str | None
 
 
 class ContractFillService:
@@ -376,6 +384,9 @@ class ContractFillService:
             field_key=tf.field_key,
             label=tf.label,
             field_type=tf.field_type,
+            detected_by=tf.detected_by,
+            vai_goi_y=tf.vai_goi_y,
+            co_vai=vai_cua_template_field(tf) is not None,
             value=field.value,
             confidence=field.confidence,
             needs_review=field.needs_review,
@@ -457,6 +468,7 @@ def _dien_bang_minutes_resolver(
                 title=meeting.title,
                 created_at=meeting.started_at,
                 duration_sec=meeting_service._duration_sec(meeting),
+                overview=meeting.overview,
             )
             summary_filter = SummaryItem.meeting_id == filled.source_id
             speaker_names = {
@@ -464,7 +476,17 @@ def _dien_bang_minutes_resolver(
                 for speaker in meeting_transcript_service._build_speakers(db, meeting)
             }
     else:
-        source = db.get(AudioJob, filled.source_id)
+        job = db.get(AudioJob, filled.source_id)
+        source = (
+            _MinutesSourceData(
+                title=job.title,
+                created_at=job.created_at,
+                duration_sec=job.duration_sec,
+                overview=job.summary_text,
+            )
+            if job is not None
+            else None
+        )
         summary_filter = SummaryItem.job_id == filled.source_id
 
     if source is None:
@@ -522,12 +544,9 @@ def fill_document_job(filled_document_id: uuid.UUID) -> None:
                 .order_by(TemplateField.order_index)
             ).all()
         )
-        # `needs_review.is_(False)`: CHỈ dùng fact ĐÃ được người dùng duyệt qua `PATCH
-        # /facts/{id}` làm nguồn điền hợp đồng/biên bản — cùng cổng mà `retrieval.py` đã áp
-        # cho RAG chat (`dieu_kien_acl`). Một fact còn nghi ngờ mà lại được dùng để tự động
-        # điền vào văn bản là đúng kiểu rủi ro nặng nhất mà doc 18 §1.1 cảnh báo — im lặng đem
-        # chỗ dữ liệu YẾU NHẤT hệ thống đi vào nơi cần CHẮC NHẤT. Áp DÙNG CHUNG cho cả hai
-        # nhánh bên dưới — `MinutesFieldResolver` KHÔNG được nới cổng này.
+        # `needs_review.is_(False)` loại fact mà Critic đã đánh dấu yếu. Cờ này không lưu
+        # provenance duyệt của con người, nên resolver vẫn bắt nội dung AI qua HITL #2 trước
+        # khi xuất. Áp dụng chung cho cả hai nhánh; không nới cổng lọc tại đây.
         fact_source_type = FactSourceType(filled.source_type).value
         facts = list(
             db.scalars(
@@ -619,7 +638,11 @@ def _ghi_ket_qua_dien(
             template_field_id=tf.id,
             value=r.value,
             confidence=r.confidence,
-            needs_review=r.needs_review,
+            needs_review=(
+                True
+                if tf.detected_by == FieldDetectionSource.HEURISTIC.value
+                else r.needs_review
+            ),
             source_fact_id=r.source_fact_id,
         )
         db.add(field_row)

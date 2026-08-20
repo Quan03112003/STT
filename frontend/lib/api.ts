@@ -76,7 +76,7 @@ async function toError(response: Response): Promise<ApiError> {
 /**
  * Gọi API kèm cơ chế tự làm mới token.
  *
- * Access token chỉ sống 15 phút. Khi nó hết hạn backend trả 401 → thử `refresh`
+ * Access token sống 60 phút. Khi nó hết hạn backend trả 401 → thử `refresh`
  * đúng MỘT lần rồi gọi lại request cũ. Refresh cũng hỏng thì coi như hết phiên.
  */
 async function apiFetch<T>(path: string, init?: RequestInit, allowRetry = true): Promise<T> {

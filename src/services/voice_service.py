@@ -27,6 +27,7 @@ from src.db.models import (
     SummaryItem,
     TranscriptSegment,
 )
+from src.services import job_progress
 from src.models.voice import (
     AudioJobResponse,
     AudioPlaybackUrlResponse,
@@ -114,6 +115,13 @@ def _to_response(
     has_transcript: bool = False,
     has_summary: bool = False,
 ) -> AudioJobResponse:
+    # Tiến độ sống trong Redis lúc job chạy (ghi ~0,69ms thay vì ~958ms qua Postgres —
+    # xem src/services/job_progress.py). Redis chết hoặc job đã xong thì rơi về cột DB.
+    pt_stt, pt_diarize = job.progress_stt, job.progress_diarize
+    tu_redis = job_progress.doc(job.id)
+    if tu_redis is not None:
+        pt_stt, pt_diarize = tu_redis
+
     return AudioJobResponse(
         id=job.id,
         user_id=job.user_id,
@@ -130,8 +138,8 @@ def _to_response(
         progress_stage=job.progress_stage,
         has_transcript=has_transcript,
         has_summary=has_summary,
-        progress_stt=job.progress_stt,
-        progress_diarize=job.progress_diarize,
+        progress_stt=pt_stt,
+        progress_diarize=pt_diarize,
         num_speakers=job.num_speakers,
         for_contract=job.for_contract,
         stt_hotwords=job.stt_hotwords,

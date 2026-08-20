@@ -53,8 +53,13 @@ def get_structured_llm(schema: type, temperature: float | None = None) -> Any:
 
     # Gemini xử lý được json_schema mặc định; OpenAI/DeepSeek dùng function calling cho chắc.
     if settings.llm_provider == "gemini":
-        return llm.with_structured_output(schema)
-    return llm.with_structured_output(schema, method="function_calling")
+        structured = llm.with_structured_output(schema)
+    else:
+        structured = llm.with_structured_output(schema, method="function_calling")
+
+    from src.observability.langfuse_tracing import with_langfuse_config
+
+    return with_langfuse_config(structured, component=schema.__name__)
 
 
 def supports_structured_output() -> bool:

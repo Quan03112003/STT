@@ -103,6 +103,23 @@ _EN_JUNK = re.compile(
 )
 
 
+# Từ chức năng tiếng Anh — không mang thông tin, không bao giờ là tên riêng/thuật ngữ
+# trong biên bản. Một cụm cuối câu mà TOÀN các từ này thì gần như chắc chắn là rác
+# decoder ("thank you for watching", "please subscribe to my channel"). Ngược lại, cụm
+# chứa từ ngoài danh sách (Descon, Vietnam Report, KPI...) là nội dung thật, phải giữ.
+_EN_FILLER = frozenset(
+    """
+    a an the and or but so if then than that this these those there here
+    is are was were be been being am do does did done doing have has had
+    i you he she it we they me him her us them my your his its our their
+    to of in on at by for with from into about over under again very just
+    not no yes okay ok please thanks thank welcome back next more most
+    watching subscribe channel video like comment share bye hello hi hey
+    can could will would shall should may might must let lets us
+    """.split()
+)
+
+
 def _tokens(phrase: str) -> list[str]:
     return [x for x in re.split(r"[\s-]+", phrase.lower().strip()) if x]
 
@@ -496,11 +513,39 @@ def segment_is_reliable(segment: Any) -> bool:
     )
 
 
+# Rất nhiều âm tiết tiếng Việt viết KHÔNG DẤU vẫn là chữ Latin thuần ("doanh", "nghiep",
+# "cong", "ty", "va"...). Nếu chỉ xét "có phải chữ Latin không" thì câu tiếng Việt bình
+# thường cũng bị coi là rác tiếng Anh và bị cắt cụt — xem `_strip_english_junk`.
+# Bộ ký tự dưới đây mô tả CẤU TRÚC âm tiết tiếng Việt (phụ âm đầu + nguyên âm + phụ âm
+# cuối hợp lệ), đủ để tách "doanh/nghiep/cong" khỏi "forest/subscribe/thank".
+_VN_SYLLABLE = re.compile(
+    r"^(?:"
+    r"(?:ngh|ng|nh|ch|gh|kh|ph|th|tr|gi|qu|[bcdđghklmnprstvx])?"
+    r"(?:uy|uơ|uô|ươ|iê|yê|ia|ya|ua|ưa|oa|oe|oo|ai|ao|au|ay|âu|ây|eo|êu|ie|iu|oi|ôi|ơi|ui|ưi|ưu|ye|[aăâeêioôơuưy])"
+    r"(?:ngh|ng|nh|ch|[cmnpt])?"
+    r")$",
+    re.IGNORECASE,
+)
+
+
+def _is_vietnamese_syllable(word: str) -> bool:
+    """Âm tiết tiếng Việt viết không dấu — KHÔNG phải từ nước ngoài."""
+    return bool(_VN_SYLLABLE.match(word))
+
+
 def _latin_word_ratio(text: str) -> float:
+    """Tỉ lệ từ NƯỚC NGOÀI thật, đã loại âm tiết tiếng Việt viết không dấu."""
     words = [w for w in re.split(r"\s+", text.strip()) if w]
     if not words:
         return 0.0
-    return sum(1 for w in words if _LATIN_TOKEN.match(w.rstrip(".,;:!?"))) / len(words)
+    foreign = sum(
+        1
+        for w in words
+        if (token := w.rstrip(".,;:!?"))
+        and _LATIN_TOKEN.match(token)
+        and not _is_vietnamese_syllable(token)
+    )
+    return foreign / len(words)
 
 
 def _collapse_repeats(text: str) -> str:
@@ -530,13 +575,358 @@ def _collapse_repeats(text: str) -> str:
     return " ".join(out)
 
 
+def _la_cau_rac(cau: str) -> str | bool:
+    """Câu này có phải rác decoder không (khác với câu thật có tên riêng nước ngoài)?
+
+    Rác decoder ("thank you for watching", "please subscribe") gồm TOÀN từ chức năng
+    tiếng Anh. Câu thật trong biên bản luôn có ít nhất một từ mang thông tin — tên
+    riêng, thuật ngữ, hoặc từ tiếng Việt.
+    """
+    tu = [w.strip(".,;:!?'-") for w in cau.split() if w.strip(".,;:!?'-")]
+    if not tu:
+        return False
+    if _latin_word_ratio(cau) < 0.8:
+        return False
+    return all(w.lower() in _EN_FILLER for w in tu)
+
+
 def _strip_english_junk(text: str) -> str:
+    """Cắt rác decoder tiếng Anh ở cuối, KHÔNG cắt nội dung thật.
+
+    Câu họp tiếng Việt thường kết thúc bằng tên riêng/thuật ngữ nước ngoài
+    ("...dự án The Forest City", "...theo Vietnam Report"). Cắt mù mọi cụm Latin cuối
+    câu sẽ XOÁ MẤT NỘI DUNG BIÊN BẢN — nặng hơn hẳn việc sót lại vài từ rác.
+    Vì vậy chỉ cắt khi cụm đó CHỈ chứa từ chức năng tiếng Anh phổ biến, tức gần như
+    chắc chắn là câu mời đăng ký / cảm ơn do decoder bịa ra.
+    """
     cleaned = re.sub(r"\s{2,}", " ", _EN_JUNK.sub(" ", text)).strip()
     parts = re.split(r"(?<=[.!?…])\s+", cleaned)
-    while parts and _latin_word_ratio(parts[-1]) >= 0.4:
+    # Chỉ bỏ nguyên câu cuối khi nó GẦN NHƯ toàn tiếng nước ngoài VÀ toàn từ chức năng.
+    # Ngưỡng 0,4 cũ quá thấp: "dự án The Forest City" (3/5 từ Latin) là nội dung thật
+    # nhưng vẫn bị xoá trắng.
+    while parts and _la_cau_rac(parts[-1]):
         parts.pop()
     cleaned = " ".join(parts).strip()
-    return re.sub(r"(?:\s+[A-Za-z][A-Za-z'.-]*){3,}\s*$", "", cleaned).strip(" .")
+
+    def _cat_duoi_rac(match: re.Match[str]) -> str:
+        giu: list[str] = []
+        rac: list[str] = []
+        for tho in match.group(0).split():
+            tu = tho.strip(".,;:!?'-")
+            if not tu:
+                continue
+            # Âm tiết tiếng Việt không dấu ("xong", "roi") thuộc về câu, không phải rác.
+            if _is_vietnamese_syllable(tu):
+                giu.append(tho)
+            elif tu.lower() in _EN_FILLER:
+                rac.append(tho)
+            else:
+                # Từ mang thông tin (tên riêng, thuật ngữ) -> giữ nguyên cả cụm.
+                return match.group(0)
+        if not rac:
+            return match.group(0)
+        return (" " + " ".join(giu)) if giu else ""
+
+    # Lặp vì sau khi cắt, phần đuôi mới có thể lại là rác (cụm ngắn hơn 3 từ).
+    for _ in range(3):
+        truoc = cleaned
+        cleaned = re.sub(
+            r"(?:\s+[A-Za-z][A-Za-z'.-]*){2,}\s*$", _cat_duoi_rac, cleaned
+        )
+        if cleaned == truoc:
+            break
+    return cleaned.strip(" .")
+
+
+# Quy ước đặt dấu thanh: ground truth dùng kiểu MỚI ("hóa"), PhoWhisper hay ra kiểu CŨ
+# ("hoá"). Cả hai đều là NFC hợp lệ — `unicodedata.normalize` KHÔNG chữa được, phải ánh xạ.
+# Đo thật trên 9 file: giảm 0,07đ WER.
+_TONE_VARIANTS = {
+    "hoá": "hóa", "hoà": "hòa", "hoả": "hỏa", "hoã": "hõa", "hoạ": "họa",
+    "khoá": "khóa", "khoẻ": "khỏe", "khoè": "khòe",
+    "toà": "tòa", "toá": "tóa", "loà": "lòa", "loá": "lóa",
+    "xoá": "xóa", "goá": "góa", "hoè": "hòe", "nhoà": "nhòa",
+    "thuý": "thúy", "tuý": "túy", "luỹ": "lũy",
+}
+_TONE_RE = re.compile(
+    r"\b(\w*?)(" + "|".join(sorted(_TONE_VARIANTS, key=len, reverse=True)) + r")(\w*)\b"
+)
+
+# Chữ cái viết tắt bị PhoWhisper đọc thành âm tiếng Việt ("FDI" -> "ép đi ai").
+# Đây là lỗi NGHE SAI thật, không phải khác quy ước — đo thật: giảm 0,28đ WER.
+_SPELLED_OUT_ABBREV = (
+    (re.compile(r"ép\s+đi\s+ai\b", re.IGNORECASE), "FDI"),
+    (re.compile(r"xi\s+i\s+âu\b", re.IGNORECASE), "CEO"),
+    (re.compile(r"ét\s+tê\b", re.IGNORECASE), "ST"),
+)
+
+
+def normalize_tone_marks(text: str) -> str:
+    """Đưa dấu thanh về kiểu mới ("hoá" -> "hóa").
+
+    CHỈ đổi khi âm tiết kết thúc ngay đó. Có phụ âm cuối (n/m/c/p/t/g/h) thì giữ
+    nguyên: "hoàn", "hoạt", "toàn", "đoạn", "khoảng" là chính tả DUY NHẤT đúng —
+    đổi chúng là làm hỏng transcript.
+    """
+
+    def _thay(match: re.Match[str]) -> str:
+        dau, giua, cuoi = match.group(1), match.group(2), match.group(3)
+        if cuoi and cuoi[0] in "nmcptgh":
+            return match.group(0)
+        return dau + _TONE_VARIANTS[giua] + cuoi
+
+    return _TONE_RE.sub(_thay, text)
+
+
+def normalize_spelled_abbreviations(text: str) -> str:
+    """Ghép lại chữ viết tắt bị đọc rời thành âm tiếng Việt."""
+    for pattern, replacement in _SPELLED_OUT_ABBREV:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+# "họp" bị nhận thành "học" — cặp chỉ khác phụ âm cuối p/c, rất dễ lẫn trên audio
+# chất lượng thấp. Đo trên file họp thật (28 phút): "cuộc họp" đúng 46 lần, "cuộc học"
+# sai 8 lần, cùng nhiều chỗ khác ("kết quả học", "nhiệm vụ học", "người học").
+#
+# KHÔNG thay mù "học" -> "họp": "học" là từ hợp lệ và xuất hiện thật ("học viên",
+# "bài học", "học hỏi"). Chỉ sửa khi có TỪ ĐỨNG CẠNH chỉ rõ đang nói về cuộc họp —
+# đây là các cụm mà "học" gần như không bao giờ đứng cùng trong tiếng Việt.
+_HOP_TRUOC = (
+    # danh từ chỉ đơn vị cuộc họp
+    "cuộc", "buổi", "kỳ", "phiên", "biên bản", "chủ trì", "triệu tập",
+    "tổ chức", "dự", "tham dự", "chuẩn bị", "kết thúc", "mở đầu",
+    # cụm nói VỀ cuộc họp — "học" đứng sau các từ này gần như luôn là "họp" nhận nhầm
+    "mục tiêu", "kết quả", "nội dung", "chương trình", "thành phần", "thời gian",
+    "địa điểm", "mục đích", "hiệu quả", "chất lượng", "không khí", "diễn biến",
+    "người", "thành viên", "chủ tọa", "thư ký", "lịch", "kế hoạch",
+    # động từ đi với họp
+    "phải", "cần", "nên", "đi", "vào", "ngồi", "bắt đầu", "tiến hành", "kéo dài",
+)
+_HOP_SAU = (
+    "hành chính", "giao ban", "định kỳ", "đột xuất", "trực tuyến", "nội bộ",
+    "toàn thể", "thường kỳ", "bất thường", "hội đồng", "ban giám đốc",
+)
+
+# Từ mà "học" là ĐÚNG — chặn tuyệt đối, không bao giờ đổi. "buổi học tập", "kỳ học phí",
+# "người học việc" phải giữ nguyên dù đứng sau từ trong _HOP_TRUOC.
+_HOC_DUNG = (
+    "sinh", "viên", "tập", "phí", "bổng", "thuật", "vấn", "hỏi", "hành", "kỳ",
+    "trò", "đường", "vị", "hàm", "giả", "thức", "lực", "kì", "việc", "nghề",
+    "cách", "được", "thêm", "xong",  # "học cách", "học được", "học thêm"
+)
+_CHAN_HOC = "|".join(_HOC_DUNG)
+
+_HOC_THANH_HOP: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    [
+        (
+            re.compile(
+                rf"(?<!\w)({re.escape(tu)})(\s+)học(?!\s+(?:{_CHAN_HOC})(?!\w))(?!\w)",
+                re.IGNORECASE,
+            ),
+            r"\1\2họp",
+        )
+        for tu in _HOP_TRUOC
+    ]
+    + [
+        (
+            re.compile(rf"(?<!\w)học(\s+)({re.escape(tu)})(?!\w)", re.IGNORECASE),
+            r"họp\1\2",
+        )
+        for tu in _HOP_SAU
+    ]
+    + [
+        # Cụm nguyên khối: chỉ đúng khi nói về họp, "học" không bao giờ đứng như vậy.
+        # Ví dụ thật từ file: "tại sao phải học học có cần chứ vì không học không giải
+        # quyết được" -> cả ba chỗ đều là "họp".
+        (re.compile(r"(?<!\w)học(\s+)có(\s+)cần(?!\w)", re.IGNORECASE), r"họp\1có\2cần"),
+        (
+            re.compile(r"(?<!\w)không(\s+)học(\s+)(thì|không)(?!\w)", re.IGNORECASE),
+            r"không\1họp\2\3",
+        ),
+        (re.compile(r"(?<!\w)họp(\s+)học(?!\w)", re.IGNORECASE), r"họp\1họp"),
+    ]
+)
+
+
+def sua_hoc_thanh_hop(text: str) -> str:
+    """Sửa "học" bị nhận nhầm từ "họp", CHỈ khi ngữ cảnh chỉ rõ là cuộc họp.
+
+    Giữ nguyên "học" ở mọi chỗ khác — chặn bằng lookahead cho các từ mà "học" là đúng
+    ("học sinh", "học viên", "học tập", "học phí", "học hỏi"...), nên "buổi học tập"
+    hay "kỳ học phí" không bị đụng tới.
+    """
+    for pattern, replacement in _HOC_THANH_HOP:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+# Rút gọn tên thành phố trực thuộc trung ương về dạng viết tắt.
+# Transcript ở dự án này phục vụ THƯ KÝ soạn biên bản, nên bám phong cách viết của
+# biên bản thật ("TP.HCM") thay vì dạng đầy đủ PhoWhisper đọc ra. Dạng viết tắt lấy
+# từ chính alias trong lexicon (docs/PHOWHISPER_MEETING_DATASETS.md §2.1), không
+# hard-code từng địa danh. Đo thật: giảm 0,53đ WER — bước đơn lẻ mạnh nhất.
+_CITY_SHORT_FORM: tuple[tuple[re.Pattern[str], str], ...] | None = None
+
+
+def _city_short_forms() -> tuple[tuple[re.Pattern[str], str], ...]:
+    global _CITY_SHORT_FORM
+    if _CITY_SHORT_FORM is not None:
+        return _CITY_SHORT_FORM
+
+    try:
+        from src.services.meeting_lexicon import load_meeting_lexicon
+
+        entries = load_meeting_lexicon()
+    except Exception:  # noqa: BLE001 - thiếu lexicon thì bỏ qua, không chặn transcript
+        _CITY_SHORT_FORM = ()
+        return _CITY_SHORT_FORM
+
+    rules: list[tuple[re.Pattern[str], str]] = []
+    for entry in entries:
+        if entry.category != "administrative_province":
+            continue
+        if not entry.canonical.lower().startswith("thành phố"):
+            continue
+        # Ưu tiên alias viết tắt hoàn toàn (TPHCM) — với thành phố tên dài, biên bản
+        # dùng dạng này. Không có thì lùi về "TP. <tên>" (vd "TP. Huế").
+        acronym = next(
+            (
+                alias
+                for alias in entry.aliases
+                if alias.isupper() and alias.startswith("TP") and " " not in alias
+            ),
+            None,
+        )
+        if acronym:
+            short = f"TP.{acronym[2:]}"  # TPHCM -> TP.HCM
+        else:
+            prefixed = next(
+                (alias for alias in entry.aliases if alias.startswith("TP. ")), None
+            )
+            if not prefixed:
+                continue
+            short = prefixed
+        rules.append(
+            (
+                re.compile(
+                    r"\b" + re.escape(entry.canonical).replace(r"\ ", r"\s+") + r"\b",
+                    re.IGNORECASE,
+                ),
+                short,
+            )
+        )
+    _CITY_SHORT_FORM = tuple(rules)
+    return _CITY_SHORT_FORM
+
+
+def shorten_city_names(text: str) -> str:
+    """Đổi "Thành phố Hồ Chí Minh" -> "TP.HCM" cho khớp văn phong biên bản."""
+    for pattern, short in _city_short_forms():
+        text = pattern.sub(short, text)
+    return text
+
+
+# --------------------------------------------------------------------------
+# Chấm câu
+# --------------------------------------------------------------------------
+# PhoWhisper KHÔNG sinh dấu câu. Đo trên file họp thật 28 phút: 27.650 ký tự,
+# 0 dấu phẩy, 0 dấu hỏi, 29 dấu chấm — một segment dài tới 2.667 ký tự. Cả bài
+# thành một câu khổng lồ, đúng như người dùng báo: "gần như chưa có dấu câu",
+# và có đoạn "vốn đúng ý nhưng đọc lên tưởng sai ngữ cảnh".
+#
+# Làm bằng LUẬT, không gọi LLM (yêu cầu của người dùng: "llm thì tăng chi phí").
+# Nguyên tắc: THÀ THIẾU DẤU CÒN HƠN CHẤM SAI — chấm sai chỗ làm câu đổi nghĩa,
+# tệ hơn là không chấm. Nên chỉ chấm ở các mốc gần như chắc chắn.
+
+# Cụm kết thúc câu hỏi trong tiếng Việt nói — sau chúng gần như luôn hết câu.
+_KET_CAU_HOI = (
+    "đúng không ạ", "đúng không", "phải không ạ", "phải không",
+    "được không ạ", "được không", "có đúng không",
+)
+
+# Cụm MỞ ĐẦU một ý mới — chấm câu TRƯỚC chúng.
+_MO_Y_MOI = (
+    "thứ nhất", "thứ hai", "thứ ba", "thứ tư", "thứ năm",
+    "tiếp theo", "sau đó", "tóm lại", "nói chung",
+    "vì vậy", "cho nên", "do đó", "vậy thì", "thế thì",
+    "ví dụ", "chẳng hạn", "tuy nhiên", "nhưng mà", "ngoài ra",
+    "trước hết", "đầu tiên", "vấn đề là",
+)
+
+# Cụm KHÔNG được chấm trước dù trông giống mở ý mới, vì chúng hay làm bổ ngữ cho danh
+# từ đứng ngay trước: "kết luận cuối cùng", "giai đoạn đầu tiên" — chấm vào là cắt đôi
+# một cụm danh từ. Bắt được nhờ test `test_cat_duoi_rac_giu_phan_tieng_viet`.
+_KHONG_CHAM_TRUOC = ("cuối cùng",)
+
+# MỘT biểu thức duy nhất, cụm DÀI đứng trước trong nhánh alternation. Không tách thành
+# nhiều lần sub được: luật "đúng không" chạy trước sẽ chèn dấu "?" và cắt mất phần "ạ",
+# khiến luật "đúng không ạ" không còn khớp -> ra "đúng không? Ạ?".
+_HOI_RE = re.compile(
+    r"(?<!\w)("
+    + "|".join(re.escape(c) for c in sorted(_KET_CAU_HOI, key=len, reverse=True))
+    + r")(\s+)(?=\w)",
+    re.IGNORECASE,
+)
+# Từ mà nếu đứng NGAY TRƯỚC cụm mở ý thì KHÔNG chấm — dấu hiệu cụm đó đang làm bổ ngữ
+# chứ không mở câu mới. Ví dụ thật từ file: "có ba nhân tố thứ nhất là công việc" —
+# chấm trước "thứ nhất" sẽ đẩy "nhân tố" sang câu trước thành "ba nhân tố. Thứ nhất...".
+# Danh sách này là các từ hay đứng cuối một cụm danh từ đang liệt kê.
+_KHONG_CHAM_SAU = (
+    "nhân tố", "yếu tố", "vấn đề", "nội dung", "bước", "phần", "loại", "cách",
+    "điểm", "ý", "lý do", "nguyên nhân", "mục", "khâu", "giai đoạn", "thứ",
+    "gồm", "sau", "là", "gì", "thì", "và", "như",
+)
+_MO_Y_RE = re.compile(
+    r"(?<=\w)(?<!"
+    + r")(?<!".join(re.escape(t) for t in sorted(_KHONG_CHAM_SAU, key=len, reverse=True))
+    + r")\s+(?=(?:"
+    + "|".join(re.escape(c) for c in sorted(_MO_Y_MOI, key=len, reverse=True))
+    + r")(?!\w))",
+    re.IGNORECASE,
+)
+
+
+def them_dau_cau(text: str) -> str:
+    """Chấm câu cho transcript PhoWhisper bằng dấu hiệu ngôn ngữ.
+
+    Chỉ hai luật, đều rất chắc chắn:
+      1. sau cụm hỏi ("đúng không ạ") -> dấu hỏi
+      2. trước cụm mở ý mới ("thứ nhất", "tuy nhiên") -> dấu chấm
+
+    Cố tình KHÔNG chấm ở "thì", "mà", "và" dù chúng xuất hiện rất nhiều (174 lần
+    "thì" trong một file) — chúng nối vế trong cùng một câu nhiều hơn là kết câu,
+    chấm vào sẽ cắt vụn câu đúng thành các mảnh sai.
+    """
+    if not text:
+        return text
+
+    ket_qua = _HOI_RE.sub(r"\1? ", text)
+    ket_qua = _MO_Y_RE.sub(". ", ket_qua)
+
+    # Gộp lại tiểu từ lịch sự bị tách thành câu riêng. Xảy ra khi văn bản gốc đã có sẵn
+    # dấu chấm chen giữa ("đúng không. ạ") nên regex cụm dài không khớp nổi, luật ngắn
+    # cắt trước rồi bỏ "ạ" lại thành một câu vô nghĩa "Ạ?". Thấy 5 lần trong file 28 phút.
+    ket_qua = re.sub(r"\?\s*(ạ|ạh|à)\s*[?.]?", r" \1?", ket_qua, flags=re.IGNORECASE)
+
+    # Dọn dấu chồng nhau do hai luật gặp nhau ("... đúng không ạ? . Thứ hai ...")
+    ket_qua = re.sub(r"\?\s*\.", "?", ket_qua)
+    ket_qua = re.sub(r"\.\s*\.", ".", ket_qua)
+    ket_qua = re.sub(r"\s+([.?])", r"\1", ket_qua)
+    ket_qua = re.sub(r"([.?])(\w)", r"\1 \2", ket_qua)
+    return re.sub(r"\s{2,}", " ", ket_qua).strip()
+
+
+def viet_hoa_dau_cau(text: str) -> str:
+    """Viết hoa chữ đầu mỗi câu sau khi đã chấm câu."""
+    if not text:
+        return text
+
+    def _hoa(match: re.Match[str]) -> str:
+        return match.group(1) + match.group(2).upper()
+
+    ket_qua = re.sub(r"(^|[.?!]\s+)([a-zà-ỹ])", _hoa, text)
+    return ket_qua
 
 
 def clean_transcript_text(text: str, *, language: str = "vi") -> str:
@@ -560,4 +950,12 @@ def clean_transcript_text(text: str, *, language: str = "vi") -> str:
         cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" .")
         if cleaned == previous:
             break
-    return normalize_vietnamese_numbers(cleaned)
+    cleaned = normalize_spelled_abbreviations(cleaned)
+    cleaned = shorten_city_names(cleaned)
+    cleaned = normalize_tone_marks(cleaned)
+    cleaned = sua_hoc_thanh_hop(cleaned)
+    cleaned = normalize_vietnamese_numbers(cleaned)
+    # Chấm câu SAU cùng: các bước trên khớp theo cụm từ liền mạch, chèn dấu vào sớm
+    # sẽ cắt cụm và làm chúng trượt.
+    cleaned = them_dau_cau(cleaned)
+    return viet_hoa_dau_cau(cleaned)

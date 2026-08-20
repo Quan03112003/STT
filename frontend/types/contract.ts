@@ -14,6 +14,7 @@ export type ContractTemplateStatus = "uploaded" | "parsed" | "failed";
  * trường này bằng <textarea>, không phải <input> một dòng.
  */
 export type TemplateFieldType = "text" | "date" | "currency" | "number" | "list";
+export type FieldDetectionSource = "jinja" | "heuristic";
 /**
  * "minutes" (mặc định) → điền bằng dữ liệu có cấu trúc (facts/persons), không qua LLM.
  * "contract" → điền bằng FieldMapper (LLM) như trước, không đổi.
@@ -25,6 +26,8 @@ export interface TemplateField {
   field_key: string;
   label: string;
   field_type: TemplateFieldType;
+  detected_by: FieldDetectionSource;
+  vai_goi_y: string | null;
   order_index: number;
 }
 
@@ -61,6 +64,9 @@ export interface FilledDocumentField {
   field_key: string;
   label: string;
   field_type: TemplateFieldType;
+  detected_by: FieldDetectionSource;
+  vai_goi_y: string | null;
+  co_vai: boolean;
   /** null = chưa tìm được giá trị nào có bằng chứng verbatim — bình thường, không phải lỗi. */
   value: string | null;
   confidence: number;
@@ -87,7 +93,7 @@ export interface FilledDocument {
 
 export interface CreateFillRequest {
   template_id: string;
-  source_type: "audio_job";
+  source_type: "audio_job" | "meeting";
   source_id: string;
 }
 

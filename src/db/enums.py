@@ -173,6 +173,13 @@ class TemplateFieldType(StrEnum):
     LIST = "list"
 
 
+class FieldDetectionSource(StrEnum):
+    """Nguồn phát hiện trường trong mẫu — lưu dạng chuỗi có CHECK constraint."""
+
+    JINJA = "jinja"
+    HEURISTIC = "heuristic"
+
+
 def pg_enum(enum_cls: type[Enum], name: str) -> SAEnum:
     """Tạo kiểu cột ENUM cho Postgres, lưu theo `.value` của Enum."""
     return SAEnum(enum_cls, name=name, values_callable=lambda e: [m.value for m in e])

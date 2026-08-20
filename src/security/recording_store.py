@@ -93,7 +93,7 @@ def purge_older_than(days: int | None = None, *, now: datetime | None = None) ->
                 if client is not None:
                     key = (
                         r2_key_mix(mid)
-                        if path.name.startswith(str(mid))
+                        if path.name == "mix.mp3"
                         else r2_key_speaker(mid, parse_meeting_id(path.stem))
                     )
                     try:

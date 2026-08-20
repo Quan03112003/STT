@@ -1,0 +1,53 @@
+{
+  "PhoWhisper": {
+    "status": "BLOCKED",
+    "reason": "missing_human_reference"
+  },
+  "Curator": {
+    "status": "BLOCKED",
+    "reason": "missing_human_reference"
+  },
+  "Analyst": {
+    "case_count": 0,
+    "segment_id_accuracy": 0.0,
+    "verbatim_quote_accuracy": 0.0
+  },
+  "Critic": {
+    "case_count": 0,
+    "accuracy": 0.0,
+    "macro_f1": 0.0,
+    "confusion_matrix": {},
+    "per_label": {}
+  },
+  "FactExtractor": {
+    "case_count": 0,
+    "segment_id_accuracy": 0.0,
+    "verbatim_quote_accuracy": 0.0
+  },
+  "FieldMapper": {
+    "case_count": 0,
+    "verbatim_match_rate": 0.0,
+    "normalization_accuracy": 0.0
+  },
+  "TemplateFieldParser": {
+    "case_count": 0,
+    "labeling_accuracy": 0.0,
+    "type_classification_accuracy": 0.0
+  },
+  "Highlighter": {
+    "case_count": 0,
+    "semantic_independence_rate": 0.0,
+    "selected_duration_ratio": 0.0,
+    "budget_compliance": 0.0
+  },
+  "QueryRewriter": {
+    "case_count": 0,
+    "entity_recall": 1.0,
+    "standalone_query_rate": 0.0
+  },
+  "ChatRAG": {
+    "case_count": 0,
+    "citation_precision": 0.0,
+    "claim_citation_coverage": 0.0
+  }
+}

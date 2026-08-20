@@ -53,7 +53,7 @@ export function AppShell({
   const nav = role === "admin" ? adminNav : userNav;
 
   /**
-   * Khôi phục trạng thái sidebar sau khi reload/chuyển trang.
+   * Khôi phục trạng thái sidebar sau khi reload/chuyển trang ok.
    */
   useEffect(() => {
     try {

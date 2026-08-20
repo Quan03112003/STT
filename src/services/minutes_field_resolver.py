@@ -14,10 +14,9 @@ thông tin nào mà chỉ thêm đúng một thứ: khả năng bịa. Cùng tri
 `Highlighter` (bước reduce 100% Python) — chỗ nào dữ liệu đã tất định thì giữ nó tất định.
 
 Hệ quả kéo theo, cố ý:
-  * `confidence` luôn = 1.0 và `needs_review` = False cho trường resolver điền được — không
-    phải vì "chắc chắn đúng" mà vì KHÔNG CÓ BƯỚC SUY ĐOÁN NÀO để mà nghi ngờ. Nghi ngờ đã
-    được đặt đúng chỗ từ trước: `Fact.needs_review` (Critic) và `TranscriptSegment.needs_review`
-    (HITL #1). Fact chưa duyệt không bao giờ tới được đây.
+  * Metadata tất định có `confidence` = 1.0. Giá trị từ AI, nội dung tổng hợp và danh tính
+    người nói chưa phân giải vẫn phải qua HITL #2; bộ lọc `Fact.needs_review=False` chỉ loại
+    fact mà Critic đã đánh dấu yếu, không chứng minh fact còn lại đã được con người duyệt.
   * `candidates` luôn rỗng — "Top-5 ứng viên" cho một danh sách TỔNG HỢP là vô nghĩa (ứng viên
     thay thế cho "danh sách 4 quyết định" sẽ là gì?). FE hiện dòng xuất xứ thay cho dropdown.
 
@@ -33,15 +32,37 @@ from __future__ import annotations
 
 import unicodedata
 import uuid
+from collections.abc import Callable
 from datetime import datetime
+from enum import StrEnum
 from typing import Protocol
 
-from src.agents.nodes.field_mapper import FilledFieldResult
+from src.agents.nodes.field_mapper import (
+    KHONG_CO_NGUON,
+    TRUONG_HINH_DANG,
+    TRUONG_NHAY_CAM,
+    FilledFieldResult,
+    ReasonCode,
+)
 from src.core.logging import get_logger
 from src.db.enums import FactType
 from src.db.models import Fact, SummaryItem, TemplateField, TranscriptSegment
 
 logger = get_logger(__name__)
+
+
+class FieldRole(StrEnum):
+    """Tập vai đóng; value giữ nguyên chuỗi đang persist trong `vai_goi_y`."""
+
+    TIEU_DE = "tieu_de"
+    NGAY_HOP = "ngay_hop"
+    THOI_LUONG = "thoi_luong"
+    NGUOI_THAM_DU = "nguoi_tham_du"
+    QUYET_DINH = "quyet_dinh"
+    VIEC_CAN_LAM = "viec_can_lam"
+    VAN_DE_TON_DONG = "van_de_ton_dong"
+    NOI_DUNG_THAO_LUAN = "noi_dung_thao_luan"
+    MUC_DICH = "muc_dich"
 
 
 class MinutesSource(Protocol):
@@ -50,6 +71,7 @@ class MinutesSource(Protocol):
     title: str
     created_at: datetime | None
     duration_sec: int | None
+    overview: str | None
 
 # --- Bộ từ khoá dành riêng: field_key (đã chuẩn hoá) -> tên "vai" nội bộ ---
 #
@@ -72,9 +94,18 @@ _VAI_THEO_KEY: dict[str, str] = {
     "ds_nguoi_tham_du": "nguoi_tham_du",
     "nguoi_tham_du": "nguoi_tham_du",
     "thanh_phan_tham_du": "nguoi_tham_du",
+    "cac_thanh_vien_co_mat": "nguoi_tham_du",
+    "thanh_vien_co_mat": "nguoi_tham_du",
+    "thanh_phan_co_mat": "nguoi_tham_du",
+    "nguoi_co_mat": "nguoi_tham_du",
+    "danh_sach_tham_du": "nguoi_tham_du",
+    "thanh_vien_du_hop": "nguoi_tham_du",
     "ds_quyet_dinh": "quyet_dinh",
     "quyet_dinh": "quyet_dinh",
     "cac_quyet_dinh": "quyet_dinh",
+    "ket_luan": "quyet_dinh",
+    "ket_luan_cuoc_hop": "quyet_dinh",
+    "nghi_quyet": "quyet_dinh",
     "ds_viec_can_lam": "viec_can_lam",
     "viec_can_lam": "viec_can_lam",
     "phan_cong_cong_viec": "viec_can_lam",
@@ -84,7 +115,20 @@ _VAI_THEO_KEY: dict[str, str] = {
     "noi_dung_thao_luan": "noi_dung_thao_luan",
     "noi_dung_cuoc_hop": "noi_dung_thao_luan",
     "tom_tat": "noi_dung_thao_luan",
+    "noi_dung_trao_doi": "noi_dung_thao_luan",
+    "dien_bien_cuoc_hop": "noi_dung_thao_luan",
+    "noi_dung_chinh": "noi_dung_thao_luan",
+    # -- nội dung tổng hợp đã qua Analyst + Critic --
+    "muc_dich": "muc_dich",
+    "muc_dich_hop": "muc_dich",
+    "muc_dich_cuoc_hop": "muc_dich",
+    "muc_dich_chuong_trinh": "muc_dich",
+    "chuong_trinh_hop": "muc_dich",
+    "noi_dung_hop": "muc_dich",
+    "ly_do_hop": "muc_dich",
 }
+
+VAI_HOP_LE: frozenset[str] = frozenset(vai.value for vai in FieldRole)
 
 # Vai nào cho ra nhiều dòng -> `template_fields.field_type = 'list'` -> `DocumentExporter` bọc
 # `docxtpl.Listing`. Dùng chung với `TemplateFieldParser` nên để ở đây, một nguồn sự thật.
@@ -111,9 +155,27 @@ def chuan_hoa_field_key(field_key: str) -> str:
     return "_".join(phan for phan in "".join(ky_tu).split("_") if phan)
 
 
-def vai_cua_field_key(field_key: str) -> str | None:
+def vai_cua_field_key(field_key: str) -> FieldRole | None:
     """Trả tên vai, hoặc None nếu không thuộc bộ từ khoá dành riêng."""
-    return _VAI_THEO_KEY.get(chuan_hoa_field_key(field_key))
+    vai = _VAI_THEO_KEY.get(chuan_hoa_field_key(field_key))
+    return FieldRole(vai) if vai is not None else None
+
+
+def vai_goi_y_hop_le(vai_goi_y: str | None) -> FieldRole | None:
+    """Chỉ nhận vai thuộc tập đóng; mọi chuỗi LLM tự bịa đều bị bỏ."""
+    vai = (vai_goi_y or "").strip()
+    return FieldRole(vai) if vai in VAI_HOP_LE else None
+
+
+def vai_cua_template_field(field: TemplateField) -> FieldRole | None:
+    """Alias tất định luôn thắng gợi ý LLM; gợi ý chỉ là fallback đã kiểm tập đóng."""
+    vai_tat_dinh = vai_cua_field_key(field.field_key)
+    if vai_tat_dinh is not None:
+        return vai_tat_dinh
+    key = chuan_hoa_field_key(field.field_key)
+    if key in KHONG_CO_NGUON or key in TRUONG_NHAY_CAM or key in TRUONG_HINH_DANG:
+        return None
+    return vai_goi_y_hop_le(field.vai_goi_y)
 
 
 def la_truong_danh_sach(field_key: str) -> bool:
@@ -166,7 +228,7 @@ class MinutesFieldResolver:
         con_lai: list[TemplateField] = []
 
         for field in fields:
-            vai = vai_cua_field_key(field.field_key)
+            vai = vai_cua_template_field(field)
             if vai is None:
                 con_lai.append(field)
                 continue
@@ -181,30 +243,68 @@ class MinutesFieldResolver:
         )
         return da_dien, con_lai
 
-    def _dien_theo_vai(self, field_key: str, vai: str) -> FilledFieldResult:
-        if vai == "tieu_de":
-            return self._ket_qua(field_key, self._job.title)
-        if vai == "ngay_hop":
-            return self._ket_qua(field_key, self._ngay_hop())
-        if vai == "thoi_luong":
-            return self._ket_qua(field_key, self._thoi_luong())
-        if vai == "nguoi_tham_du":
-            return self._ket_qua(field_key, self._nguoi_tham_du())
-        if vai == "quyet_dinh":
-            return self._ket_qua(field_key, self._gach_dau_dong_fact(FactType.DECISION))
-        if vai == "viec_can_lam":
-            return self._ket_qua(field_key, self._viec_can_lam())
-        if vai == "van_de_ton_dong":
-            return self._ket_qua(field_key, self._van_de_ton_dong())
-        if vai == "noi_dung_thao_luan":
-            return self._ket_qua(field_key, self._noi_dung_thao_luan())
-
-        # Không thể xảy ra nếu `_VAI_THEO_KEY` và các nhánh trên còn khớp nhau. Log thay vì
-        # raise: thêm một bí danh mà quên thêm nhánh thì chỉ mất 1 trường, không hỏng cả lần điền.
-        logger.error("MinutesFieldResolver: vai '%s' chưa có nhánh xử lý — bỏ trống", vai)
-        return self._ket_qua(field_key, None)
+    def _dien_theo_vai(self, field_key: str, vai: FieldRole) -> FilledFieldResult:
+        bo_xu_ly: dict[FieldRole, Callable[[], str | None]] = {
+            FieldRole.TIEU_DE: self._tieu_de,
+            FieldRole.NGAY_HOP: self._ngay_hop,
+            FieldRole.THOI_LUONG: self._thoi_luong,
+            FieldRole.NGUOI_THAM_DU: self._nguoi_tham_du,
+            FieldRole.QUYET_DINH: self._quyet_dinh,
+            FieldRole.VIEC_CAN_LAM: self._viec_can_lam,
+            FieldRole.VAN_DE_TON_DONG: self._van_de_ton_dong,
+            FieldRole.NOI_DUNG_THAO_LUAN: self._noi_dung_thao_luan,
+            FieldRole.MUC_DICH: self._muc_dich,
+        }
+        xu_ly = bo_xu_ly.get(vai)
+        if xu_ly is None:
+            logger.error("MinutesFieldResolver: vai '%s' chưa có nhánh xử lý — bỏ trống", vai)
+            return self._ket_qua(field_key, None)
+        gia_tri = xu_ly()
+        needs_review = False
+        reason_code = ReasonCode.DETERMINISTIC_SOURCE
+        if vai in {
+            FieldRole.QUYET_DINH,
+            FieldRole.VIEC_CAN_LAM,
+            FieldRole.VAN_DE_TON_DONG,
+        }:
+            needs_review = True
+            reason_code = ReasonCode.AI_GENERATED_VALUE
+        elif vai in {FieldRole.NOI_DUNG_THAO_LUAN, FieldRole.MUC_DICH}:
+            needs_review = True
+            reason_code = ReasonCode.SYNTHESIZED_VALUE
+        elif vai is FieldRole.NGUOI_THAM_DU and self._co_nhan_nguoi_noi_tho():
+            needs_review = True
+            reason_code = ReasonCode.UNRESOLVED_IDENTITY
+        result = self._ket_qua(
+            field_key,
+            gia_tri,
+            needs_review=needs_review,
+            reason_code=reason_code,
+        )
+        logger.info(
+            "Fill decision field_key=%s role=%s resolver=minutes "
+            "has_source_fact=%s evidence_strength=%s reason_code=%s "
+            "needs_review=%s decision=%s",
+            field_key,
+            vai.value,
+            False,
+            result.evidence_strength.value,
+            result.reason_code.value,
+            result.needs_review,
+            "EMPTY" if result.value is None else "REVIEW" if result.needs_review else "AUTO_FILL",
+        )
+        return result
 
     # ------------------------------------------------------- từng vai một method
+
+    def _tieu_de(self) -> str | None:
+        return self._job.title
+
+    def _quyet_dinh(self) -> str | None:
+        return self._gach_dau_dong_fact(FactType.DECISION)
+
+    def _muc_dich(self) -> str | None:
+        return self._job.overview
 
     def _ngay_hop(self) -> str | None:
         """Ngày nguồn: audio dùng lúc upload; meeting dùng `meetings.started_at` thật.
@@ -252,6 +352,12 @@ class MinutesFieldResolver:
         if not ten_theo_thu_tu:
             return None
         return "\n".join(f"- {ten}" for ten in ten_theo_thu_tu)
+
+    def _co_nhan_nguoi_noi_tho(self) -> bool:
+        return any(
+            (self._ten_nguoi_noi(seg) or "").upper().startswith("SPEAKER_")
+            for seg in self._segments
+        )
 
     def _ten_nguoi_noi(self, seg: TranscriptSegment) -> str | None:
         person_id = getattr(seg, "speaker_person_id", None)
@@ -322,8 +428,15 @@ class MinutesFieldResolver:
         """
         return [f for f in self._facts if f.type == loai]
 
-    def _ket_qua(self, field_key: str, gia_tri: str | None) -> FilledFieldResult:
-        """`confidence`/`needs_review` cố định — xem lý do ở docstring đầu file.
+    def _ket_qua(
+        self,
+        field_key: str,
+        gia_tri: str | None,
+        *,
+        needs_review: bool = False,
+        reason_code: ReasonCode = ReasonCode.DETERMINISTIC_SOURCE,
+    ) -> FilledFieldResult:
+        """Dựng kết quả với policy review đã được caller xác định.
 
         Trường không có dữ liệu (`gia_tri is None`) vẫn trả về với `value=None` chứ không bị
         bỏ qua: `_ghi_ket_qua_dien` cần có hàng để màn HITL #2 hiện "Chưa tìm thấy trong cuộc
@@ -333,9 +446,10 @@ class MinutesFieldResolver:
             field_key=field_key,
             value=gia_tri,
             confidence=1.0 if gia_tri else 0.0,
-            needs_review=gia_tri is None,
+            needs_review=needs_review or gia_tri is None,
             source_fact_id=None,
             candidates=[],
+            reason_code=(ReasonCode.NO_SOURCE_AVAILABLE if gia_tri is None else reason_code),
         )
 
 

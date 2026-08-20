@@ -27,6 +27,7 @@ class Meeting(CreatedAtMixin, Base):
     rq_job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     progress_stage: Mapped[str | None] = mapped_column(Text, nullable=True)
     progress_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    overview: Mapped[str | None] = mapped_column(Text, nullable=True)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

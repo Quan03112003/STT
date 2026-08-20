@@ -1,0 +1,149 @@
+{
+  "component": "TemplateFieldParser",
+  "evidence_tier": "human_gold",
+  "case_count": 20,
+  "labeling_accuracy": 1.0,
+  "type_classification_accuracy": 1.0,
+  "cases": [
+    {
+      "field_key": "ten_ben_a",
+      "expected_label": "Tên bên A",
+      "predicted_label": "Tên bên A",
+      "expected_type": "text",
+      "predicted_type": "text"
+    },
+    {
+      "field_key": "ten_ben_b",
+      "expected_label": "Tên bên B",
+      "predicted_label": "Tên bên B",
+      "expected_type": "text",
+      "predicted_type": "text"
+    },
+    {
+      "field_key": "ngay_ky",
+      "expected_label": "Ngày ký",
+      "predicted_label": "Ngày ký",
+      "expected_type": "date",
+      "predicted_type": "date"
+    },
+    {
+      "field_key": "ngay_hieu_luc",
+      "expected_label": "Ngày hiệu lực",
+      "predicted_label": "Ngày hiệu lực",
+      "expected_type": "date",
+      "predicted_type": "date"
+    },
+    {
+      "field_key": "han_thanh_toan",
+      "expected_label": "Hạn thanh toán",
+      "predicted_label": "Hạn thanh toán",
+      "expected_type": "date",
+      "predicted_type": "date"
+    },
+    {
+      "field_key": "so_tien_dong",
+      "expected_label": "Số tiền (đồng)",
+      "predicted_label": "Số tiền (đồng)",
+      "expected_type": "currency",
+      "predicted_type": "currency"
+    },
+    {
+      "field_key": "gia_tri_hop_dong",
+      "expected_label": "Giá trị hợp đồng",
+      "predicted_label": "Giá trị hợp đồng",
+      "expected_type": "currency",
+      "predicted_type": "currency"
+    },
+    {
+      "field_key": "phi_dich_vu",
+      "expected_label": "Phí dịch vụ",
+      "predicted_label": "Phí dịch vụ",
+      "expected_type": "currency",
+      "predicted_type": "currency"
+    },
+    {
+      "field_key": "luong_co_ban",
+      "expected_label": "Lương cơ bản",
+      "predicted_label": "Lương cơ bản",
+      "expected_type": "currency",
+      "predicted_type": "currency"
+    },
+    {
+      "field_key": "so_luong",
+      "expected_label": "Số lượng",
+      "predicted_label": "Số lượng",
+      "expected_type": "number",
+      "predicted_type": "number"
+    },
+    {
+      "field_key": "so_nam_kinh_nghiem",
+      "expected_label": "Số năm kinh nghiệm",
+      "predicted_label": "Số năm kinh nghiệm",
+      "expected_type": "number",
+      "predicted_type": "number"
+    },
+    {
+      "field_key": "phan_tram_chiet_khau",
+      "expected_label": "Phần trăm chiết khấu",
+      "predicted_label": "Phần trăm chiết khấu",
+      "expected_type": "number",
+      "predicted_type": "number"
+    },
+    {
+      "field_key": "dia_chi_ben_a",
+      "expected_label": "Địa chỉ bên A",
+      "predicted_label": "Địa chỉ bên A",
+      "expected_type": "text",
+      "predicted_type": "text"
+    },
+    {
+      "field_key": "ma_so_thue",
+      "expected_label": "Mã số thuế",
+      "predicted_label": "Mã số thuế",
+      "expected_type": "text",
+      "predicted_type": "text"
+    },
+    {
+      "field_key": "nguoi_dai_dien",
+      "expected_label": "Người đại diện",
+      "predicted_label": "Người đại diện",
+      "expected_type": "text",
+      "predicted_type": "text"
+    },
+    {
+      "field_key": "chuc_vu",
+      "expected_label": "Chức vụ",
+      "predicted_label": "Chức vụ",
+      "expected_type": "text",
+      "predicted_type": "text"
+    },
+    {
+      "field_key": "ten_du_an",
+      "expected_label": "Tên dự án",
+      "predicted_label": "Tên dự án",
+      "expected_type": "text",
+      "predicted_type": "text"
+    },
+    {
+      "field_key": "ngay_ban_giao",
+      "expected_label": "Ngày bàn giao",
+      "predicted_label": "Ngày bàn giao",
+      "expected_type": "date",
+      "predicted_type": "date"
+    },
+    {
+      "field_key": "chi_phi_du_an",
+      "expected_label": "Chi phí dự án",
+      "predicted_label": "Chi phí dự án",
+      "expected_type": "currency",
+      "predicted_type": "currency"
+    },
+    {
+      "field_key": "so_ngay_thuc_hien",
+      "expected_label": "Số ngày thực hiện",
+      "predicted_label": "Số ngày thực hiện",
+      "expected_type": "number",
+      "predicted_type": "number"
+    }
+  ]
+}

@@ -1,0 +1,129 @@
+{
+  "component": "FieldMapper",
+  "evidence_tier": "human_gold",
+  "case_count": 10,
+  "verbatim_match_rate": 0.7,
+  "normalization_accuracy": 0.8,
+  "cases": [
+    {
+      "case_id": "FM001",
+      "source_text": "Ngân sách marketing quý này là 200 triệu đồng, không được vượt quá con số đó.",
+      "predicted_raw_quote": "Ngân sách marketing quý này là 200 triệu đồng, không được vượt quá con số đó.",
+      "expected_normalized_value": "200.000.000 đồng",
+      "predicted_normalized_value": "200.000.000 đồng",
+      "field_key": "ngan_sach_marketing",
+      "field_label": "Ngân sách marketing",
+      "field_type": "currency",
+      "confidence": 1.0,
+      "needs_review": false
+    },
+    {
+      "case_id": "FM002",
+      "source_text": "Về lưu trữ ảnh sản phẩm, mình chốt dùng Cloudinary cho toàn bộ ảnh, không dùng Amazon S3 nữa.",
+      "predicted_raw_quote": "Nhóm chốt dùng Cloudinary cho toàn bộ ảnh sản phẩm, không dùng Amazon S3 nữa.",
+      "expected_normalized_value": "Cloudinary",
+      "predicted_normalized_value": "Cloudinary",
+      "field_key": "nen_tang_luu_tru",
+      "field_label": "Nền tảng lưu trữ ảnh",
+      "field_type": "text",
+      "confidence": 1.0,
+      "needs_review": false
+    },
+    {
+      "case_id": "FM003",
+      "source_text": "Hiện tại ưu tiên bản tiếng Việt trước.",
+      "predicted_raw_quote": "Hiện tại ưu tiên bản tiếng Việt trước.",
+      "expected_normalized_value": "Tiếng Việt",
+      "predicted_normalized_value": "Tiếng Việt",
+      "field_key": "phien_ban_uu_tien",
+      "field_label": "Phiên bản website ưu tiên",
+      "field_type": "text",
+      "confidence": 0.95,
+      "needs_review": false
+    },
+    {
+      "case_id": "FM004",
+      "source_text": "Em thấy rủi ro lớn nhất là bên thiết kế bên ngoài hay giao chậm, có thể ảnh hưởng tiến độ chung.",
+      "predicted_raw_quote": "Bên thiết kế bên ngoài hay giao chậm, có thể ảnh hưởng tiến độ chung.",
+      "expected_normalized_value": "Bên thiết kế bên ngoài giao chậm",
+      "predicted_normalized_value": "Bên thiết kế bên ngoài hay giao chậm, có thể ảnh hưởng tiến độ chung",
+      "field_key": "rui_ro_du_an",
+      "field_label": "Rủi ro dự án",
+      "field_type": "text",
+      "confidence": 0.95,
+      "needs_review": false
+    },
+    {
+      "case_id": "FM005",
+      "source_text": "Đúng vậy, anh sẽ trực tiếp làm việc với bên thiết kế để đốc thúc tiến độ.",
+      "predicted_raw_quote": "Anh sẽ trực tiếp làm việc với bên thiết kế để đốc thúc tiến độ.",
+      "expected_normalized_value": "Làm việc với bên thiết kế để đốc thúc tiến độ",
+      "predicted_normalized_value": "Trực tiếp làm việc với bên thiết kế để đốc thúc tiến độ",
+      "field_key": "hanh_dong_xu_ly",
+      "field_label": "Hành động xử lý",
+      "field_type": "text",
+      "confidence": 0.9,
+      "needs_review": false
+    },
+    {
+      "case_id": "FM006",
+      "source_text": "Cái đó chưa chốt, để tuần sau bàn tiếp.",
+      "predicted_raw_quote": "Phiên bản tiếng Anh chưa chốt, để tuần sau bàn tiếp.",
+      "expected_normalized_value": "Chưa chốt",
+      "predicted_normalized_value": "Chưa chốt",
+      "field_key": "trang_thai_tieng_anh",
+      "field_label": "Trạng thái phiên bản tiếng Anh",
+      "field_type": "text",
+      "confidence": 0.9,
+      "needs_review": false
+    },
+    {
+      "case_id": "FM007",
+      "source_text": "Ngân sách marketing quý này là 200 triệu đồng, không được vượt quá con số đó.",
+      "predicted_raw_quote": "Ngân sách marketing không được vượt quá 200 triệu đồng.",
+      "expected_normalized_value": "200.000.000 đồng",
+      "predicted_normalized_value": "200.000.000 đồng",
+      "field_key": "ngan_sach_toi_da",
+      "field_label": "Ngân sách tối đa",
+      "field_type": "currency",
+      "confidence": 1.0,
+      "needs_review": false
+    },
+    {
+      "case_id": "FM008",
+      "source_text": "Không dùng Amazon S3 nữa.",
+      "predicted_raw_quote": "Không dùng Amazon S3 nữa và chuyển sang Cloudinary.",
+      "expected_normalized_value": "Amazon S3",
+      "predicted_normalized_value": "Amazon S3",
+      "field_key": "nha_cung_cap_luu_tru_cu",
+      "field_label": "Nền tảng lưu trữ cũ",
+      "field_type": "text",
+      "confidence": 0.95,
+      "needs_review": false
+    },
+    {
+      "case_id": "FM009",
+      "source_text": "Hạn bàn giao là ngày hai mươi tháng tám năm hai nghìn không trăm hai mươi sáu.",
+      "predicted_raw_quote": "Hạn bàn giao là ngày hai mươi tháng tám năm hai nghìn không trăm hai mươi sáu.",
+      "expected_normalized_value": "20/08/2026",
+      "predicted_normalized_value": "20/08/2026",
+      "field_key": "ngay_ban_giao",
+      "field_label": "Ngày bàn giao",
+      "field_type": "date",
+      "confidence": 1.0,
+      "needs_review": false
+    },
+    {
+      "case_id": "FM010",
+      "source_text": "Mã số thuế của công ty là 0101234567.",
+      "predicted_raw_quote": "Mã số thuế của công ty là 0101234567.",
+      "expected_normalized_value": "0101234567",
+      "predicted_normalized_value": "0101234567",
+      "field_key": "ma_so_thue",
+      "field_label": "Mã số thuế",
+      "field_type": "text",
+      "confidence": 1.0,
+      "needs_review": false
+    }
+  ]
+}

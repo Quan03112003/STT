@@ -9,17 +9,17 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import Uuid, column, delete, func, insert, or_, select, table
+from sqlalchemy import Uuid, column, delete, exists, func, insert, or_, select, table
 from sqlalchemy.orm import Session, selectinload
 
 from src.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from src.core.logging import get_logger
 from src.core.security import hash_password, verify_password
 from src.db.enums import MeetingStatus
-from src.db.models import Meeting, MeetingMessage, MeetingParticipant, User
+from src.db.models import Meeting, MeetingMessage, MeetingParticipant, SummaryItem, TranscriptSegment, User
 from src.models.meeting import (
-    MeetingMessageResponse,
     MeetingInviteResponse,
+    MeetingMessageResponse,
     MeetingParticipantResponse,
     MeetingResponse,
     MeetingSummaryResponse,
@@ -439,6 +439,21 @@ def list_my_meetings(
         .order_by(Meeting.created_at.desc())
     )
     meetings = list(db.scalars(stmt).unique().all())
+    meeting_ids = [meeting.id for meeting in meetings]
+    transcript_meeting_ids = set(
+        db.scalars(
+            select(TranscriptSegment.meeting_id)
+            .where(TranscriptSegment.meeting_id.in_(meeting_ids))
+            .distinct()
+        ).all()
+    )
+    summary_meeting_ids = set(
+        db.scalars(
+            select(SummaryItem.meeting_id)
+            .where(SummaryItem.meeting_id.in_(meeting_ids))
+            .distinct()
+        ).all()
+    )
     needle = (q or "").strip().lower()
     results: list[MeetingSummaryResponse] = []
     for m in meetings:
@@ -462,6 +477,10 @@ def list_my_meetings(
                 title=m.title,
                 room_name=m.room_name,
                 status=m.status.value,
+                is_host=m.host_id == user.id,
+                has_transcript=m.id in transcript_meeting_ids,
+                has_summary=m.id in summary_meeting_ids,
+                created_at=m.created_at,
                 started_at=m.started_at,
                 ended_at=m.ended_at,
                 duration_sec=_duration_sec(m),
@@ -489,11 +508,24 @@ def delete_recording(db: Session, user: User, meeting_id: uuid.UUID) -> MeetingS
     db.commit()
     db.refresh(meeting)
 
+    has_transcript = bool(
+        db.scalar(
+            select(exists().where(TranscriptSegment.meeting_id == meeting.id))
+        )
+    )
+    has_summary = bool(
+        db.scalar(select(exists().where(SummaryItem.meeting_id == meeting.id)))
+    )
+
     return MeetingSummaryResponse(
         id=meeting.id,
         title=meeting.title,
         room_name=meeting.room_name,
         status=meeting.status.value,
+        is_host=meeting.host_id == user.id,
+        has_transcript=has_transcript,
+        has_summary=has_summary,
+        created_at=meeting.created_at,
         started_at=meeting.started_at,
         ended_at=meeting.ended_at,
         duration_sec=_duration_sec(meeting),

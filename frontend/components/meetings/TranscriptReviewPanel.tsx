@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import { reviewMeetingTranscript } from "@/lib/meetingSecurityApi";
 import { SafeText } from "@/lib/safeText";
@@ -9,10 +10,12 @@ import type { MeetingTranscript } from "@/types/meeting";
 type Draft = { start_ms: number; speaker_user_id: string | null; text_raw: string; label: string };
 
 export function TranscriptReviewPanel({ meetingId }: { meetingId: string }) {
+  const router = useRouter();
   const [rows, setRows] = useState<Draft[]>([]);
   const [title, setTitle] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [reviewed, setReviewed] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -53,6 +56,7 @@ export function TranscriptReviewPanel({ meetingId }: { meetingId: string }) {
         })),
       });
       setDone(`Đã duyệt ${result.updated_segments} câu. Có thể chạy tóm tắt.`);
+      setReviewed(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Duyệt thất bại");
     } finally {
@@ -91,6 +95,15 @@ export function TranscriptReviewPanel({ meetingId }: { meetingId: string }) {
       <button type="button" onClick={onSubmit} disabled={busy || rows.length === 0} style={{ marginTop: 16 }}>
         {busy ? "Đang lưu…" : "Duyệt transcript"}
       </button>
+      {reviewed ? (
+        <button
+          type="button"
+          onClick={() => router.push(`/dashboard/zoom?summary=${encodeURIComponent(meetingId)}`)}
+          style={{ marginTop: 16, marginLeft: 8 }}
+        >
+          Chạy tóm tắt ngay
+        </button>
+      ) : null}
     </section>
   );
 }

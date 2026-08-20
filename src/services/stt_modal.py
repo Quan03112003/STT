@@ -49,18 +49,80 @@ def _clean_words_by_language(raw_words: list[dict], hotwords: str | None) -> str
     return " ".join(cleaned_spans).strip()
 
 
+PROBE_GIAY = 30.0
+
+
+def _cat_dau_file(audio_bytes: bytes, giay: float = PROBE_GIAY) -> bytes:
+    """Cắt `giay` giây đầu để probe, tránh tải cả file lên Modal hai lần.
+
+    `probe_context` chỉ đọc 30 giây đầu (AUTO_CONTEXT_SECONDS), nhưng trước đây vẫn gửi
+    NGUYÊN file. Đo thật (file 13,2 MB): probe mất 18-24s, gần hết là thời gian tải —
+    rồi pipeline ngay sau đó tải lại chính file đó lần nữa.
+
+    Hỏng ffmpeg thì trả nguyên bytes: chậm như cũ nhưng vẫn chạy, không làm hỏng job.
+    """
+    import shutil
+    import subprocess
+    import tempfile
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        try:
+            import imageio_ffmpeg
+
+            ffmpeg = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            return audio_bytes
+
+    try:
+        with tempfile.TemporaryDirectory() as thu_muc:
+            nguon = Path(thu_muc) / "nguon"
+            dich = Path(thu_muc) / "dau.mp3"
+            nguon.write_bytes(audio_bytes)
+            subprocess.run(
+                [ffmpeg, "-y", "-i", str(nguon), "-t", str(giay),
+                 "-c:a", "libmp3lame", "-b:a", "64k", str(dich)],
+                check=True, capture_output=True, timeout=120,
+            )
+            cat = dich.read_bytes()
+            return cat if cat else audio_bytes
+    except Exception as exc:
+        logger.warning("Cắt đầu file để probe thất bại, gửi nguyên file: %s", exc)
+        return audio_bytes
+
+
 def _detect_audio_hotwords(
     worker, audio_bytes: bytes, existing: str | None
 ) -> tuple[str | None, str, dict]:
     """Probe audio, chọn ngôn ngữ và ngữ cảnh bằng corpus cục bộ."""
     try:
         probe = worker.probe_context.remote(
-            audio_bytes,
+            _cat_dau_file(audio_bytes),
             hotwords=sanitize_hotwords(existing) or "",
         )
     except Exception as exc:
         logger.warning("Modal context probe thất bại, tiếp tục không auto-context: %s", exc)
         return sanitize_hotwords(existing), "vi", {}
+    # GIỮ "vi" cho họp tiếng Việt — ĐÃ THỬ "bilingual" và PHẢI HOÀN NGUYÊN.
+    #
+    # Đo qua đúng đường production (`.tmp/verify_production.py`, 9 file):
+    #   vi        -> WER 7,00%
+    #   bilingual -> WER 16,96%   (tệ hơn 2,4 lần)
+    #
+    # Lý do: chế độ song ngữ dùng `language=None` + BILINGUAL_MEETING_INITIAL_PROMPT,
+    # mà prompt đó KHÔNG có hướng dẫn định dạng số như MEETING_INITIAL_PROMPT. Kết quả
+    # là số bị đọc thành chữ ("2026" -> "hai nghìn không trăm hai mươi sáu",
+    # "371 tỷ" -> "ba trăm bảy mươi mốt tỷ") — hỏng nặng với biên bản họp, nơi con số
+    # là thông tin cốt lõi.
+    #
+    # Bench (`.tmp/bench_bilingual.py`) từng đo multi TỐT HƠN (6,59% vs 7,00%) vì nó gọi
+    # thẳng `_chay_stt`, bỏ qua chuẩn hoá số của production -> phép so đó không phản ánh
+    # đường thật.
+    #
+    # `BILINGUAL_MEETING_INITIAL_PROMPT` NAY ĐÃ được bổ sung ví dụ định dạng số, nhưng
+    # chưa đo lại qua đường production nên vẫn giữ "vi". Muốn bật lại: đổi "vi" thành
+    # "bilingual" ở dòng dưới rồi chạy `.tmp/verify_production.py` để xác nhận WER
+    # KHÔNG tệ đi trước khi giữ.
     language = "en" if probe.get("language") == "en" else "vi"
     if language == "en":
         resolved = sanitize_hotwords(existing)
@@ -187,10 +249,20 @@ def diarize_and_transcribe_modal(
     worker = lop_gpu()
     t0 = time.perf_counter()
     probe_t0 = time.perf_counter()
+
+    # Báo tiến độ TRƯỚC khi probe: bước này đo được ~36s (file 14,6 phút) và trong suốt
+    # thời gian đó cả hai thanh đều 0%, nên giao diện hiện "đang phân tích..." đứng im —
+    # người dùng tưởng treo. Đẩy một mốc nhỏ để thấy hệ thống đã bắt đầu làm việc.
+    if on_progress:
+        on_progress({"stt": 1, "diarize": 1})
+
     resolved_hotwords, probe_language, _probe = _detect_audio_hotwords(
         worker, du_lieu, hotwords
     )
     context_probe_s = time.perf_counter() - probe_t0
+
+    if on_progress:
+        on_progress({"stt": 2, "diarize": 2})
 
     # None / không hợp lệ → -1 (auto trên Modal)
     n_spk = (
