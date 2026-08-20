@@ -18,6 +18,7 @@ export function MeetingSourcePanel({ meeting }: { meeting: MeetingSummary }) {
   const [summary, setSummary] = useState<LiveMeetingSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [summarizing, setSummarizing] = useState(false);
+  const [retranscribing, setRetranscribing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [minutesTemplates, setMinutesTemplates] = useState<ContractTemplate[]>([]);
   const [minutesTemplate, setMinutesTemplate] = useState<ContractTemplate | null>(null);
@@ -106,6 +107,31 @@ export function MeetingSourcePanel({ meeting }: { meeting: MeetingSummary }) {
     return () => window.clearInterval(timer);
   }, [minutesTemplate]);
 
+  /** Dùng transcript vừa tải thay vì cờ `has_transcript` của danh sách: sau khi nhận dạng
+   *  lại, cờ trong `meeting` (đến từ lần tải sidebar) vẫn cũ nên nút tóm tắt sẽ kẹt disabled. */
+  const transcriptCoNoiDung =
+    meeting.has_transcript
+    || (transcript?.blocks.some((block) => block.segments.length > 0) ?? false);
+
+  async function runRetranscribe() {
+    setRetranscribing(true);
+    setError(null);
+    try {
+      const moi = await api.retranscribeMeeting(meeting.id);
+      setTranscript(moi);
+      // STT mới -> tóm tắt cũ trỏ vào đoạn không còn tồn tại, phải bỏ khỏi màn hình.
+      setSummary(null);
+    } catch (requestError) {
+      setError(
+        requestError instanceof ApiError
+          ? requestError.message
+          : "Không nhận dạng lại được cuộc họp",
+      );
+    } finally {
+      setRetranscribing(false);
+    }
+  }
+
   async function runSummary() {
     setSummarizing(true);
     setError(null);
@@ -191,12 +217,26 @@ export function MeetingSourcePanel({ meeting }: { meeting: MeetingSummary }) {
 
       <div className="voice-ai-actions voice-ai-actions-v2">
         <div className="voice-ai-action-buttons">
-          <Button disabled title={REVIEW_TOOLTIP}>
-            <Icon name="retry" size={17} /> Nhận dạng lại
+          <Button
+            disabled={retranscribing || summarizing || !meeting.is_host}
+            title={
+              meeting.is_host
+                ? "Chạy lại nhận dạng theo từng track mic — giữ nguyên tên người nói"
+                : "Chỉ chủ phòng được nhận dạng lại"
+            }
+            onClick={() => void runRetranscribe()}
+          >
+            <Icon name="retry" size={17} />
+            {retranscribing ? "Đang nhận dạng lại..." : "Nhận dạng lại"}
           </Button>
           <Button
             variant="secondary"
-            disabled={summarizing || !meeting.has_transcript}
+            disabled={summarizing || retranscribing || !transcriptCoNoiDung}
+            title={
+              transcriptCoNoiDung
+                ? undefined
+                : "Chưa có transcript — bấm “Nhận dạng lại” trước"
+            }
             onClick={() => void runSummary()}
           >
             <Icon name="sparkles" size={17} />

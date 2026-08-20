@@ -113,6 +113,7 @@ class ParsedField:
         "order_index",
         "detected_by",
         "vai_goi_y",
+        "hit_index",
     )
 
     def __init__(
@@ -124,6 +125,7 @@ class ParsedField:
         order_index: int,
         detected_by: Literal["jinja", "heuristic"],
         vai_goi_y: str | None = None,
+        hit_index: int | None = None,
     ) -> None:
         self.field_key = field_key
         self.label = label
@@ -131,6 +133,11 @@ class ParsedField:
         self.order_index = order_index
         self.detected_by = detected_by
         self.vai_goi_y = vai_goi_y
+        # Chỉ có ở nhánh heuristic: vị trí thứ mấy trong `PlaceholderScanner.quet`.
+        # KHÔNG ghi xuống DB — chỉ dùng ngay lúc parse để dựng bản Jinja
+        # (`template_jinja_converter`), vì nếu không có nó thì giá trị điền được sẽ không
+        # có đường nào ghi ngược vào file `.docx`.
+        self.hit_index = hit_index
 
 
 class TemplateFieldParser:
@@ -296,6 +303,7 @@ class TemplateFieldParser:
                     order_index=len(result),
                     detected_by="heuristic",
                     vai_goi_y=vai_goi_y_hop_le(item.vai_goi_y),
+                    hit_index=index,
                 )
             )
         return result

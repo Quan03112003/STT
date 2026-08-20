@@ -14,6 +14,10 @@ import { FileJobChat } from "@/components/voice/FileJobChat";
 import { MeetingSourcePanel } from "@/components/voice/MeetingSourcePanel";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
 import { api, ApiError } from "@/lib/api";
+import {
+  STT_CONFIDENCE_BYPASS_LABEL,
+  shouldShowSttConfidenceBypass,
+} from "@/lib/hitlUi";
 import { tuAudioJob, tuMeeting } from "@/lib/sidebarItems";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
 
@@ -321,6 +325,7 @@ export function VoiceAiPanel({
     transcript,
     summary,
     error,
+    errorCode,
     busy,
     select,
     runTranscribe,
@@ -337,6 +342,9 @@ export function VoiceAiPanel({
     dangSuaTranscript,
     setDangSuaTranscript,
   ] = useState(false);
+
+  const [dangBoQuaDoTinCay, setDangBoQuaDoTinCay] = useState(false);
+  const [loiBoQuaDoTinCay, setLoiBoQuaDoTinCay] = useState<string | null>(null);
 
   const [
     deletingId,
@@ -786,6 +794,25 @@ export function VoiceAiPanel({
   }
 
 
+  async function handleBoQuaDoTinCayStt() {
+    if (!job) return;
+    setDangBoQuaDoTinCay(true);
+    setLoiBoQuaDoTinCay(null);
+    try {
+      await api.bypassSttConfidence(job.id);
+      await runSummarize(job.id);
+    } catch (loi) {
+      setLoiBoQuaDoTinCay(
+        loi instanceof ApiError
+          ? loi.message
+          : "Không ghi nhận được lựa chọn bỏ qua kiểm tra STT.",
+      );
+    } finally {
+      setDangBoQuaDoTinCay(false);
+    }
+  }
+
+
   /*
    * HITL #1: số đoạn máy nghe không rõ, chưa được người dùng xác nhận.
    * Chỉ CHẶN thật khi job bật "Dùng làm hợp đồng" — job thường vẫn tóm tắt bình thường,
@@ -798,6 +825,14 @@ export function VoiceAiPanel({
   ).length;
 
   const biChanTomTat = Boolean(job?.for_contract) && soDoanCanXemLai > 0;
+  const biChanDoThieuConfidence = shouldShowSttConfidenceBypass({
+    forContract: Boolean(job?.for_contract),
+    hasTranscript: Boolean(job?.has_transcript),
+    confidenceCoverage: transcript?.confidence_coverage ?? null,
+    reviewSegmentCount: soDoanCanXemLai,
+    bypassed: Boolean(job?.stt_confidence_bypassed),
+    errorCode,
+  });
 
 
   /* =======================================================
@@ -1488,9 +1523,12 @@ export function VoiceAiPanel({
                     busy
                     || !job.has_transcript
                     || biChanTomTat
+                    || biChanDoThieuConfidence
                   }
                   title={
-                    biChanTomTat
+                    biChanDoThieuConfidence
+                      ? "Transcript không có metadata độ tin cậy — hãy kiểm tra hoặc chủ động bỏ qua"
+                      : biChanTomTat
                       ? `Còn ${soDoanCanXemLai} đoạn cần xác nhận — mở "Sửa transcript" để xem lại`
                       : undefined
                   }
@@ -1515,6 +1553,38 @@ export function VoiceAiPanel({
                   Còn {soDoanCanXemLai} đoạn máy nghe không rõ. Vì file này dùng làm
                   hợp đồng, hãy mở "Sửa transcript" để nghe lại và xác nhận trước khi tóm tắt.
                 </p>
+              )}
+
+              {biChanDoThieuConfidence && (
+                <div className="voice-contract-hint">
+                  <p>
+                    <Icon name="bell" size={14} />
+                    Không có dữ liệu độ tin cậy STT cho transcript này. Không thể tự động
+                    xác minh chất lượng nhận dạng; bạn có thể kiểm tra transcript thủ công
+                    trước khi tiếp tục.
+                  </p>
+                  <div className="voice-ai-action-buttons">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => setDangSuaTranscript(true)}
+                    >
+                      Kiểm tra transcript
+                    </Button>
+                    <Button
+                      type="button"
+                      disabled={dangBoQuaDoTinCay || busy}
+                      onClick={() => void handleBoQuaDoTinCayStt()}
+                    >
+                      {dangBoQuaDoTinCay
+                        ? "Đang tiếp tục..."
+                        : STT_CONFIDENCE_BYPASS_LABEL}
+                    </Button>
+                  </div>
+                  {loiBoQuaDoTinCay ? (
+                    <p className="voice-ai-error">{loiBoQuaDoTinCay}</p>
+                  ) : null}
+                </div>
               )}
 
             </div>

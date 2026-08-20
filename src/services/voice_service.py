@@ -27,7 +27,6 @@ from src.db.models import (
     SummaryItem,
     TranscriptSegment,
 )
-from src.services import job_progress
 from src.models.voice import (
     AudioJobResponse,
     AudioPlaybackUrlResponse,
@@ -42,6 +41,7 @@ from src.models.voice import (
     TranscriptSegmentItem,
 )
 from src.queue import get_redis
+from src.services import job_progress
 from src.services.job_status_service import doi_chieu_voi_rq
 from src.services.storage_service import (
     StorageError,
@@ -142,6 +142,7 @@ def _to_response(
         progress_diarize=pt_diarize,
         num_speakers=job.num_speakers,
         for_contract=job.for_contract,
+        stt_confidence_bypassed=job.stt_confidence_bypassed,
         stt_hotwords=job.stt_hotwords,
     )
 
@@ -452,6 +453,24 @@ def thong_ke_do_tin_cay(db: Session, job_id: uuid.UUID) -> tuple[int, int, int]:
         ).where(TranscriptSegment.job_id == job_id)
     ).one()
     return int(row[0]), int(row[1]), int(row[2])
+
+
+def bo_qua_do_tin_cay_stt(
+    db: Session, user_id: uuid.UUID, job_id: uuid.UUID
+) -> AudioJobResponse:
+    """Ghi nhận người dùng chấp nhận transcript không có confidence ở cấp job."""
+    job = _lay_job_cua_toi(db, user_id, job_id)
+    tong_doan, so_doan_do_duoc, _ = thong_ke_do_tin_cay(db, job.id)
+    if tong_doan == 0:
+        raise BadRequestError("Transcript chưa có dữ liệu để kiểm tra")
+    if so_doan_do_duoc > 0:
+        raise BadRequestError(
+            "Transcript đã có dữ liệu độ tin cậy; hãy xác nhận các đoạn bị cảnh báo"
+        )
+
+    job.stt_confidence_bypassed = True
+    db.commit()
+    return get_job(db, user_id, job.id)
 
 
 def xac_nhan_het_doan_can_xem_lai(

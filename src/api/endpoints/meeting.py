@@ -288,6 +288,19 @@ async def upload_speaker_transcript_audio(
 
 
 @router.post(
+    "/{meeting_id}/transcript/retranscribe",
+    response_model=MeetingTranscriptResponse,
+    summary="Chạy lại STT cho từng người nói (giữ nguyên danh tính) — chỉ host",
+)
+def retranscribe_meeting(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+) -> MeetingTranscriptResponse:
+    return meeting_transcript_service.retranscribe_meeting(db, user, meeting_id)
+
+
+@router.post(
     "/{meeting_id}/recording-anchor",
     summary="Chốt offset ghi âm theo đồng hồ server",
 )

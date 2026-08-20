@@ -325,6 +325,19 @@ def confirm_transcript_reviews(
     )
 
 
+@router.post(
+    "/jobs/{job_id}/stt-confidence/bypass",
+    response_model=AudioJobResponse,
+    summary="Chấp nhận tiếp tục khi transcript không có metadata độ tin cậy STT",
+)
+def bypass_stt_confidence(
+    db: DbSession,
+    user: CurrentUser,
+    job_id: uuid.UUID,
+) -> AudioJobResponse:
+    return voice_service.bo_qua_do_tin_cay_stt(db, user.id, job_id)
+
+
 @router.get(
     "/jobs/{job_id}/audio-url",
     response_model=AudioPlaybackUrlResponse,
@@ -373,11 +386,15 @@ def start_summarize(
         tong_doan, so_doan_do_duoc, so_doan_can_xem_lai = (
             voice_service.thong_ke_do_tin_cay(db, job_id)
         )
-        if tong_doan > 0 and so_doan_do_duoc == 0:
+        if (
+            tong_doan > 0
+            and so_doan_do_duoc == 0
+            and not job.stt_confidence_bypassed
+        ):
             raise ConflictError(
-                "Không đo được độ tin cậy STT cho file này (worker STT đang chạy bản cũ). "
-                "Không thể bảo đảm HITL #1 — liên hệ quản trị hoặc bấm 'Bỏ qua kiểm tra' "
-                "để tiếp tục.",
+                "Không có dữ liệu độ tin cậy STT cho transcript này. Không thể tự động xác "
+                "minh chất lượng nhận dạng; hãy kiểm tra transcript hoặc chủ động bỏ qua "
+                "kiểm tra để tiếp tục.",
                 code="stt_confidence_unavailable",
             )
         if so_doan_can_xem_lai > 0:

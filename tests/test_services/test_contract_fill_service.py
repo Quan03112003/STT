@@ -691,20 +691,100 @@ def test_cap_nhat_truong_sua_tay(db_session, monkeypatch):
     db_session.add(filled)
     db_session.flush()
     field = FilledDocumentField(
-        filled_document_id=filled.id, template_field_id=tf.id, value=None,
+        filled_document_id=filled.id, template_field_id=tf.id, value="A",
         confidence=0.0, needs_review=True,
     )
     db_session.add(field)
     db_session.commit()
 
     resp = ContractFillService(db_session).cap_nhat_truong(
-        user.id, filled.id, field.id, value="Công ty XYZ (sửa tay)"
+        user.id, filled.id, field.id, value="B"
     )
 
-    assert resp.value == "Công ty XYZ (sửa tay)"
+    assert resp.value == "B"
     assert resp.needs_review is False
     assert resp.detected_by == "jinja"
     assert resp.edited_by_user is True
+
+
+def test_cap_nhat_truong_xac_nhan_nguyen_gia_tri_khong_danh_dau_sua_tay(
+    db_session, monkeypatch
+):
+    _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "muc_dich")
+    filled = FilledDocument(
+        template_id=template.id,
+        user_id=user.id,
+        source_type="audio_job",
+        source_id=job.id,
+        status="ready",
+    )
+    db_session.add(filled)
+    db_session.flush()
+    field = FilledDocumentField(
+        filled_document_id=filled.id,
+        template_field_id=tf.id,
+        value="Đánh giá tiến độ P-034",
+        confidence=1.0,
+        needs_review=True,
+        edited_by_user=False,
+    )
+    db_session.add(field)
+    db_session.commit()
+
+    response = ContractFillService(db_session).cap_nhat_truong(
+        user.id,
+        filled.id,
+        field.id,
+        value="Đánh giá tiến độ P-034",
+    )
+
+    assert response.value == "Đánh giá tiến độ P-034"
+    assert response.needs_review is False
+    assert response.edited_by_user is False
+
+
+def test_bypass_stt_khong_duyet_field_fill(db_session, monkeypatch):
+    from src.services import voice_service
+
+    _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    segment = TranscriptSegment(
+        job_id=job.id,
+        start_ms=0,
+        end_ms=1000,
+        text_raw="Nội dung",
+        confidence=None,
+    )
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "muc_dich")
+    filled = FilledDocument(
+        template_id=template.id,
+        user_id=user.id,
+        source_type="audio_job",
+        source_id=job.id,
+        status="ready",
+    )
+    db_session.add_all([segment, filled])
+    db_session.flush()
+    field = FilledDocumentField(
+        filled_document_id=filled.id,
+        template_field_id=tf.id,
+        value="Đánh giá tiến độ P-034",
+        confidence=1.0,
+        needs_review=True,
+    )
+    db_session.add(field)
+    db_session.commit()
+
+    voice_service.bo_qua_do_tin_cay_stt(db_session, user.id, job.id)
+
+    db_session.refresh(field)
+    assert field.needs_review is True
 
 
 def test_cap_nhat_truong_field_khong_thuoc_filled_document_thi_404(db_session, monkeypatch):

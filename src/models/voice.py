@@ -136,6 +136,14 @@ class AudioJobResponse(BaseModel):
         ),
     )
 
+    stt_confidence_bypassed: bool = Field(
+        default=False,
+        description=(
+            "Người dùng đã chủ động chấp nhận tiếp tục khi transcript không có metadata "
+            "độ tin cậy STT. Không thay đổi confidence và không duyệt các trường tài liệu."
+        ),
+    )
+
     stt_hotwords: str | None = Field(
         default=None,
         description="Tên riêng, mã và thuật ngữ ưu tiên khi nhận dạng giọng nói.",

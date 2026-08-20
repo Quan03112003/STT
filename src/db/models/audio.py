@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     Uuid,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -127,6 +128,12 @@ class AudioJob(CreatedAtMixin, Base):
     # docs/planning/contract_autofill_plan.md §0/§2.2). Chỉ job này bị chặn tóm tắt (409) khi
     # còn `TranscriptSegment.needs_review=True` — job thường không đổi hành vi.
     for_contract: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+
+    # Quyết định JOB-level của người dùng khi transcript không có metadata confidence.
+    # Không dùng `TranscriptSegment.needs_review` và không giả mạo giá trị confidence.
+    stt_confidence_bypassed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
 
     # Danh sách tên riêng/mã/thuật ngữ do user cung cấp để bias PhoWhisper.
     # Giới hạn 180 ký tự / 6 cụm ở API và thêm lần nữa trước khi gửi tới model.

@@ -34,6 +34,7 @@ export function useVoiceJob() {
   const [transcript, setTranscript] = useState<JobTranscript | null>(null);
   const [summary, setSummary] = useState<JobSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   /** Đang chờ request POST trả về — khác với `job.status === "processing"`. */
   const [starting, setStarting] = useState(false);
 
@@ -111,12 +112,14 @@ export function useVoiceJob() {
 
           if (moi.status === "error") {
             setError(moi.error_message ?? "Xử lý thất bại");
+            setErrorCode(null);
           }
 
           await napKetQua(moi, phien);
         } catch (err) {
           if (phien !== phienRef.current) return;
           setError(err instanceof ApiError ? err.message : "Mất kết nối tới máy chủ");
+          setErrorCode(err instanceof ApiError ? err.code : null);
         }
       }, POLL_MS);
     },
@@ -135,12 +138,14 @@ export function useVoiceJob() {
       setTranscript(null);
       setSummary(null);
       setError(moi.status === "error" ? moi.error_message : null);
+      setErrorCode(null);
 
       try {
         await napKetQua(moi, phien);
       } catch (err) {
         if (phien !== phienRef.current) return;
         setError(err instanceof ApiError ? err.message : "Không tải được kết quả");
+        setErrorCode(err instanceof ApiError ? err.code : null);
       }
 
       // Người dùng có thể F5 giữa chừng, hoặc bấm chạy ở tab khác.
@@ -160,6 +165,7 @@ export function useVoiceJob() {
     ) => {
       setStarting(true);
       setError(null);
+      setErrorCode(null);
       xoaKetQuaCu();
 
       try {
@@ -180,6 +186,7 @@ export function useVoiceJob() {
         poll(jobId, phien);
       } catch (err) {
         setError(err instanceof ApiError ? err.message : "Không gửi được yêu cầu");
+        setErrorCode(err instanceof ApiError ? err.code : null);
       } finally {
         setStarting(false);
       }
@@ -217,6 +224,7 @@ export function useVoiceJob() {
     setTranscript(null);
     setSummary(null);
     setError(null);
+    setErrorCode(null);
   }, [dungPoll]);
 
 
@@ -225,6 +233,7 @@ export function useVoiceJob() {
     transcript,
     summary,
     error,
+    errorCode,
     starting,
     busy: starting || job?.status === "processing",
     select,

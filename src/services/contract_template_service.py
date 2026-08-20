@@ -264,6 +264,46 @@ class ContractTemplateService:
         )
 
 
+def _luu_ban_jinja(storage, template, docx_bytes: bytes, parsed_fields: list) -> None:
+    """Dựng và lưu bản `.docx` đã thay dấu chấm bằng `{{field_key}}` — nhánh heuristic.
+
+    KHÔNG có bước này thì trường heuristic điền xong vẫn KHÔNG xuất ra file được:
+    `DocumentExporter` render bằng Jinja2, mà mẫu heuristic không có biến Jinja nào.
+
+    Ghi ra key RIÊNG, giữ nguyên bản gốc (quyết định 2026-08-19) — hỏng bước này thì lần xuất
+    sau tự lùi về bản gốc, không mất mẫu của người dùng. Vì thế mọi lỗi ở đây chỉ log, KHÔNG
+    ném lên: mẫu vẫn parse thành công, chỉ là chưa xuất được trường heuristic.
+    """
+    from src.services.template_jinja_converter import chuyen_sang_jinja, khoa_ban_jinja
+
+    key_theo_hit = {
+        pf.hit_index: pf.field_key
+        for pf in parsed_fields
+        if pf.detected_by == "heuristic" and pf.hit_index is not None
+    }
+    if not key_theo_hit:
+        return
+
+    try:
+        ban_jinja = chuyen_sang_jinja(docx_bytes, key_theo_hit)
+        if ban_jinja is None:
+            logger.warning(
+                "Template %s: không dựng được bản Jinja — trường heuristic sẽ không xuất được",
+                template.id,
+            )
+            return
+        storage.upload_file(
+            file_obj=BytesIO(ban_jinja),
+            object_key=khoa_ban_jinja(template.storage_object_key),
+            content_type=(
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            ),
+        )
+        logger.info("Template %s: đã lưu bản Jinja cho %s trường", template.id, len(key_theo_hit))
+    except Exception:
+        logger.exception("Template %s: lưu bản Jinja thất bại — vẫn dùng bản gốc", template.id)
+
+
 def parse_template_job(template_id: uuid.UUID) -> None:
     """RQ entrypoint (`src/queue.py`, queue `audio`) — chạy `TemplateFieldParser`, ghi
     `template_fields`, cập nhật `status`. Mở `Session` RIÊNG — worker không dùng chung
@@ -298,6 +338,8 @@ def parse_template_job(template_id: uuid.UUID) -> None:
                     order_index=pf.order_index,
                 )
             )
+
+        _luu_ban_jinja(storage, template, docx_bytes, parsed_fields)
 
         template.status = ContractTemplateStatus.PARSED
         template.error_message = None

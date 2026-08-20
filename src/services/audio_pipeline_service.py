@@ -851,6 +851,9 @@ def _xoa_ket_qua_tom_tat(db: Session, job: AudioJob) -> None:
 
 def _xoa_transcript(db: Session, job: AudioJob) -> None:
     _xoa_ket_qua_tom_tat(db, job)
+    # Bypass chỉ có giá trị với transcript người dùng đã xem. Chạy STT lại tạo transcript
+    # mới nên phải yêu cầu quyết định mới, không được kế thừa chấp thuận cũ.
+    job.stt_confidence_bypassed = False
     ma_doan = select(TranscriptSegment.id).where(TranscriptSegment.job_id == job.id)
     db.execute(
         delete(Citation).where(

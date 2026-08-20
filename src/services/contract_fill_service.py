@@ -173,9 +173,10 @@ class ContractFillService:
         if field is None or field.filled_document_id != filled.id:
             raise NotFoundError("Không tìm thấy trường")
 
+        da_sua_gia_tri = value != field.value
         field.value = value
         field.needs_review = False
-        field.edited_by_user = True
+        field.edited_by_user = field.edited_by_user or da_sua_gia_tri
         self._db.commit()
         self._db.refresh(field)
 
@@ -187,6 +188,28 @@ class ContractFillService:
     # ------------------------------------------------------------------
     # Xuất file
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _tai_mau_de_render(storage, template) -> bytes:
+        """Ưu tiên bản đã chuyển sang Jinja; không có thì lùi về bản gốc.
+
+        Mẫu heuristic (dấu chấm `……`) không có biến Jinja nào, nên render bản GỐC sẽ trả lại
+        file y nguyên và mọi giá trị đã điền bị bỏ im lặng. Bản `.jinja.docx` do
+        `parse_template_job` dựng mới là bản render được.
+
+        Lùi về bản gốc là đúng cho: mẫu Jinja thuần (không cần chuyển), mẫu parse từ trước khi
+        có bước này, và mẫu mà bước chuyển đã thất bại.
+        """
+        from src.services.template_jinja_converter import khoa_ban_jinja
+
+        try:
+            return storage.download_file(khoa_ban_jinja(template.storage_object_key))
+        except Exception:
+            pass
+        try:
+            return storage.download_file(template.storage_object_key)
+        except StorageError as exc:
+            raise ExternalServiceError("Không tải được mẫu gốc từ R2") from exc
 
     def xuat_ban(
         self,
@@ -209,10 +232,7 @@ class ContractFillService:
 
         template = self._db.get(ContractTemplate, filled.template_id)
         storage = get_storage_service()
-        try:
-            template_bytes = storage.download_file(template.storage_object_key)
-        except StorageError as exc:
-            raise ExternalServiceError("Không tải được mẫu gốc từ R2") from exc
+        template_bytes = self._tai_mau_de_render(storage, template)
 
         tf_theo_id = {
             tf.id: tf

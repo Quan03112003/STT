@@ -6,7 +6,7 @@ import tempfile
 import uuid
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from src.core.exceptions import BadRequestError, ForbiddenError
@@ -315,4 +315,111 @@ def ingest_speaker_audio(
                 tmp_path.unlink(missing_ok=True)
             except Exception:
                 pass
+    return get_meeting_transcript(db, user, meeting_id)
+
+
+def _offset_da_biet(db: Session, meeting_id: uuid.UUID, user_id: uuid.UUID) -> int:
+    """Mốc bắt đầu file mic của 1 người so với `meetings.started_at`.
+
+    Ba nguồn, giảm dần độ tin cậy:
+    1. File meta `{user_id}.json` do `create_recording_anchor` ghi (đồng hồ SERVER — chuẩn nhất).
+    2. `start_ms` nhỏ nhất trong segment cũ của chính người đó — dùng khi đĩa local đã mất
+       (Render xoá `data/` mỗi lần redeploy) nhưng DB còn transcript của lần chạy trước.
+    3. `0` — chấp nhận lệch. Một người nói thì không ảnh hưởng; nhiều người thì thứ tự
+       xen kẽ có thể sai, nên có cảnh báo ở log.
+    """
+    from src.services import meeting_speaker_service
+
+    anchor = meeting_speaker_service._load_recording_anchor(meeting_id, user_id)
+    if anchor is not None:
+        return anchor
+
+    cu = db.scalar(
+        select(func.min(TranscriptSegment.start_ms)).where(
+            TranscriptSegment.meeting_id == meeting_id,
+            TranscriptSegment.speaker_user_id == user_id,
+        )
+    )
+    if cu is not None:
+        return int(cu)
+
+    logger.warning(
+        "Không có anchor lẫn segment cũ cho meeting=%s user=%s — dùng offset 0, "
+        "thứ tự xen kẽ giữa nhiều người nói có thể lệch",
+        meeting_id,
+        user_id,
+    )
+    return 0
+
+
+def _tai_mp3_nguoi_noi(meeting_id: uuid.UUID, user_id: uuid.UUID) -> tuple[Path | None, bool]:
+    """Đường dẫn MP3 mic của 1 người. Trả `(path, la_file_tam)`.
+
+    Ưu tiên đĩa local; mất rồi thì kéo từ R2 (`r2_key_speaker`). Đây là lý do nhận dạng lại
+    vẫn giữ được `speaker_user_id`: mỗi người vẫn có track riêng, không phải tách giọng từ
+    file mix.
+    """
+    from src.services import meeting_speaker_service
+
+    local = meeting_speaker_service.speaker_mp3_path(meeting_id, user_id)
+    if local.is_file():
+        return local, False
+
+    from src.security.recording_store import download_to_local, r2_key_speaker
+
+    dest = Path(tempfile.gettempdir()) / f"restt-{meeting_id}-{user_id}.mp3"
+    if download_to_local(r2_key_speaker(meeting_id, user_id), dest):
+        return dest, True
+    return None, False
+
+
+def retranscribe_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> MeetingTranscriptResponse:
+    """Chạy lại STT cho TỪNG người nói, giữ nguyên `speaker_user_id`.
+
+    KHÔNG tách giọng từ file mix: mỗi người có track mic riêng nên danh tính là FK cứng tới
+    `users`, không phải phỏng đoán `SPEAKER_00`. Đây là điểm mạnh của nhánh họp so với nhánh
+    upload MP3 — chạy lại từ mix sẽ ĐÁNH ĐỔI danh tính chắc chắn lấy danh tính suy đoán.
+
+    Chỉ HOST được gọi: nó ghi đè transcript của mọi người, không phải chỉ của người bấm.
+    """
+    meeting = meeting_service._load_meeting(db, meeting_id)
+    if meeting.host_id != user.id:
+        raise ForbiddenError("Chỉ chủ phòng được nhận dạng lại cuộc họp")
+
+    nguoi_can_chay = sorted(_participant_user_ids(meeting), key=str)
+    da_chay: list[uuid.UUID] = []
+    khong_co_audio: list[uuid.UUID] = []
+
+    for uid in nguoi_can_chay:
+        nguoi = db.get(User, uid)
+        if nguoi is None:
+            continue
+        duong_dan, la_tam = _tai_mp3_nguoi_noi(meeting_id, uid)
+        if duong_dan is None:
+            khong_co_audio.append(uid)
+            continue
+        try:
+            ingest_speaker_audio_from_path(
+                db, nguoi, meeting_id, duong_dan, offset_ms=_offset_da_biet(db, meeting_id, uid)
+            )
+            da_chay.append(uid)
+        finally:
+            if la_tam:
+                try:
+                    duong_dan.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+    if not da_chay:
+        raise BadRequestError(
+            "Không tìm thấy file ghi âm của người nói nào để nhận dạng lại. "
+            "Bản ghi có thể đã bị xoá theo hạn lưu trữ."
+        )
+
+    logger.info(
+        "Nhận dạng lại meeting=%s: %s người xong, %s người không có audio",
+        meeting_id,
+        len(da_chay),
+        len(khong_co_audio),
+    )
     return get_meeting_transcript(db, user, meeting_id)

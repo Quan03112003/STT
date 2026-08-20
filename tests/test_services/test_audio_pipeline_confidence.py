@@ -7,7 +7,7 @@ from src.config import Settings
 from src.db.enums import AudioJobStatus, UserRole
 from src.db.models import AudioJob, TranscriptSegment, User
 from src.services import voice_service
-from src.services.audio_pipeline_service import _ghi_transcript
+from src.services.audio_pipeline_service import _ghi_transcript, _xoa_transcript
 
 _NGUONG_TEST = Settings(stt_confidence_threshold=0.55)
 
@@ -113,6 +113,29 @@ def test_set_for_contract_bat_tat(db_session):
 
     resp2 = voice_service.set_for_contract(db_session, user.id, job.id, False)
     assert resp2.for_contract is False
+
+
+def test_chay_lai_stt_thu_hoi_bypass_cua_transcript_cu(db_session):
+    user = _user(db_session)
+    job = _job(db_session, user, for_contract=True)
+    job.stt_confidence_bypassed = True
+    db_session.add(
+        TranscriptSegment(
+            job_id=job.id,
+            start_ms=0,
+            end_ms=1000,
+            text_raw="Transcript cũ",
+            confidence=None,
+        )
+    )
+    db_session.commit()
+
+    _xoa_transcript(db_session, job)
+    db_session.commit()
+
+    db_session.refresh(job)
+    assert job.stt_confidence_bypassed is False
+    assert db_session.query(TranscriptSegment).filter_by(job_id=job.id).count() == 0
 
 
 # ---------------------------------------------------------------------------

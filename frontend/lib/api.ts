@@ -1,4 +1,5 @@
 import { authStore } from "@/lib/authStore";
+import { ApiError, apiErrorFromResponse } from "@/lib/apiError";
 import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/types/auth";
 import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
 import type {
@@ -46,12 +47,7 @@ export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhos
 export const USE_MOCK = process.env.NEXT_PUBLIC_USE_MOCK === "true";
 export const USE_MOCK_AUTH = process.env.NEXT_PUBLIC_USE_MOCK_AUTH === "true";
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
+export { ApiError } from "@/lib/apiError";
 
 /** `credentials: "include"` là bắt buộc — nếu thiếu, cookie refresh_token không bao giờ được gửi/nhận. */
 async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
@@ -69,8 +65,7 @@ async function rawFetch(path: string, init?: RequestInit): Promise<Response> {
 }
 
 async function toError(response: Response): Promise<ApiError> {
-  const body = await response.json().catch(() => null);
-  return new ApiError(response.status, String(body?.error?.message ?? body?.detail ?? response.statusText));
+  return apiErrorFromResponse(response);
 }
 
 /**
@@ -268,6 +263,13 @@ export const api = {
   confirmTranscriptReviews: async function confirmTranscriptReviews(jobId: string) {
     return apiFetch<{ confirmed: number; remaining: number }>(
       `/api/v1/voice/jobs/${jobId}/transcript/confirm-reviews`,
+      { method: "POST" },
+    );
+  },
+
+  bypassSttConfidence: async function bypassSttConfidence(jobId: string) {
+    return apiFetch<AudioJob>(
+      `/api/v1/voice/jobs/${jobId}/stt-confidence/bypass`,
       { method: "POST" },
     );
   },
@@ -726,6 +728,11 @@ sendVoiceMessage: async (
     apiFetch<LiveKitToken>(`/api/v1/meetings/${id}/livekit-token`),
   getMeetingTranscript: async (id: string) =>
     apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript`),
+  /** Chạy lại STT theo từng track mic — giữ nguyên `speaker_user_id`. Chỉ host gọi được. */
+  retranscribeMeeting: async (id: string) =>
+    apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript/retranscribe`, {
+      method: "POST",
+    }),
   createMeetingRecordingAnchor: async (id: string) =>
     apiFetch<{ anchor_ms: number }>(`/api/v1/meetings/${id}/recording-anchor`, {
       method: "POST",

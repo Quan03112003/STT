@@ -47,6 +47,9 @@ export interface AudioJob {
    */
   for_contract: boolean;
 
+  /** Người dùng đã chủ động tiếp tục dù transcript không có metadata confidence. */
+  stt_confidence_bypassed: boolean;
+
   /** Tên riêng, mã và thuật ngữ ưu tiên cho PhoWhisper. */
   stt_hotwords: string | null;
 }
@@ -60,9 +63,8 @@ export interface TranscriptSegmentItem {
   speaker_label: string | null;
 
   /**
-   * Độ tin cậy STT 0..1. null = đoạn được nhận dạng TRƯỚC khi có tính năng này, hoặc app
-   * Modal đang chạy bản deploy cũ chưa trả `probability`/`avg_logprob` — khi đó không có
-   * badge và HITL #1 không gắn cờ được đoạn nào.
+   * Độ tin cậy STT 0..1. null = pipeline không cung cấp word probability (có thể là
+   * transcript cũ hoặc đường fallback) — khi đó không có badge confidence.
    */
   confidence: number | null;
 

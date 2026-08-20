@@ -329,8 +329,8 @@ export function TranscriptEditor({
         {segments.length > 0 && confidenceCoverage === 0 && (
           <p className="tx-review-hint">
             <Icon name="bell" size={13} />
-            Không đo được độ tin cậy STT cho file này. Worker STT có thể đang chạy bản cũ;
-            không thể bảo đảm kiểm tra HITL #1.
+            Transcript này không có metadata độ tin cậy STT, nên hệ thống không thể tự động
+            xác minh chất lượng nhận dạng.
           </p>
         )}
 

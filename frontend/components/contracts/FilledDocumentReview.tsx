@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { useAudioSnippet } from "@/hooks/useAudioSnippet";
 import { api, ApiError } from "@/lib/api";
+import { countFieldsNeedingReview } from "@/lib/hitlUi";
 import { formatDuration } from "@/lib/utils";
 
 import type { FilledDocument, FilledDocumentField } from "@/types/contract";
@@ -124,7 +125,8 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
     );
   }
 
-  const conCanXemLai = filled.fields.some((f) => f.needs_review);
+  const soTruongCanXemLai = countFieldsNeedingReview(filled.fields);
+  const conCanXemLai = soTruongCanXemLai > 0;
 
   return (
     <section className="filled-document-review">
@@ -185,7 +187,7 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
                 disabled={dangXuat}
                 onClick={() => void xuatFile(true)}
               >
-                Xuất bản nháp (còn {filled.fields.filter((f) => f.needs_review).length} trường
+                Xuất bản nháp (còn {soTruongCanXemLai} trường
                 chưa xác nhận)
               </Button>
             ) : null}
@@ -254,7 +256,11 @@ function FieldRow({
             placeholder={field.value === null ? placeholderRong : ""}
             onChange={(e) => setGiaTri(e.target.value)}
             onBlur={() => {
-              if (giaTri.trim() && giaTri !== field.value) onXacNhan(giaTri);
+              if (
+                giaTri.trim()
+                && giaTri !== field.value
+                && (!field.needs_review || field.value === null)
+              ) onXacNhan(giaTri);
             }}
           />
         ) : (
@@ -264,7 +270,11 @@ function FieldRow({
             placeholder={field.value === null ? placeholderRong : ""}
             onChange={(e) => setGiaTri(e.target.value)}
             onBlur={() => {
-              if (giaTri.trim() && giaTri !== field.value) onXacNhan(giaTri);
+              if (
+                giaTri.trim()
+                && giaTri !== field.value
+                && (!field.needs_review || field.value === null)
+              ) onXacNhan(giaTri);
             }}
           />
         )}
@@ -281,6 +291,17 @@ function FieldRow({
           </button>
         ) : null}
       </div>
+
+      {field.needs_review && field.value !== null ? (
+        <Button
+          type="button"
+          size="sm"
+          disabled={!giaTri.trim()}
+          onClick={() => onXacNhan(giaTri)}
+        >
+          {giaTri === field.value ? "Xác nhận" : "Lưu chỉnh sửa"}
+        </Button>
+      ) : null}
 
       {field.candidates.length > 1 ? (
         <div className="filled-field-candidates">

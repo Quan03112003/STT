@@ -5,6 +5,9 @@ Trích embedding thật (sherpa-onnx) và tải audio thật (R2) không chạy 
 `update_transcript`/`_dat_ten_nguoi_noi` (query, UPDATE, build response).
 """
 
+import pytest
+
+from src.core.exceptions import NotFoundError
 from src.db.enums import AudioJobStatus, UserRole
 from src.db.models import AudioJob, Person, TranscriptSegment, User
 from src.models.voice import SegmentTextEdit, TranscriptEditRequest
@@ -48,6 +51,36 @@ def _pcm_gia() -> object:
 
 def _van_giong_that_bai(db, user_id, pcm, segs, ten) -> None:
     return None
+
+
+def test_bypass_stt_ghi_o_job_va_khong_gia_confidence(db_session):
+    user = _user(db_session, "bypass@example.com")
+    job = _job(db_session, user)
+    segment = _segment(db_session, job, "SPEAKER_00")
+    segment.confidence = None
+    db_session.commit()
+
+    response = voice_service.bo_qua_do_tin_cay_stt(db_session, user.id, job.id)
+
+    db_session.refresh(job)
+    db_session.refresh(segment)
+    assert response.stt_confidence_bypassed is True
+    assert job.stt_confidence_bypassed is True
+    assert segment.confidence is None
+
+
+def test_bypass_stt_khong_cho_phep_chu_job_khac(db_session):
+    owner = _user(db_session, "owner-bypass@example.com")
+    attacker = _user(db_session, "attacker-bypass@example.com")
+    job = _job(db_session, owner)
+    _segment(db_session, job, "SPEAKER_00")
+    db_session.commit()
+
+    with pytest.raises(NotFoundError):
+        voice_service.bo_qua_do_tin_cay_stt(db_session, attacker.id, job.id)
+
+    db_session.refresh(job)
+    assert job.stt_confidence_bypassed is False
 
 
 def test_khong_co_pcm_thi_chi_doi_ten_hien_thi(db_session, monkeypatch):
