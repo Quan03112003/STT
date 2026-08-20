@@ -2,13 +2,13 @@ from types import SimpleNamespace
 
 import pytest
 
+from src.services.stt_modal import _clean_words_by_language
 from src.services.transcript_postprocess import (
     clean_transcript_text,
     normalize_technical_codes,
     normalize_vietnamese_numbers,
     segment_is_reliable,
 )
-from src.services.stt_modal import _clean_words_by_language
 
 
 @pytest.mark.parametrize(

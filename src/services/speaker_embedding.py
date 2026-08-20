@@ -35,7 +35,7 @@ class SpeakerEmbeddingExtractor:
     def __init__(self) -> None:
         self._engine: sherpa_onnx.SpeakerEmbeddingExtractor | None = None
 
-    def _lay_engine(self) -> "sherpa_onnx.SpeakerEmbeddingExtractor":
+    def _lay_engine(self) -> sherpa_onnx.SpeakerEmbeddingExtractor:
         if self._engine is not None:
             return self._engine
 

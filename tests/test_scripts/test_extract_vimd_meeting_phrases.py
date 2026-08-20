@@ -1,5 +1,11 @@
-from scripts.extract_vimd_meeting_phrases import classify, extract, is_quality_phrase, iter_candidate_phrases
-from scripts.extract_vimd_meeting_phrases import MEETING_ACT_KEYWORDS, TOPIC_KEYWORDS
+from scripts.extract_vimd_meeting_phrases import (
+    MEETING_ACT_KEYWORDS,
+    TOPIC_KEYWORDS,
+    classify,
+    extract,
+    is_quality_phrase,
+    iter_candidate_phrases,
+)
 
 
 def test_classify_supports_multiple_meeting_topics_and_acts() -> None:

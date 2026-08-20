@@ -1,8 +1,7 @@
 import importlib.util
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-
 
 SCRIPT = Path(__file__).parents[2] / "scripts" / "log_codex_vscode.py"
 SPEC = importlib.util.spec_from_file_location("log_codex_vscode", SCRIPT)
@@ -107,7 +106,7 @@ def test_cutoff_and_archive_deduplication(tmp_path: Path) -> None:
             message("user", "Cũ", "turn-old"),
         ],
     )
-    cutoff = datetime(2026, 8, 17, tzinfo=timezone.utc)
+    cutoff = datetime(2026, 8, 17, tzinfo=UTC)
     assert list(collector.iter_rollout_events(rollout, repo, cutoff)) == []
 
     archive = tmp_path / ".ai-log" / "archive" / "submitted.jsonl"

@@ -34,7 +34,6 @@ from src.queue import get_queue
 from src.services import auth_service, voice_service
 from src.services.audio_pipeline_service import summarize_job, transcribe_job
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------

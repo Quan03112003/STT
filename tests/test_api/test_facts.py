@@ -5,7 +5,7 @@ import uuid
 import pytest
 
 from src.db.enums import AudioJobStatus, FactSourceType, FactType
-from src.db.models import AudioJob, Fact, User
+from src.db.models import AudioJob, Fact
 
 
 async def _dang_ky(api, email: str = "thu.ky@example.com") -> dict:

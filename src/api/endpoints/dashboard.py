@@ -13,7 +13,6 @@ from src.services import (
     dashboard_service,
 )
 
-
 router = APIRouter(
     prefix="/dashboard",
     tags=["Dashboard"],

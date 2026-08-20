@@ -131,8 +131,8 @@ async def test_P5_hybrid_co_summary_moi_nhet_profile(db_session, _mock_llm):
 
 @pytest.mark.asyncio
 async def test_P6_api_get_patch_profile(api):
-    from src.services.memory_install import install_memory_hooks
     from src.api.endpoints.chat import router as chat_router
+    from src.services.memory_install import install_memory_hooks
 
     install_memory_hooks(chat_router)
     dang_ky = await api.post(

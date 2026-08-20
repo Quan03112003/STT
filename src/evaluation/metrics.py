@@ -188,7 +188,7 @@ def highlighter_metrics(
     """
     Đánh giá Highlighter theo đúng budget production.
 
-    Production highlighter:
+    Production highlighter (`src/agents/nodes/highlighter.py`):
         MAX_TY_LE = 0.12
         MIN_TONG_MS = 30_000
         MAX_TONG_MS = 8 * 60_000
@@ -196,9 +196,9 @@ def highlighter_metrics(
     Vì vậy evaluator phải dùng cùng công thức.
     """
 
-    MAX_TY_LE = 0.12
-    MIN_TONG_MS = 30_000
-    MAX_TONG_MS = 8 * 60_000
+    max_ty_le = 0.12
+    min_tong_ms = 30_000
+    max_tong_ms = 8 * 60_000
 
     selected_duration_ms = sum(
         max(
@@ -223,10 +223,10 @@ def highlighter_metrics(
         budget_ms = int(
             min(
                 max(
-                    source_duration_ms * MAX_TY_LE,
-                    MIN_TONG_MS,
+                    source_duration_ms * max_ty_le,
+                    min_tong_ms,
                 ),
-                MAX_TONG_MS,
+                max_tong_ms,
             )
         )
     else:

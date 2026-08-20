@@ -708,7 +708,7 @@ def _tach_doan_ngan(
     # Đoạn xa MỌI cụm được gom dần vào các cụm mới: đoạn thứ hai của cùng một người phải
     # về chung nhãn với đoạn thứ nhất, nếu không một người nói hai câu ngắn sẽ thành hai
     # "người mới" — đúng lỗi bản đầu tiên mắc phải khi đo.
-    cum_moi: list[tuple[str, "np.ndarray"]] = []
+    cum_moi: list[tuple[str, np.ndarray]] = []
     for s in segs:
         if s["end"] - s["start"] >= nguong_ngan_s:
             ra.append(s)

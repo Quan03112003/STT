@@ -72,7 +72,9 @@ redis>=5.2.0
 modal>=0.64.0
 
 # Dev tools
-ruff>=0.8.0
+# GHIM CỨNG: ruff bản mới thêm rule vào nhóm E/F/I/N/W/UP là CI đỏ lại dù code không
+# đổi một dòng. Nâng version phải là hành động có chủ đích, chạy `ruff check` tại chỗ trước.
+ruff==0.16.2
 pytest>=8.0.0
 # Đo WER của STT trên ViMD — scripts/eval_wer.py
 jiwer>=3.0.0

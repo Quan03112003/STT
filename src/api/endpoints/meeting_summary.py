@@ -38,6 +38,8 @@ def run_meeting_summary(
     return meeting_summary_service.start_meeting_summary(db, user, meeting_id)
 
 
-from src.security.install import install_security_hooks
+# Phải nằm CUỐI FILE: lớp bảo mật PLO6 vá (monkeypatch) các route/service đã khai báo
+# ở trên. Gọi sớm hơn thì chưa có gì để vá.
+from src.security.install import install_security_hooks  # noqa: E402
 
 install_security_hooks(router)

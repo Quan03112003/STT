@@ -9,7 +9,6 @@ from typing import Any
 
 from dotenv import load_dotenv
 
-
 # Load .env từ project root E:\AIVIN\P-034
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 

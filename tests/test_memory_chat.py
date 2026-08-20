@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import UTC, datetime
 
 import pytest
-
-from datetime import UTC, datetime
 
 from src.db.enums import AudioJobStatus, FactSourceType, FactType, UserRole
 from src.db.models import AudioJob, Fact, SummaryItem, TranscriptSegment, User

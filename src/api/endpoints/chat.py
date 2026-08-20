@@ -369,7 +369,7 @@ async def chat_ws(
 
     if not token:
         await websocket.close(code=1008)
-        return 
+        return
 
     try:
         payload = decode_access_token(token)
@@ -399,6 +399,8 @@ async def chat_ws(
         )
 
 
-from src.services.memory_install import install_memory_hooks
+# Phải nằm CUỐI FILE: hook bọc lại các route đã khai báo ở trên, nên `router` cần đủ
+# route trước khi gọi. Đưa import lên đầu file là tách rời khỏi lời gọi đi cùng nó.
+from src.services.memory_install import install_memory_hooks  # noqa: E402
 
 install_memory_hooks(router)

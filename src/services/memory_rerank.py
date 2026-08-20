@@ -12,7 +12,8 @@ import logging
 import os
 import re
 import unicodedata
-from typing import Any, Sequence
+from collections.abc import Sequence
+from typing import Any
 
 from src.services.retrieval import FINAL_K, RetrievedFact
 

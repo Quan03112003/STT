@@ -13,8 +13,10 @@ import sys
 sys.stdout.reconfigure(encoding="utf-8")
 sys.stderr.reconfigure(encoding="utf-8")
 
-from src.agents.voice_graph import voice_agent
-from src.services.qa import TranscriptQA
+# Phải nằm SAU `reconfigure` ở trên: các module này in ra stdout/stderr ngay lúc import,
+# console Windows cp1252 sẽ vỡ tiếng Việt nếu chưa đổi encoding trước.
+from src.agents.voice_graph import voice_agent  # noqa: E402
+from src.services.qa import TranscriptQA  # noqa: E402
 
 DIVIDER = "=" * 60
 
