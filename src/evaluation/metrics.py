@@ -6,6 +6,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 from difflib import SequenceMatcher
+from typing import Any
 
 import jiwer
 
@@ -308,3 +309,135 @@ def rag_citation_metrics(cases: list[dict]) -> dict[str, float | int]:
         "citation_precision": allowed_cited / cited if cited else 0.0,
         "claim_citation_coverage": cited_claims / claims if claims else 0.0,
     }
+
+
+# ============================================================
+# RETRIEVAL EVALUATION
+# ============================================================
+#
+# Hai metric cũ (`query_rewriter_metrics`) chỉ đo câu viết lại có RÕ hơn không.
+# Rõ hơn không đồng nghĩa TÌM ĐÚNG hơn. Phần dưới đo thẳng vào kết quả Retrieval.
+#
+# ID dùng ở đây là `facts.id` (UUID) — đúng thứ `retrieve_facts()` trả về.
+# KHÔNG dùng nhãn [F1]/[F2]: chúng chỉ là số thứ tự hiển thị gán lại theo từng
+# request ở `chat_service.py`, không ổn định giữa hai lần chạy.
+
+
+def _khu_trung_lap(ids: Iterable[Any]) -> list[str]:
+    """Bỏ ID trùng, giữ lần xuất hiện ĐẦU tiên.
+
+    Phải khử TRƯỚC khi cắt Top-K. Nếu không, một ID lặp lại chiếm mất một ô trong K
+    và làm Recall@K tụt xuống một cách giả tạo — lỗi đo, không phải lỗi model.
+    """
+    da_thay: set[str] = set()
+    ket_qua: list[str] = []
+    for item in ids:
+        khoa = str(item)
+        if khoa not in da_thay:
+            da_thay.add(khoa)
+            ket_qua.append(khoa)
+    return ket_qua
+
+
+def retrieval_metrics(
+    gold_relevant_ids: Iterable[Any],
+    retrieved_ids: Iterable[Any],
+    *,
+    k_values: Iterable[int] = (1, 3, 5, 10),
+) -> dict[str, Any]:
+    """Hit@K / Recall@K / MRR cho MỘT case.
+
+    - Hit@K   = 1 nếu Top-K chứa ít nhất một gold id, ngược lại 0.
+    - Recall@K = (số gold id có mặt trong Top-K) / (tổng số gold id).
+    - MRR      = 1 / thứ hạng của gold id ĐẦU TIÊN trong danh sách đã khử trùng lặp;
+                 không tìm thấy gold nào -> 0.0. Tính trên TOÀN danh sách trả về,
+                 không cắt theo K (đúng định nghĩa MRR chuẩn).
+
+    `gold` rỗng -> case KHÔNG hợp lệ (`status="INVALID"`), không chia cho 0 và không
+    được tính vào trung bình. Recall của case rỗng KHÔNG phải 0 — nó là "chưa đo được".
+    """
+    ks = sorted({int(k) for k in k_values})
+    if any(k <= 0 for k in ks):
+        raise ValueError("k_values phải là số nguyên dương")
+
+    gold = {str(item) for item in gold_relevant_ids if str(item).strip()}
+    xep_hang = _khu_trung_lap(retrieved_ids)
+
+    if not gold:
+        return {
+            "status": "INVALID",
+            "reason": "empty_gold",
+            "gold_count": 0,
+            "retrieved_count": len(xep_hang),
+        }
+
+    thu_hang = next((i for i, item in enumerate(xep_hang, start=1) if item in gold), 0)
+    ket_qua: dict[str, Any] = {
+        "status": "OK",
+        "gold_count": len(gold),
+        "retrieved_count": len(xep_hang),
+        "first_relevant_rank": thu_hang,
+        "mrr": 1.0 / thu_hang if thu_hang else 0.0,
+    }
+    for k in ks:
+        top_k = xep_hang[:k]
+        so_trung = sum(1 for item in top_k if item in gold)
+        ket_qua[f"hit_at_{k}"] = float(so_trung > 0)
+        ket_qua[f"recall_at_{k}"] = so_trung / len(gold)
+    return ket_qua
+
+
+def aggregate_retrieval_metrics(
+    case_metrics: list[dict[str, Any]],
+    *,
+    k_values: Iterable[int] = (1, 3, 5, 10),
+) -> dict[str, Any]:
+    """Trung bình theo case. KHÔNG có case hợp lệ nào -> `BLOCKED`, không phải 0.0.
+
+    Đây là điểm khác biệt cố ý so với `eval/results/current/`: một lần chạy thiếu dữ
+    liệu phải nói là thiếu dữ liệu, không được ghi ra 0.0 rồi trông như model trượt.
+    """
+    ks = sorted({int(k) for k in k_values})
+    hop_le = [m for m in case_metrics if m.get("status") == "OK"]
+    khong_hop_le = [m for m in case_metrics if m.get("status") != "OK"]
+
+    if not hop_le:
+        return {
+            "status": "BLOCKED",
+            "reason": "no_valid_case",
+            "case_count": len(case_metrics),
+            "valid_case_count": 0,
+            "invalid_case_count": len(khong_hop_le),
+        }
+
+    def _tb(khoa: str) -> float:
+        return sum(float(m[khoa]) for m in hop_le) / len(hop_le)
+
+    ket_qua: dict[str, Any] = {
+        "status": "OK",
+        "case_count": len(case_metrics),
+        "valid_case_count": len(hop_le),
+        "invalid_case_count": len(khong_hop_le),
+        "mrr": _tb("mrr"),
+    }
+    for k in ks:
+        ket_qua[f"hit_at_{k}"] = _tb(f"hit_at_{k}")
+        ket_qua[f"recall_at_{k}"] = _tb(f"recall_at_{k}")
+    return ket_qua
+
+
+def retrieval_delta(
+    baseline: dict[str, Any],
+    treatment: dict[str, Any],
+    *,
+    k_values: Iterable[int] = (1, 3, 5, 10),
+) -> dict[str, Any]:
+    """`treatment - baseline` trên từng metric. Một bên BLOCKED -> delta cũng BLOCKED."""
+    if baseline.get("status") != "OK" or treatment.get("status") != "OK":
+        return {"status": "BLOCKED", "reason": "missing_side"}
+
+    ket_qua: dict[str, Any] = {"status": "OK", "delta_mrr": treatment["mrr"] - baseline["mrr"]}
+    for k in sorted({int(k) for k in k_values}):
+        ket_qua[f"delta_hit_at_{k}"] = treatment[f"hit_at_{k}"] - baseline[f"hit_at_{k}"]
+        ket_qua[f"delta_recall_at_{k}"] = treatment[f"recall_at_{k}"] - baseline[f"recall_at_{k}"]
+    return ket_qua

@@ -1,0 +1,48 @@
+{
+  "_README": [
+    "VÍ DỤ SCHEMA — KHÔNG PHẢI DỮ LIỆU THẬT.",
+    "evidence_tier ở đây cố tình là 'synthetic_example' nên runner sẽ TỪ CHỐI chạy file này.",
+    "Chỉ file do người gán nhãn, đặt evidence_tier='human_gold', mới được đo.",
+    "Dataset thật đặt ở: data/evaluation/golden_retrieval.json (nằm ngoài git, xem .gitignore:33).",
+    "gold_relevant_ids là facts.id (UUID) — lấy bằng SQL, KHÔNG được để LLM tự sinh."
+  ],
+
+  "evidence_tier": "synthetic_example",
+  "component": "Retrieval",
+  "schema_version": 1,
+
+  "defaults": {
+    "user_id": "00000000-0000-0000-0000-000000000000"
+  },
+
+  "cases": [
+    {
+      "case_id": "qr_001",
+      "conversation_history": [
+        { "role": "user", "content": "Dự án Phoenix tuần này chốt được những gì?" },
+        { "role": "assistant", "content": "Nhóm đã chốt dùng Cloudflare R2 để lưu audio." }
+      ],
+      "original_query": "thế chi phí của nó thì sao?",
+      "gold_relevant_ids": [
+        "11111111-1111-1111-1111-111111111111",
+        "22222222-2222-2222-2222-222222222222"
+      ],
+      "scope": {
+        "conversation_id": "33333333-3333-3333-3333-333333333333"
+      },
+      "note": "Follow-up có đại từ 'nó'. Không viết lại thì retrieval không biết 'nó' = R2."
+    },
+    {
+      "case_id": "qr_002",
+      "conversation_history": [],
+      "original_query": "ngân sách marketing quý này là bao nhiêu",
+      "gold_relevant_ids": [
+        "44444444-4444-4444-4444-444444444444"
+      ],
+      "scope": {
+        "job_id": "55555555-5555-5555-5555-555555555555"
+      },
+      "note": "Câu đã độc lập sẵn. Case đối chứng: QueryRewriter không được làm TỆ đi."
+    }
+  ]
+}
