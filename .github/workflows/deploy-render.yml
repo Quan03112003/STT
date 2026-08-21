@@ -14,7 +14,7 @@ permissions:
   packages: write
 
 jobs:
-  build-and-deploy:
+  build-and-deploy-backend:
     # self-hosted, khong phai ubuntu-latest: runner do GitHub cap bi chan boi
     # spending limit/billing cua org (xem run #1). self-hosted la may rieng cua
     # org, khong tinh phi GitHub Actions — ci.yml cung dang dung runner nay.
@@ -58,3 +58,41 @@ jobs:
         # RENDER_DEPLOY_HOOK_URL: lay tu Render sau khi tao service (Settings -> Deploy Hook).
         # Them vao GitHub: repo Settings -> Secrets and variables -> Actions -> New secret.
         run: curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+
+  build-and-deploy-frontend:
+    # Cung ly do self-hosted nhu job backend o tren.
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set lowercase image ref
+        run: echo "IMAGE=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')-frontend" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Reset to default Docker builder
+        run: docker buildx use default
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          builder: default
+          tags: ${{ env.IMAGE }}:latest,${{ env.IMAGE }}:${{ github.sha }}
+          # NEXT_PUBLIC_API_URL duoc Next.js inline vao JS luc build (khong phai
+          # luc chay container), nen phai truyen o day, khong phai o Render
+          # Environment Variables cua service frontend.
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL || 'https://p-034-latest.onrender.com' }}
+
+      - name: Trigger Render deploy
+        # RENDER_FRONTEND_DEPLOY_HOOK_URL: lay tu Render sau khi tao service
+        # frontend (Settings -> Deploy Hook). Them vao GitHub: repo Settings ->
+        # Secrets and variables -> Actions -> New secret.
+        run: curl -fsS -X POST "${{ secrets.RENDER_FRONTEND_DEPLOY_HOOK_URL }}"

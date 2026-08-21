@@ -1,0 +1,8 @@
+node_modules
+.next
+.env.local
+.env.local.example
+tests
+*.md
+.dockerignore
+Dockerfile
