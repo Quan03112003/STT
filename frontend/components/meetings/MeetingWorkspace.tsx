@@ -1404,7 +1404,7 @@ export function MeetingWorkspace() {
 
       <header className="zoom-header">
         <div className="zoom-header-left">
-          <span className="zoom-brand">🎙️ VinaVoice</span>
+          <span className="zoom-brand">VinaVoice · HTQT</span>
           <span className="zoom-code-pill">{meeting.room_name}</span>
           <button
             type="button"
