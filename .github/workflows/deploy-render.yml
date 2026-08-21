@@ -36,13 +36,22 @@ jobs:
       # KHONG dung docker/setup-buildx-action: no tao 1 builder tam (docker-container
       # driver) roi tu xoa luc cuoi job — tren runner self-hosted nay buoc xoa luon
       # loi ("failed to remove one or more builders", run #2 va #3), lam ca job bao
-      # do du build+push that su da xong. Bo qua buoc nay de build-push-action dung
-      # thang builder "default" co san cua Docker daemon, khong tao/xoa gi them.
+      # do du build+push that su da xong.
+      #
+      # Run #5: bo buoc tren xong lai loi khac ("closing transport... graceful_stop")
+      # - nghi cac builder tam sot lai tu nhung lan xoa loi truoc do khien buildx
+      # tinh co chon nham 1 builder cu/hong lam "current". Ep thang ve builder
+      # "default" (builder goc gan voi Docker daemon, khong phai loai tao/xoa) de
+      # khong con phu thuoc trang thai con sot tren may.
+      - name: Reset to default Docker builder
+        run: docker buildx use default
+
       - name: Build and push image
         uses: docker/build-push-action@v6
         with:
           context: .
           push: true
+          builder: default
           tags: ${{ env.IMAGE }}:latest,${{ env.IMAGE }}:${{ github.sha }}
 
       - name: Trigger Render deploy
