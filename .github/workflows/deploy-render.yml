@@ -1,0 +1,48 @@
+name: Deploy to Render
+
+# Build image tu Dockerfile, day len GHCR (private), roi goi Render Deploy Hook de
+# Render keo image moi ve chay. Dung cach nay vi org chan cai GitHub App cua Render
+# (xem docs deploy trong lich su chat) — Render khong can quyen doc repo qua GitHub App
+# nua, chi can Deploy Hook URL (secret) va (tren Render) mot registry credential de
+# keo duoc image private tu GHCR.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set lowercase image ref
+        # GHCR bat buoc ten repo/image chu thuong; ten org co hoa (AI20K-...).
+        run: echo "IMAGE=ghcr.io/$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE }}:latest,${{ env.IMAGE }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Trigger Render deploy
+        # RENDER_DEPLOY_HOOK_URL: lay tu Render sau khi tao service (Settings -> Deploy Hook).
+        # Them vao GitHub: repo Settings -> Secrets and variables -> Actions -> New secret.
+        run: curl -fsS -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"

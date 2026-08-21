@@ -4,7 +4,11 @@ FROM python:3.11-slim AS builder
 WORKDIR /app
 
 COPY requirements.txt .
-RUN pip install --no-cache-dir --user -r requirements.txt
+# torch: cai ban CPU-only truoc (khong co GPU tren Render/GitHub Actions runner).
+# requirements.txt van ghi "torch>=2.2.0" nhung pip thay ban CPU da thoa dieu kien
+# nen se khong cai de len ban CUDA (nang hon vai GB, khong dung duoc o day).
+RUN pip install --no-cache-dir --user torch --index-url https://download.pytorch.org/whl/cpu \
+    && pip install --no-cache-dir --user -r requirements.txt
 
 # ---- Stage 2: Production ----
 FROM python:3.11-slim
