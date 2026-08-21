@@ -15,7 +15,10 @@ permissions:
 
 jobs:
   build-and-deploy:
-    runs-on: ubuntu-latest
+    # self-hosted, khong phai ubuntu-latest: runner do GitHub cap bi chan boi
+    # spending limit/billing cua org (xem run #1). self-hosted la may rieng cua
+    # org, khong tinh phi GitHub Actions — ci.yml cung dang dung runner nay.
+    runs-on: self-hosted
     steps:
       - uses: actions/checkout@v4
 
