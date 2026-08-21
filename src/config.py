@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     # để mặc định thì RQ giết ngang mọi job dài — xem docs/architecture/11 §1b.
     rq_job_timeout: int = Field(default=7200, ge=60)
     rq_max_retry: int = Field(default=2, ge=0, le=5)
+    # Bật khi deploy 1 service duy nhất (vd. Render free — không có Background Worker
+    # riêng): chạy WorkerCoNhipTim bằng thread nền ngay trong tiến trình web (xem
+    # `lifespan()` ở src/main.py) thay vì `scripts/rq_worker.py` là tiến trình tách biệt.
+    # Đánh đổi: dyno bị restart/scale-to-zero giữa chừng sẽ giết job đang chạy dở — xem
+    # docs/architecture/12-tien-do-du-an.md §1. KHÔNG bật ở nơi có worker riêng.
+    run_worker_in_process: bool = False
 
     mic_device_id: int | None = None
 

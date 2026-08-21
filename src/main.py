@@ -9,6 +9,7 @@ File này CHỈ làm 4 việc — đừng viết logic nghiệp vụ hay endpoin
 Chạy: `uvicorn src.main:app --reload` → http://localhost:8000/docs
 """
 
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -42,6 +43,21 @@ async def lifespan(app: FastAPI):
             "Bật bằng: docker compose up -d redis",
             settings.redis_url,
         )
+
+    # Chỉ dùng khi deploy 1 service duy nhất (vd. Render free, không có Background
+    # Worker riêng) — xem `run_worker_in_process` ở src/config.py. Mặc định tắt: nơi
+    # có worker riêng (`scripts/rq_worker.py` qua dev.sh / Render worker service) thì
+    # KHÔNG bật, kẻo chạy trùng 2 worker cùng nghe 1 queue.
+    if settings.run_worker_in_process:
+        from scripts.rq_worker import run_worker
+
+        logger.warning(
+            "run_worker_in_process=True — chạy RQ worker bằng thread nền trong tiến "
+            "trình web. Job đang xử lý sẽ mất nếu dyno bị restart giữa chừng."
+        )
+        threading.Thread(
+            target=run_worker, kwargs={"burst": False}, daemon=True, name="rq-worker-inproc"
+        ).start()
 
     yield
     logger.info("Shutting down...")

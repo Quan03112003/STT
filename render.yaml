@@ -1,0 +1,72 @@
+# Blueprint cho bản demo free tier — GỘP web + RQ worker vào 1 Web Service duy nhất
+# (`RUN_WORKER_IN_PROCESS=true`, xem src/main.py:lifespan()). Free tier của Render
+# không có Background Worker chạy liên tục nên đây là cách duy nhất chạy free.
+#
+# Đánh đổi đã chấp nhận cho demo: dyno free tự ngủ sau ~15 phút không request và có
+# thể bị Render restart bất kỳ lúc nào — job đang chạy dở khi đó sẽ mất (xem
+# docs/architecture/12-tien-do-du-an.md §1, đúng loại lỗi mà kiến trúc RQ tách worker
+# ban đầu được dựng ra để tránh). Đừng dùng file này cho production thật.
+#
+# Cách dùng: Render Dashboard → New → Blueprint → chọn repo này, nhánh main.
+# Các biến có `sync: false` phải tự điền tay trên dashboard (secret, không nằm trong
+# file này) — đối chiếu với .env.example để biết đủ danh sách.
+
+services:
+  - type: web
+    name: p-034-backend
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    branch: main
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: RUN_WORKER_IN_PROCESS
+        value: "true"
+      # Bắt buộc: Render free không có GPU — nạp PhoWhisper/embedding local sẽ tràn
+      # RAM 512MB. STT/embedding phải chạy qua Modal (đã deploy sẵn, xem modal_app.py).
+      - key: STT_BACKEND
+        value: modal
+      - key: EMBEDDING_BACKEND
+        value: modal
+      - key: MODAL_APP_NAME
+        sync: false
+      - key: MODAL_ENVIRONMENT
+        sync: false
+      - key: MODAL_EMBED_APP_NAME
+        sync: false
+      # Redis: free tier Key Value của Render bị giới hạn/hay evict — khuyến nghị
+      # dùng Upstash free (serverless, không tự ngủ) rồi dán connection string vào đây.
+      - key: REDIS_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: LLM_PROVIDER
+        value: openai
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_BASE_URL
+        value: https://api.deepseek.com
+      - key: MODEL_NAME
+        value: deepseek-chat
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false

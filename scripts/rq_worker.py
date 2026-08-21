@@ -105,11 +105,13 @@ class WorkerCoNhipTim(SimpleWorker):
         return SONG_THEM_GIAY
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description="Worker RQ cho hàng đợi audio")
-    ap.add_argument("--burst", action="store_true", help="Làm hết job đang chờ rồi thoát")
-    args = ap.parse_args()
+def run_worker(burst: bool = False) -> int:
+    """Chạy `WorkerCoNhipTim` cho tới khi bị ngắt (hoặc hết job nếu `burst=True`).
 
+    Tách khỏi `main()` để dùng lại được từ nơi khác ngoài CLI — vd. thread nền trong
+    `src/main.py` khi `settings.run_worker_in_process=True` (deploy 1 service, không
+    có Background Worker riêng).
+    """
     setup_logging()
     settings = get_settings()
 
@@ -140,8 +142,15 @@ def main() -> int:
         )
 
     worker = WorkerCoNhipTim([get_queue()], connection=get_redis())
-    worker.work(burst=args.burst, with_scheduler=DUNG_SCHEDULER)
+    worker.work(burst=burst, with_scheduler=DUNG_SCHEDULER)
     return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Worker RQ cho hàng đợi audio")
+    ap.add_argument("--burst", action="store_true", help="Làm hết job đang chờ rồi thoát")
+    args = ap.parse_args()
+    return run_worker(burst=args.burst)
 
 
 if __name__ == "__main__":
