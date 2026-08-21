@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { Icon } from "@/components/ui/Icon";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { Scene3D } from "@/components/visual/Scene3D";
 import { useDashboard } from "@/hooks/useDashboard";
 
 import type {
@@ -358,29 +359,7 @@ export function UserDashboard() {
 
 
         <div className="hero-art">
-
-          <div className="sound-disc">
-            <Icon
-              name="audio"
-              size={32}
-            />
-
-            {Array
-              .from({
-                length: 18,
-              })
-              .map((_, i) => (
-                <span
-                  key={i}
-                  style={{
-                    transform:
-                      `rotate(${i * 20}deg) translateY(-72px)`,
-                    height:
-                      `${12 + (i % 5) * 7}px`,
-                  }}
-                />
-              ))}
-          </div>
+          <Scene3D kind="workspace" />
 
 
           <div className="floating-note note-one">

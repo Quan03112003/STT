@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { BrandMark } from "@/components/brand/BrandMark";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { logout as endSession, useSession } from "@/hooks/useAuth";
 import { api, ApiError, USE_MOCK_AUTH } from "@/lib/api";
@@ -203,15 +204,15 @@ export function AppShell({
           <Link
             className="brand"
             href={role === "admin" ? "/admin" : "/dashboard"}
-            title={sidebarCollapsed ? "VinaVoice" : undefined}
+            title={sidebarCollapsed ? "VinaVoice — HTQT" : undefined}
           >
             <span className="brand-mark">
-              <Icon name="sparkles" size={20} />
+              <BrandMark size={22} />
             </span>
 
             <span className="brand-copy">
               <b>VinaVoice</b>
-              <small>AI workspace</small>
+              <small>Hùng · Tiến · Quân · Thắng</small>
             </span>
           </Link>
 
@@ -273,6 +274,7 @@ export function AppShell({
                 href={item.href}
                 className={cx(
                   "nav-item",
+                  `nav-ico-${item.icon}`,
                   active && "nav-item-active",
                 )}
                 title={sidebarCollapsed ? item.label : undefined}

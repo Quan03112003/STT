@@ -122,18 +122,18 @@ export async function refreshSession(): Promise<boolean> {
   if (dangLamMoiPhien) return dangLamMoiPhien;
 
   dangLamMoiPhien = (async () => {
-    try {
-      const response = await rawFetch("/api/v1/auth/refresh", { method: "POST" });
-      if (!response.ok) {
-        authStore.clear();
-        return false;
-      }
-      const data = (await response.json()) as AuthResponse;
-      authStore.set(data.access_token, data.user);
-      return true;
-    } catch {
+  try {
+    const response = await rawFetch("/api/v1/auth/refresh", { method: "POST" });
+    if (!response.ok) {
       authStore.clear();
       return false;
+    }
+    const data = (await response.json()) as AuthResponse;
+    authStore.set(data.access_token, data.user);
+    return true;
+  } catch {
+    authStore.clear();
+    return false;
     }
   })();
 

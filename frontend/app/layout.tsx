@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import "./theme-3d.css";
 
 export const metadata: Metadata = {
   title: "VinaVoice — AI Workspace",
