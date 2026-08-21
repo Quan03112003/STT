@@ -15,15 +15,18 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Copy installed packages from builder
-COPY --from=builder /root/.local /root/.local
-ENV PATH=/root/.local/bin:$PATH
-
-# Security: run as non-root user
+# Security: run as non-root user. Tao truoc buoc COPY ben duoi vi --chown can
+# user da ton tai.
 RUN useradd -m appuser
 
+# Copy installed packages from builder vao thu muc nha cua appuser (KHONG phai
+# /root/.local): /root mac dinh permission 700, appuser khong doc noi nen
+# uvicorn se bao "Permission denied" du file van ton tai (da gap that khi deploy).
+COPY --from=builder --chown=appuser:appuser /root/.local /home/appuser/.local
+ENV PATH=/home/appuser/.local/bin:$PATH
+
 # Copy application code
-COPY . .
+COPY --chown=appuser:appuser . .
 
 # Create data directory with correct ownership
 RUN mkdir -p /app/data && chown -R appuser:appuser /app
