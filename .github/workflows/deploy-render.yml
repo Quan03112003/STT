@@ -42,8 +42,10 @@ jobs:
           context: .
           push: true
           tags: ${{ env.IMAGE }}:latest,${{ env.IMAGE }}:${{ github.sha }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          # KHONG dung cache-from/to: type=gha o day: tren self-hosted, Docker
+          # daemon tai cho da giu layer cache giua cac lan chay roi, cache qua
+          # GitHub la thua va nghi la nguyen nhan buildx builder tam bi vuong
+          # luc don dep ("failed to remove one or more builders", run #2).
 
       - name: Trigger Render deploy
         # RENDER_DEPLOY_HOOK_URL: lay tu Render sau khi tao service (Settings -> Deploy Hook).
