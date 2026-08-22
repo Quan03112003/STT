@@ -63,9 +63,7 @@ class ChatConnectionManager:
         conversation_id: str,
         websocket: WebSocket,
     ) -> None:
-        sockets = self._connections.get(
-            conversation_id
-        )
+        sockets = self._connections.get(conversation_id)
 
         if sockets is None:
             return
@@ -131,6 +129,7 @@ async def create_chat(
         user_id=user.id,
         conversation_id=request.conversation_id,
         job_id=request.job_id,
+        history=request.history,
     )
 
 
@@ -168,9 +167,7 @@ def create_conversation(
         )
 
     if payload.participant_id is None:
-        raise BadRequestError(
-            "Thiếu participant_id"
-        )
+        raise BadRequestError("Thiếu participant_id")
 
     return chat_service.get_or_create_direct_conversation(
         db,
@@ -298,9 +295,7 @@ async def send_voice_message(
         description="Thời lượng file ghi âm theo giây",
     ),
 ) -> MessageResponse:
-    content_type = (
-        audio.content_type or ""
-    ).lower()
+    content_type = (audio.content_type or "").lower()
 
     allowed_content_types = {
         "audio/webm",
@@ -316,30 +311,18 @@ async def send_voice_message(
         1,
     )[0]
 
-    if (
-        content_type not in allowed_content_types
-        and base_content_type
-        not in allowed_content_types
-    ):
-        raise BadRequestError(
-            "Chỉ chấp nhận file audio webm, m4a, mp3 hoặc ogg"
-        )
+    if content_type not in allowed_content_types and base_content_type not in allowed_content_types:
+        raise BadRequestError("Chỉ chấp nhận file audio webm, m4a, mp3 hoặc ogg")
 
-    audio_data = await audio.read(
-        MAX_VOICE_FILE_SIZE + 1
-    )
+    audio_data = await audio.read(MAX_VOICE_FILE_SIZE + 1)
 
     await audio.close()
 
     if not audio_data:
-        raise BadRequestError(
-            "File ghi âm không có dữ liệu"
-        )
+        raise BadRequestError("File ghi âm không có dữ liệu")
 
     if len(audio_data) > MAX_VOICE_FILE_SIZE:
-        raise BadRequestError(
-            "File ghi âm không được vượt quá 15 MB"
-        )
+        raise BadRequestError("File ghi âm không được vượt quá 15 MB")
 
     message = chat_service.create_voice_message(
         db,

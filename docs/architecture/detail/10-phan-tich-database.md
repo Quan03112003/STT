@@ -13,13 +13,13 @@
 
 ## 1. Ba tầng của hệ thống
 
-21 bảng chia làm ba tầng theo mức độ "gia công" của dữ liệu:
+18 bảng chia làm ba tầng theo mức độ "gia công" của dữ liệu:
 
 ```mermaid
 graph TB
     L1["<b>TẦNG 1 — DANH TÍNH</b><br/>ai là ai, ai được xem gì<br/><i>users · oauth_accounts · refresh_tokens<br/>conversations · conversation_members · meeting_participants</i>"]
     L2["<b>TẦNG 2 — NỘI DUNG THÔ</b><br/>người dùng tạo ra, chưa qua AI<br/><i>messages · audio_jobs · transcript_segments<br/>meetings · meeting_notes</i>"]
-    L3["<b>TẦNG 3 — HIỂU BIẾT</b><br/>AI sinh ra từ tầng 2<br/><i>summary_items · citations · facts<br/>audio_highlights · message_summaries · plans</i>"]
+    L3["<b>TẦNG 3 — HIỂU BIẾT</b><br/>AI sinh ra từ tầng 2<br/><i>summary_items · citations · facts<br/>audio_highlights · message_summaries</i>"]
 
     L1 --> L2 --> L3
     L3 -.->|"trích dẫn ngược về nguồn"| L2
@@ -204,27 +204,6 @@ Quan hệ **1-1** với `users` (PK chính là `user_id`). Dùng ở bước Per
 
 ---
 
-## 6. Lập kế hoạch
-
-### `plans`
-| Cột | Vai trò |
-|---|---|
-| `status` | `draft` khi AI vừa đề xuất → `approved` sau khi người duyệt |
-
-> AI **luôn** tạo ở `draft`. Không tự động hoá hoàn toàn — người dùng phải xem và sửa trước.
-
-### `plan_items`
-Từng đầu việc. `order_index` để render đúng thứ tự, `is_done` để tick hoàn thành.
-
-### `plan_sources`
-Truy vết **AI dựa vào đâu để đề xuất kế hoạch này**. Cũng là quan hệ đa hình
-(`source_type` + `source_id` → `audio_jobs` hoặc `messages`).
-
-> Cùng ý tưởng với `citations` nhưng ở mức thô hơn: `plan_sources` chỉ ghi "dựa vào cuộc họp
-> nào", `citations` ghi "dựa vào câu nào, giây thứ mấy".
-
----
-
 ## 7. Meeting *(schema tạm)*
 
 ### `meetings`
@@ -264,7 +243,7 @@ Mảnh note AI sinh **ngay trong lúc họp**, xếp theo dòng thời gian.
 | **1 — nhiều** | `audio_jobs` → `transcript_segments` | Cột FK ở bảng "nhiều" |
 | **Nhiều — nhiều** | `users` ↔ `conversations` | Có bảng nối, PK là cặp FK |
 | **1 — 1** | `users` ↔ `user_profiles`, `messages` ↔ `message_summaries` | FK đồng thời là PK, hoặc FK có UNIQUE |
-| **Đa hình** | `citations`, `facts`, `plan_sources`, `usage_logs` | Cặp `*_type` (text) + `*_id` (uuid), **không có FK** |
+| **Đa hình** | `citations`, `facts`, `usage_logs` | Cặp `*_type` (text) + `*_id` (uuid), **không có FK** |
 
 **Về quan hệ đa hình** — đánh đổi cần biết rõ:
 
@@ -293,7 +272,6 @@ graph TB
     E --> H["<b>citations</b><br/>claim=summary_item#3<br/>source=transcript_segment#12<br/>start_ms=271000"]
     F --> H
 
-    F --> I["<b>plans</b> + <b>plan_items</b><br/>khi user bấm 'lập kế hoạch'"]
     F --> J["Chatbot trả lời<br/>'tuần trước chốt gì?'"]
 
     B -.-> K["<b>usage_logs</b><br/>kind=stt, audio_seconds=3600"]

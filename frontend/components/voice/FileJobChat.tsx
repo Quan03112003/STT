@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { RewriteCompare } from "@/components/chat/RewriteCompare";
 import { Icon } from "@/components/ui/Icon";
 import { useAudioSnippet } from "@/hooks/useAudioSnippet";
 import { useChat } from "@/hooks/useChat";
@@ -193,6 +194,13 @@ export function FileJobChat({
                   }`}
                 >
                   <p>{message.content}</p>
+
+                  {!isUser ? (
+                    <RewriteCompare
+                      variants={message.rewrite_variants}
+                      history={message.rewrite_history}
+                    />
+                  ) : null}
 
                   {!isUser && message.citations && message.citations.length > 0 ? (
                     <div className="file-chat-citations">

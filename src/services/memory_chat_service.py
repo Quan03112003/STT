@@ -7,13 +7,14 @@ Khối nhật ký nhét vào `conversation_context` (ô MESSAGES), không sửa 
 from __future__ import annotations
 
 import uuid
+from dataclasses import asdict
 
 from sqlalchemy.orm import Session
 
 from src.agents.formatting import ms_to_mmss
 from src.core.exceptions import ExternalServiceError
 from src.db.enums import FactSourceType
-from src.models.chat import ChatResponse, FactHit
+from src.models.chat import ChatResponse, ChatTurnRequest, FactHit, RewriteVariantResponse
 from src.services import chat_service
 from src.services.memory_profile import ghep_khoi_ho_so, lay_ho_so
 from src.services.memory_rerank import LAY_TRUOC_RERANK, rerank_facts
@@ -33,18 +34,28 @@ async def handle_rag_chat_with_memory(
     *,
     conversation_id: uuid.UUID | None,
     job_id: uuid.UUID | None = None,
+    history: list[ChatTurnRequest] | None = None,
 ) -> ChatResponse:
     """Cùng chữ ký `_handle_rag_chat`. `job_id` vẫn loại trừ lịch sử hội thoại."""
+    # Hook này THAY THẾ `_handle_rag_chat` lúc runtime (memory_install), nên mọi thứ
+    # `_handle_rag_chat` làm cho QueryRewriter đều phải lặp lại đúng ở đây — nếu không thì
+    # bản chạy thật im lặng mất tính năng trong khi bản gốc trông vẫn đúng.
+    lich_su_client = chat_service._lich_su_tu_client(history)
     if job_id is not None:
         chat_service.lay_audio_job_trong_hoi_thoai(db, user_id, job_id)
-        history = ""
+        lich_su = lich_su_client
     elif conversation_id is not None:
         chat_service._get_conversation_for_user(db, user_id, conversation_id)
-        history = chat_service._lich_su_ngan(db, conversation_id)
+        lich_su = lich_su_client or chat_service._lich_su_ngan(db, conversation_id)
     else:
-        history = ""
+        lich_su = lich_su_client
 
-    rewritten = await chat_service.rewrite_query(message, history)
+    rewrite_variants: list[RewriteVariantResponse] = []
+    if chat_service.get_settings().query_rewriter_compare:
+        rewritten, variants = await chat_service.rewrite_query_compare(message, lich_su)
+        rewrite_variants = [RewriteVariantResponse(**asdict(v)) for v in variants]
+    else:
+        rewritten = await chat_service.rewrite_query(message, lich_su)
     kind = phan_loai_ngu_canh(
         rewritten or message,
         job_id=job_id,
@@ -78,9 +89,7 @@ async def handle_rag_chat_with_memory(
         )
         khoi_epi = ghep_khoi_episodic(tom, cua)
         if khoi_epi:
-            conversation_context = (
-                f"{conversation_context}\n\n{khoi_epi}" if conversation_context else khoi_epi
-            )
+            conversation_context = f"{conversation_context}\n\n{khoi_epi}" if conversation_context else khoi_epi
 
     mocs = chat_service._moc_audio_theo_fact(db, [h.id for h in hits])
     citation_theo_fact = chat_service._lay_citation_theo_fact(db, [h.id for h in hits])
@@ -102,18 +111,16 @@ async def handle_rag_chat_with_memory(
 
     if not hits and not conversation_context:
         return ChatResponse(
-            response=(
-                chat_service.KHONG_CO_FACT_FILE if job_id is not None else chat_service.KHONG_CO_FACT
-            ),
+            response=(chat_service.KHONG_CO_FACT_FILE if job_id is not None else chat_service.KHONG_CO_FACT),
             analysis=analysis,
             citations=[],
+            rewrite_variants=rewrite_variants,
+            rewrite_history=lich_su,
         )
 
     khoi_ho_so = ghep_khoi_ho_so(lay_ho_so(db, user_id))
     if khoi_ho_so:
-        conversation_context = (
-            f"{conversation_context}\n\n{khoi_ho_so}" if conversation_context else khoi_ho_so
-        )
+        conversation_context = f"{conversation_context}\n\n{khoi_ho_so}" if conversation_context else khoi_ho_so
         analysis += "; profile=1"
 
     lines = []
@@ -132,4 +139,10 @@ async def handle_rag_chat_with_memory(
     except Exception as exc:
         raise ExternalServiceError(f"Agent xử lý thất bại: {exc}") from exc
 
-    return ChatResponse(response=response, analysis=analysis, citations=citations)
+    return ChatResponse(
+        response=response,
+        analysis=analysis,
+        citations=citations,
+        rewrite_variants=rewrite_variants,
+        rewrite_history=lich_su,
+    )

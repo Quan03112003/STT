@@ -692,32 +692,6 @@ export function UserDashboard() {
             />
           </Link>
 
-
-          <Link
-            href="/dashboard/plans"
-            className="quick-link"
-          >
-            <span>
-              <Icon name="calendar" />
-            </span>
-
-            <div>
-              <b>
-                Kế hoạch của tôi
-              </b>
-
-              <small>
-                Lên lịch theo tuần
-                và tháng
-              </small>
-            </div>
-
-            <Icon
-              name="arrow"
-              size={17}
-            />
-          </Link>
-
         </aside>
 
       </section>

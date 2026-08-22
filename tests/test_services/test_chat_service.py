@@ -186,9 +186,7 @@ async def test_handle_chat_job_id_khong_thuoc_ve_user_tra_404(db_session, monkey
     db_session.add_all([owner, khac])
     db_session.commit()
 
-    job = AudioJob(
-        user_id=owner.id, title="J", status=AudioJobStatus.DONE, source_object_key="audio/x.mp3"
-    )
+    job = AudioJob(user_id=owner.id, title="J", status=AudioJobStatus.DONE, source_object_key="audio/x.mp3")
     db_session.add(job)
     db_session.commit()
 
@@ -198,9 +196,7 @@ async def test_handle_chat_job_id_khong_thuoc_ve_user_tra_404(db_session, monkey
     monkeypatch.setattr(chat_service, "retrieve_facts", khong_duoc_goi)
 
     with pytest.raises(NotFoundError):
-        await chat_service.handle_chat(
-            "file này chốt gì?", db=db_session, user_id=khac.id, job_id=job.id
-        )
+        await chat_service.handle_chat("file này chốt gì?", db=db_session, user_id=khac.id, job_id=job.id)
 
 
 @pytest.mark.asyncio
@@ -209,9 +205,7 @@ async def test_handle_chat_job_id_chi_dung_fact_cua_file_do(db_session, monkeypa
     db_session.add(owner)
     db_session.commit()
 
-    job = AudioJob(
-        user_id=owner.id, title="J", status=AudioJobStatus.DONE, source_object_key="audio/x.mp3"
-    )
+    job = AudioJob(user_id=owner.id, title="J", status=AudioJobStatus.DONE, source_object_key="audio/x.mp3")
     db_session.add(job)
     db_session.commit()
 
@@ -228,9 +222,7 @@ async def test_handle_chat_job_id_chi_dung_fact_cua_file_do(db_session, monkeypa
     monkeypatch.setattr(chat_service, "rewrite_query", rw)
     monkeypatch.setattr(chat_service, "retrieve_facts", gia_lap_retrieve)
 
-    result = await chat_service.handle_chat(
-        "file này chốt gì?", db=db_session, user_id=owner.id, job_id=job.id
-    )
+    result = await chat_service.handle_chat("file này chốt gì?", db=db_session, user_id=owner.id, job_id=job.id)
 
     assert goi_voi_job_id == [job.id]
     assert "Chưa có sự kiện" in result.response
@@ -244,15 +236,11 @@ async def test_handle_chat_tra_ve_audio_job_id_va_citation_de_nghe_lai(db_sessio
     db_session.add(user)
     db_session.commit()
 
-    job = AudioJob(
-        user_id=user.id, title="J", status=AudioJobStatus.DONE, source_object_key="audio/x.mp3"
-    )
+    job = AudioJob(user_id=user.id, title="J", status=AudioJobStatus.DONE, source_object_key="audio/x.mp3")
     db_session.add(job)
     db_session.flush()
 
-    seg = TranscriptSegment(
-        job_id=job.id, start_ms=1000, end_ms=5000, text_raw="chốt dùng DeepSeek nhé mọi người"
-    )
+    seg = TranscriptSegment(job_id=job.id, start_ms=1000, end_ms=5000, text_raw="chốt dùng DeepSeek nhé mọi người")
     db_session.add(seg)
     db_session.flush()
 
@@ -288,9 +276,7 @@ async def test_handle_chat_tra_ve_audio_job_id_va_citation_de_nghe_lai(db_sessio
     monkeypatch.setattr(chat_service, "rewrite_query", rw)
     monkeypatch.setattr(chat_service, "generate_rag_answer", tra_loi)
 
-    result = await chat_service.handle_chat(
-        "chốt gì vậy?", db=db_session, user_id=user.id, job_id=job.id
-    )
+    result = await chat_service.handle_chat("chốt gì vậy?", db=db_session, user_id=user.id, job_id=job.id)
 
     assert len(result.citations) == 1
     hit = result.citations[0]
@@ -311,10 +297,16 @@ def test_get_or_create_direct_conversation_reuses_existing_one(db_session):
     existing_conversation = Conversation(type=ConversationType.DIRECT, created_by=user_a.id)
     db_session.add(existing_conversation)
     db_session.flush()
-    db_session.add_all([
-        ConversationMember(conversation_id=existing_conversation.id, user_id=user_a.id, joined_at=datetime.now(UTC)),
-        ConversationMember(conversation_id=existing_conversation.id, user_id=user_b.id, joined_at=datetime.now(UTC)),
-    ])
+    db_session.add_all(
+        [
+            ConversationMember(
+                conversation_id=existing_conversation.id, user_id=user_a.id, joined_at=datetime.now(UTC)
+            ),
+            ConversationMember(
+                conversation_id=existing_conversation.id, user_id=user_b.id, joined_at=datetime.now(UTC)
+            ),
+        ]
+    )
     db_session.commit()
 
     result = chat_service.get_or_create_direct_conversation(db_session, user_a.id, user_b.id)
@@ -360,12 +352,20 @@ def test_group_creator_can_add_and_remove_member(db_session):
     db_session.add(group)
     db_session.flush()
     now = datetime.now(UTC)
-    db_session.add_all([ConversationMember(conversation_id=group.id, user_id=creator.id, joined_at=now), ConversationMember(conversation_id=group.id, user_id=member.id, joined_at=now)])
+    db_session.add_all(
+        [
+            ConversationMember(conversation_id=group.id, user_id=creator.id, joined_at=now),
+            ConversationMember(conversation_id=group.id, user_id=member.id, joined_at=now),
+        ]
+    )
     db_session.commit()
     result = chat_service.add_group_member(db_session, creator.id, group.id, added.id)
     assert {item.id for item in result.members} == {creator.id, member.id, added.id}
     chat_service.remove_group_member(db_session, creator.id, group.id, added.id)
-    assert {item.id for item in chat_service.get_group_members(db_session, creator.id, group.id).members} == {creator.id, member.id}
+    assert {item.id for item in chat_service.get_group_members(db_session, creator.id, group.id).members} == {
+        creator.id,
+        member.id,
+    }
 
 
 def test_non_creator_cannot_manage_group_members(db_session):
@@ -377,7 +377,12 @@ def test_non_creator_cannot_manage_group_members(db_session):
     db_session.add(group)
     db_session.flush()
     now = datetime.now(UTC)
-    db_session.add_all([ConversationMember(conversation_id=group.id, user_id=creator.id, joined_at=now), ConversationMember(conversation_id=group.id, user_id=member.id, joined_at=now)])
+    db_session.add_all(
+        [
+            ConversationMember(conversation_id=group.id, user_id=creator.id, joined_at=now),
+            ConversationMember(conversation_id=group.id, user_id=member.id, joined_at=now),
+        ]
+    )
     db_session.commit()
     with pytest.raises(ForbiddenError):
         chat_service.remove_group_member(db_session, member.id, group.id, creator.id)

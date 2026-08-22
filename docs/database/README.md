@@ -4,7 +4,7 @@
 > Sơ đồ ER: [`docs/architecture/09-so-do-database.md`](../architecture/detail/09-so-do-database.md) ·
 > Định nghĩa cột dạng bảng tra cứu: [`database.md`](database.md)
 
-**22 bảng / 22 file.**
+**19 bảng / 19 file.**
 
 ## 🔐 Auth
 | Bảng | Vai trò |
@@ -36,13 +36,6 @@
 | [`facts`](facts.md) | ⭐ Bộ nhớ dạng sự kiện, nền của RAG |
 | [`user_profiles`](user_profiles.md) | Hồ sơ cá nhân hoá (chưa dùng) |
 
-## 🗂️ Lập kế hoạch
-| Bảng | Vai trò |
-|---|---|
-| [`plans`](plans.md) | Vỏ kế hoạch — AI luôn tạo ở `draft`, người duyệt mới `approved` |
-| [`plan_items`](plan_items.md) | Từng đầu việc |
-| [`plan_sources`](plan_sources.md) | AI dựa vào đâu mà đề xuất |
-
 ## 📹 Meeting *(Quân đang làm)*
 | Bảng | Vai trò |
 |---|---|
@@ -62,7 +55,7 @@
 
 | Quyết định | Ở đâu | Vì sao |
 |---|---|---|
-| **Quan hệ đa hình, không FK cứng** | `citations`, `facts`, `plan_sources`, `usage_logs` | Thêm nguồn mới không cần migration |
+| **Quan hệ đa hình, không FK cứng** | `citations`, `facts`, `usage_logs` | Thêm nguồn mới không cần migration |
 | **`start_ms`/`end_ms` giữ xuyên suốt** | `transcript_segments`, `citations`, `audio_highlights` | Nền móng của trích dẫn |
 | **Soft delete** | `conversations`, `messages` | Xoá nhầm còn khôi phục |
 | **Lọc quyền trong SQL** | `facts.conversation_id` | Không lọc ở Python — rò rỉ giữa nhóm là lỗi bảo mật |

@@ -23,13 +23,12 @@ Không phải để nghe cho oai. Ba lý do kỹ thuật:
 
 ## 2. Agent nào thuộc module nào
 
-Cả bảy **không phải đều dùng cho việc tóm tắt**:
+Cả sáu **không phải đều dùng cho việc tóm tắt**:
 
 | Module | Agent cần | Số lượng |
 |---|---|---|
 | **Tóm tắt MP3 (5.1)** | Curator → (Analyst ∥ Highlighter) → Critic | **4** |
 | Bộ nhớ / RAG | Fact Extractor *(luồng ghi)*, Retriever *(luồng đọc)* | 2 |
-| Lập kế hoạch (5.3) | Planner | 1 |
 | Cá nhân hoá | Personalizer | 1 |
 
 Hai chỗ hay nhầm:
@@ -68,7 +67,6 @@ graph TB
     CRIT --> W["Ghi DB:<br/>summary · facts · citations · highlights"]
     W --> MEM[("Bộ nhớ tổ chức")]
 
-    MEM --> PL["📋 <b>Planner</b><br/>gom fact nhiều nguồn<br/>→ plans (status=draft)"]
     MEM --> PZ["👤 <b>Personalizer</b><br/>lọc theo owner_user_id<br/>→ bản tóm tắt riêng"]
     MEM --> RE["🔎 <b>Retriever</b><br/>phục vụ chatbot & AI nhóm"]
 ```
@@ -84,7 +82,6 @@ graph TB
 | **Analyst** | N segment đã đánh số | `Summary` | Song song với Extractor |
 | **Highlighter** | facts + segments | `list[Highlight]` | Song song |
 | **Critic** | output + segment gốc | `CritiqueResult` | Sau cả ba |
-| **Planner** | facts truy hồi được | `Plan` | Người dùng bấm "lập kế hoạch" |
 | **Personalizer** | facts + `user_profiles` | `str` | Người dùng mở tóm tắt |
 | **Retriever** | câu hỏi | `list[RetrievedFact]` | Mỗi lượt chat |
 

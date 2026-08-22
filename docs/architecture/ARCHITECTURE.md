@@ -11,7 +11,7 @@
 
 Nền tảng họp & nhắn tin có AI hỗ trợ. Người dùng đưa vào **âm thanh** (file ghi âm, tin nhắn
 thoại, cuộc họp trực tuyến), hệ thống trả lại **bản tóm tắt mà mọi ý đều chỉ được ra nguồn**,
-đồng thời tích luỹ dần một **bộ nhớ tổ chức** để trả lời câu hỏi và lập kế hoạch về sau.
+đồng thời tích luỹ dần một **bộ nhớ tổ chức** để trả lời câu hỏi về sau.
 
 ---
 
@@ -130,7 +130,7 @@ một chatbot chậm không dùng được.
 | | **Tiến** — tầng tiếng nói | **Hùng** — tầng hiểu |
 |---|---|---|
 | Đầu vào | File audio | `transcript_segments` |
-| Đầu ra | `text_raw` + **timestamp** | `summary`, `facts`, `citations`, `plans` |
+| Đầu ra | `text_raw` + **timestamp** | `summary`, `facts`, `citations` |
 | Đo bằng | WER trên ViMD | % claim có trích dẫn, recall truy hồi |
 | Phụ thuộc nhau | **Không** — hai bên làm song song được |
 
@@ -186,7 +186,7 @@ Sắp theo thứ tự nên đọc — tổng quan trước, chi tiết sau.
 | Tài liệu | Nội dung |
 |---|---|
 | [.claude/claude.md](../../.claude/claude.md) | Phạm vi Phase 1, quyết định hạ tầng đã chốt |
-| [database.md](../database/database.md) | Định nghĩa cột đầy đủ của cả 21 bảng |
+| [database.md](../database/database.md) | Định nghĩa cột đầy đủ của cả 18 bảng |
 | [README.md](../../README.md) | Cài đặt, chạy dự án |
 
 ---
@@ -196,6 +196,6 @@ Sắp theo thứ tự nên đọc — tổng quan trước, chi tiết sau.
 Audio qua **tầng tiếng nói của Tiến** → transcript **có timestamp**. Transcript qua **tầng
 hiểu của Hùng** — Curator → (Fact Extractor ∥ Analyst ∥ Highlighter) → **Critic** — thành
 tóm tắt **mọi ý đều chỉ được ra nguồn**, cộng một **bộ nhớ tổ chức** dạng sự kiện. RAG lai
-truy hồi trên bộ nhớ đó để phục vụ chatbot, lập kế hoạch, tóm tắt cá nhân hoá.
+truy hồi trên bộ nhớ đó để phục vụ chatbot và tóm tắt cá nhân hoá.
 
 Khác biệt không nằm ở dùng model nào, mà ở chỗ **mọi câu AI nói ra đều chỉ được nguồn**.
