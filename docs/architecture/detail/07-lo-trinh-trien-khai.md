@@ -226,7 +226,6 @@ bắt được phần lớn lỗi. Chỉ tầng 3 gọi LLM.
 
 | | Việc | Ghi chú |
 |---|---|---|
-| 11 | Planner + UI duyệt kế hoạch | `status=draft`, người duyệt mới thành `approved` |
 | 12 | Personalizer | Lọc `facts.owner_user_id` — hạ tầng đã có |
 | 13 | Meeting realtime + nhãn người nói | LiveKit per-track ([chi tiết](03-trich-dan-nguon.md)) |
 

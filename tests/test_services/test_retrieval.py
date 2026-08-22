@@ -49,9 +49,7 @@ def test_retrieve_khong_lo_fact_nguoi_khac(db_session):
     conv = Conversation(type=ConversationType.GROUP, name="nhóm Bob", created_by=bob.id)
     db_session.add(conv)
     db_session.flush()
-    db_session.add(
-        ConversationMember(conversation_id=conv.id, user_id=bob.id, joined_at=datetime.now(UTC))
-    )
+    db_session.add(ConversationMember(conversation_id=conv.id, user_id=bob.id, joined_at=datetime.now(UTC)))
 
     fact_alice = Fact(
         type=FactType.DECISION,
@@ -83,9 +81,7 @@ def test_retrieve_khong_lo_fact_nguoi_khac(db_session):
     assert cua_eve_modal == []
 
     # Lọc conversation_id: Alice không phải thành viên → không thấy fact nhóm Bob
-    cua_alice_nhom = retrieve_facts(
-        db_session, alice.id, "Modal", conversation_id=conv.id
-    )
+    cua_alice_nhom = retrieve_facts(db_session, alice.id, "Modal", conversation_id=conv.id)
     assert cua_alice_nhom == []
 
 
@@ -106,9 +102,7 @@ def test_retrieve_trong_hoi_thoai_chi_thay_fact_da_gan_dung_scope(db_session):
     conv = Conversation(type=ConversationType.DIRECT, created_by=alice.id)
     db_session.add(conv)
     db_session.flush()
-    db_session.add(
-        ConversationMember(conversation_id=conv.id, user_id=alice.id, joined_at=datetime.now(UTC))
-    )
+    db_session.add(ConversationMember(conversation_id=conv.id, user_id=alice.id, joined_at=datetime.now(UTC)))
     fact_ngoai = Fact(
         type=FactType.DECISION,
         content="File ngoài chat chốt dùng Modal",
@@ -289,9 +283,7 @@ def test_fallback_like_them_tu_khong_lien_quan_khong_mat_ket_qua(db_session):
     db_session.commit()
 
     ngan = retrieve_facts(db_session, alice.id, "màn hình lịch sử cảm biến", job_id=job.id)
-    dai = retrieve_facts(
-        db_session, alice.id, "giải thích lại Màn hình lịch sử cảm biến", job_id=job.id
-    )
+    dai = retrieve_facts(db_session, alice.id, "giải thích lại Màn hình lịch sử cảm biến", job_id=job.id)
 
     assert len(ngan) == 1
     assert len(dai) == 1, "thêm 'giải thích lại' (không liên quan nội dung) không được làm mất kết quả"

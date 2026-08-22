@@ -29,10 +29,9 @@
 1. 🔐 Auth → `users`, `oauth_accounts`, `refresh_tokens`
 2. 💬 Nhắn tin → `conversations`, `conversation_members`, `messages`, `message_summaries`
 3. 🎙️ Tóm tắt MP3 → `audio_jobs`, `transcript_segments`, `audio_highlights`
-4. 🗂️ Lập kế hoạch → `plans`, `plan_items`, `plan_sources`
-5. 📹 Meeting *(Quân đang làm)* → `meetings`, `meeting_participants`, `meeting_notes`, `meeting_messages`
-6. 🔎 Vận hành → `usage_logs` *(cross-cutting)*
-7. 🧠 **Bộ nhớ AI** → `summary_items`, `citations`, `facts`, `user_profiles` — xem [§6.6](#66--module-bộ-nhớ-ai-trích-dẫn--rag)
+4. 📹 Meeting *(Quân đang làm)* → `meetings`, `meeting_participants`, `meeting_notes`, `meeting_messages`
+5. 🔎 Vận hành → `usage_logs` *(cross-cutting)*
+6. 🧠 **Bộ nhớ AI** → `summary_items`, `citations`, `facts`, `user_profiles` — xem [§6.6](#66--module-bộ-nhớ-ai-trích-dẫn--rag)
 
 ---
 
@@ -52,10 +51,6 @@ erDiagram
     USERS ||--o{ AUDIO_JOBS : "upload"
     AUDIO_JOBS ||--o{ TRANSCRIPT_SEGMENTS : "chia đoạn"
     AUDIO_JOBS ||--o{ AUDIO_HIGHLIGHTS : "cắt highlight"
-
-    USERS ||--o{ PLANS : "sở hữu"
-    PLANS ||--o{ PLAN_ITEMS : "gồm việc"
-    PLANS ||--o{ PLAN_SOURCES : "nguồn dữ liệu"
 
     USERS ||--o{ MEETINGS : "chủ trì"
     MEETINGS ||--o{ MEETING_PARTICIPANTS : "có"
@@ -447,41 +442,6 @@ Xử lý **bất đồng bộ** (Celery/RQ). `audio_jobs` là 1 "job", trạng t
 
 ---
 
-## 5. 🗂️ Module Lập kế hoạch AI
-
-AI đề xuất kế hoạch từ dữ liệu **đã có** (tóm tắt MP3 + tin nhắn). User xem/sửa trước khi áp dụng → dùng `status = draft | approved`.
-
-### `plans`
-| Cột | Kiểu | Ràng buộc | Ghi chú |
-|---|---|---|---|
-| id | uuid | PK | |
-| user_id | uuid | FK → users, NOT NULL | |
-| title | text | NOT NULL | |
-| status | enum `plan_status` | NOT NULL, default `draft` | `draft`→`approved` |
-| created_at | timestamptz | NOT NULL | |
-| updated_at | timestamptz | NOT NULL | |
-
-### `plan_items` — từng đầu việc trong kế hoạch
-| Cột | Kiểu | Ràng buộc | Ghi chú |
-|---|---|---|---|
-| id | uuid | PK | |
-| plan_id | uuid | FK → plans, NOT NULL | ON DELETE CASCADE |
-| title | text | NOT NULL | |
-| description | text | NULL | |
-| order_index | int | NOT NULL | thứ tự hiển thị |
-| due_date | date | NULL | |
-| is_done | bool | NOT NULL, default false | |
-
-### `plan_sources` — truy vết nguồn dữ liệu AI dựa vào (polymorphic)
-| Cột | Kiểu | Ràng buộc | Ghi chú |
-|---|---|---|---|
-| id | uuid | PK | |
-| plan_id | uuid | FK → plans, NOT NULL | ON DELETE CASCADE |
-| source_type | enum `plan_source_type` | NOT NULL | `audio_job` \| `message` |
-| source_id | uuid | NOT NULL | id ở bảng tương ứng (không đặt FK cứng vì đa hình) |
-
----
-
 ## 6. 📹 Module Meeting (làm SAU CÙNG)
 
 > ⚠️ **Schema đề xuất — CHỐT LẠI khi bắt đầu implement** (phụ thuộc quyết định LiveKit self-host vs Cloud). Đưa vào đây cho đủ bức tranh, có thể chưa tạo migration ở đợt đầu.
@@ -565,7 +525,7 @@ Chỉ **ghi log** mỗi lần gọi STT/LLM để cộng dồn chi phí sau này
 ## 6.6. 🧠 Module Bộ nhớ AI (trích dẫn + RAG)
 
 Bốn bảng phục vụ tầng hiểu: mỗi câu AI nói ra đều **chỉ được về nguồn**, và mọi thứ đã trích
-ra được **tích luỹ lại** để trả lời câu hỏi/lập kế hoạch về sau.
+ra được **tích luỹ lại** để trả lời câu hỏi về sau.
 Thiết kế đầy đủ: [`docs/architecture/`](docs/architecture/).
 
 ### `summary_items` — từng ý trong bản tóm tắt
@@ -648,8 +608,6 @@ Mỗi bản ghi là **1 ý trọn vẹn, tự đứng được** khi tách khỏ
 | `message_sender_role` | `user`, `group_ai`, `assistant_ai` | messages.sender_role |
 | `message_type` | `text`, `voice` | messages.type |
 | `audio_job_status` | `pending`, `processing`, `done`, `error` | audio_jobs.status |
-| `plan_status` | `draft`, `approved` | plans.status |
-| `plan_source_type` | `audio_job`, `message` | plan_sources.source_type |
 | `meeting_status` | `scheduled`, `live`, `ended` | meetings.status |
 | `usage_kind` | `stt`, `llm` | usage_logs.kind |
 | `fact_type` | `decision`, `commitment`, `open_question`, `risk`, `info` | facts.type |
@@ -677,7 +635,6 @@ Mỗi bản ghi là **1 ý trọn vẹn, tự đứng được** khi tách khỏ
 | transcript_segments | (meeting_id, start_ms) | transcript cuộc họp theo dòng thời gian |
 | transcript_segments | CHECK một nguồn | chặn đoạn không thuộc về gì / thuộc cả hai |
 | meeting_messages | (meeting_id, created_at) | tải lịch sử chat trong phòng |
-| plan_items | (plan_id, order_index) | render đúng thứ tự |
 | usage_logs | (user_id, created_at), (kind, created_at) | tổng hợp chi phí |
 | summary_items | (job_id, order_index) | render đúng thứ tự ý tóm tắt |
 | citations | (claim_type, claim_id) | lấy trích dẫn của 1 ý |
@@ -704,7 +661,6 @@ src/db/
     ├── chat.py           # conversations, conversation_members, messages, message_summaries
     ├── audio.py          # audio_jobs, transcript_segments, audio_highlights
     ├── ai_memory.py      # summary_items, citations, facts, user_profiles
-    ├── plan.py           # plans, plan_items, plan_sources
     ├── meeting.py        # meetings, meeting_participants, meeting_notes, meeting_messages
     └── usage.py          # usage_logs
 

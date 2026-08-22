@@ -54,7 +54,6 @@ Chỉ có **hai kho**, ranh giới rất rõ:
 | File voice message | **R2** | `messages.audio_object_key` |
 | Transcript của voice message | Postgres | `messages.content` *(dùng chung cột)* |
 | Tóm tắt riêng 1 tin nhắn | Postgres | `message_summaries.summary_text` |
-| Kế hoạch AI đề xuất | Postgres | `plans` + `plan_items` |
 | Ghi hình cuộc họp (5.4) | **R2** | `meetings` |
 | Log chi phí | Postgres | `usage_logs` |
 
@@ -106,7 +105,7 @@ gốc. Nên UI cần hiện rõ *"Audio gốc đã hết hạn lưu trữ"* thay
 
 ## 5. Schema bổ sung
 
-Bảng hiện có (`transcript_segments`, `messages`, `audio_jobs`, `plans`) giữ nguyên.
+Bảng hiện có (`transcript_segments`, `messages`, `audio_jobs`) giữ nguyên.
 
 ### 5.1 Đã làm — nhãn người nói
 

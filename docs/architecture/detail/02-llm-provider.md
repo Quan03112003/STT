@@ -29,7 +29,7 @@ khác về sau cũng chỉ là đổi 2 biến môi trường.
 | Tác vụ | Model | Vì sao |
 |---|---|---|
 | Curator (sửa chính tả, chấm câu) | `deepseek-chat` | Rẻ, đủ dùng |
-| Fact Extractor, Analyst, Planner | `deepseek-chat` | Cần suy luận nhiều bước |
+| Fact Extractor, Analyst | `deepseek-chat` | Cần suy luận nhiều bước |
 | Critic (kiểm chứng) | `deepseek-chat`, `temperature=0` | Sai ở đây hỏng cả sản phẩm |
 | Embedding | **self-host** | Xem cảnh báo §3 |
 

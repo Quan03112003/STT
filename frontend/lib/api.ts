@@ -4,6 +4,7 @@ import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/ty
 import type {
   ChatMessage,
   ChatResponse,
+  ChatTurn,
   ConversationMembers,
   ConversationSummary,
   VoiceMessageInsight,
@@ -470,13 +471,17 @@ sendVoiceMessage: async (
 
   // KHÔNG gate theo USE_MOCK: /api/v1/chat là endpoint thật, hỗ trợ cả chat chung lẫn
   // chat theo file (job_id) — không giống getContacts/admin/* vẫn thật sự chưa có backend.
-  sendChat: async (message: string, opts?: { jobId?: string; conversationId?: string }): Promise<ChatResponse> =>
+  sendChat: async (
+    message: string,
+    opts?: { jobId?: string; conversationId?: string; history?: ChatTurn[] },
+  ): Promise<ChatResponse> =>
     apiFetch<ChatResponse>("/api/v1/chat", {
       method: "POST",
       body: JSON.stringify({
         message,
         ...(opts?.jobId ? { job_id: opts.jobId } : {}),
         ...(opts?.conversationId ? { conversation_id: opts.conversationId } : {}),
+        ...(opts?.history?.length ? { history: opts.history } : {}),
       }),
     }),
 

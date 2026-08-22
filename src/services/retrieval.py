@@ -118,9 +118,7 @@ def dieu_kien_acl(
         )
         return and_(acl, Fact.needs_review.is_(False))
 
-    hop_thanh_vien = select(ConversationMember.conversation_id).where(
-        ConversationMember.user_id == user_id
-    )
+    hop_thanh_vien = select(ConversationMember.conversation_id).where(ConversationMember.user_id == user_id)
     job_cua_toi = select(AudioJob.id).where(AudioJob.user_id == user_id)
     acl = or_(
         Fact.conversation_id.in_(hop_thanh_vien),
@@ -268,21 +266,25 @@ def _hybrid_postgres(
         LIMIT :k
         """
     )
-    rows = db.execute(
-        sql,
-        {
-            "uid": str(user_id),
-            "conv_id": str(conversation_id) if conversation_id else None,
-            "job_id": str(job_id) if job_id else None,
-            "qvec": vec_literal,
-            "has_vec": has_vec,
-            "q_or": _tsquery_hoac(query),
-            "cand": CANDIDATE_K,
-            "rrf": float(RRF_K),
-            "decay": DECAY_DAYS,
-            "k": limit,
-        },
-    ).mappings().all()
+    rows = (
+        db.execute(
+            sql,
+            {
+                "uid": str(user_id),
+                "conv_id": str(conversation_id) if conversation_id else None,
+                "job_id": str(job_id) if job_id else None,
+                "qvec": vec_literal,
+                "has_vec": has_vec,
+                "q_or": _tsquery_hoac(query),
+                "cand": CANDIDATE_K,
+                "rrf": float(RRF_K),
+                "decay": DECAY_DAYS,
+                "k": limit,
+            },
+        )
+        .mappings()
+        .all()
+    )
     return [_from_mapping(r) for r in rows]
 
 
@@ -334,14 +336,9 @@ def _fallback_like(
 
     for tu in tu_list:
         tu_escaped = _LIKE_META.sub(r"\\\1", tu)
-        dieu_kien_tu.append(
-            Fact.content.ilike(f"%{tu_escaped}%", escape="\\")
-        )
+        dieu_kien_tu.append(Fact.content.ilike(f"%{tu_escaped}%", escape="\\"))
     stmt = (
-        select(Fact)
-        .where(dieu_kien_acl(user_id, conversation_id, job_id))
-        .where(or_(*dieu_kien_tu))
-        .limit(CANDIDATE_K)
+        select(Fact).where(dieu_kien_acl(user_id, conversation_id, job_id)).where(or_(*dieu_kien_tu)).limit(CANDIDATE_K)
     )
     facts = list(db.scalars(stmt).all())
     now = datetime.now(UTC)

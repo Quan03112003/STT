@@ -7,10 +7,10 @@
  * export 1 hàm duy nhất trùng tên file.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiError, api } from "@/lib/api";
-import type { ChatMessage, Message } from "@/types/chat";
+import type { ChatMessage, ChatTurn, Message } from "@/types/chat";
 
 export function useChat(opts?: {
   jobId?: string | null;
@@ -28,9 +28,30 @@ export function useChat(opts?: {
     setError(null);
   }, [jobId, conversationId]);
 
+  /**
+   * Các lượt của CHÍNH panel này để gửi kèm cho QueryRewriter giải đại từ.
+   *
+   * Panel AI không lưu hội thoại của nó xuống DB, nên nếu không gửi lên thì server thấy
+   * lịch sử TRỐNG và mọi câu follow-up ("nó hoạt động thế nào?") sẽ bị trả về nguyên văn.
+   * Đọc từ ref chứ không đưa `messages` vào deps: thêm deps sẽ dựng lại `sendMessage` sau
+   * mỗi lượt, làm hỏng identity mà component đang dựa vào.
+   */
+  const messagesRef = useRef<Message[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
   const sendMessage = useCallback(async (content: string) => {
     const text = content.trim();
     if (!text) return;
+
+    const history: ChatTurn[] = messagesRef.current
+      .filter((message) => (message.content ?? "").trim().length > 0)
+      .slice(-6)
+      .map((message) => ({
+        role: message.sender_role === "user" ? "user" : "ai",
+        content: (message.content ?? "").trim(),
+      }));
 
     setError(null);
     setIsLoading(true);
@@ -58,6 +79,7 @@ export function useChat(opts?: {
       const data = await api.sendChat(text, {
         jobId: jobId ?? undefined,
         conversationId: conversationId ?? undefined,
+        history,
       });
       setMessages((prev) => [
         ...prev,
@@ -77,6 +99,8 @@ export function useChat(opts?: {
           created_at: new Date().toISOString(),
           sender_name: jobId ? "AI file" : "AI Companion",
           citations: data.citations,
+          rewrite_variants: data.rewrite_variants,
+          rewrite_history: data.rewrite_history,
         } satisfies ChatMessage,
       ]);
     } catch (err) {

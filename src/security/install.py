@@ -46,6 +46,11 @@ def _patch_chat() -> None:
 
     async def guarded(message: str, **kwargs):
         assert_safe_prompt(message)
+        # `history` do CLIENT gửi lên và đi thẳng vào prompt của QueryRewriter, nên phải qua
+        # đúng cổng như `message`. Bỏ sót chỗ này là mở lại lỗ injection vừa bịt: chỉ cần
+        # nhét payload vào một lượt lịch sử thay vì vào câu hỏi.
+        for turn in kwargs.get("history") or []:
+            assert_safe_prompt(getattr(turn, "content", "") or "")
         return await original(message, **kwargs)
 
     async def guarded_answer(*args, **kwargs):

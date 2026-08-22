@@ -13,7 +13,6 @@ const userNav: { href: string; label: string; icon: IconName }[] = [
   { href: "/dashboard", label: "Tổng quan", icon: "home" },
   { href: "/dashboard/chat", label: "Nhắn tin", icon: "chat" },
   { href: "/dashboard/summarize", label: "Tóm tắt file", icon: "upload" },
-  { href: "/dashboard/plans", label: "Kế hoạch của tôi", icon: "calendar" },
   { href: "/dashboard/zoom", label: "Phòng họp", icon: "video" },
 ];
 

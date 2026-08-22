@@ -7,9 +7,32 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from src.config import get_settings
 from src.db import Base, models  # noqa: F401  — import `models` để nạp bảng vào Base.metadata
 from src.db.session import get_db
 from src.main import app
+
+
+@pytest.fixture(autouse=True)
+def tat_doi_chieu_rewriter(monkeypatch):
+    """Ghim `QUERY_REWRITER_COMPARE=false` cho MỌI test.
+
+    `Settings` đọc `.env` thật của máy dev. Ai bật cờ đối chiếu ở `.env` để so sánh
+    DeepSeek vs Qwen là lập tức có một loạt test đỏ mà không đụng dòng code nào: nhánh
+    compare không đi qua `chat_service.rewrite_query` nên các monkeypatch đang stub hàm đó
+    bị vượt mặt, và test gọi thẳng LLM thật.
+
+    Ghim luôn backend về `deepseek`: production giờ chạy `modal`, mà test nào lỡ gọi
+    `rewrite_query` không qua monkeypatch sẽ đánh thức nguyên một container GPU trên Modal —
+    chậm, tốn tiền, và đỏ ngay khi CI không có credential Modal.
+
+    Test nào cần khác thì tự `monkeypatch.setenv` rồi `get_settings.cache_clear()`.
+    """
+    monkeypatch.setenv("QUERY_REWRITER_COMPARE", "false")
+    monkeypatch.setenv("QUERY_REWRITER_BACKEND", "deepseek")
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
 
 @pytest_asyncio.fixture

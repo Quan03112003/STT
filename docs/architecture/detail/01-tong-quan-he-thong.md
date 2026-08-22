@@ -18,7 +18,7 @@ graph LR
         CC["transcript_segments<br/><b>start_ms · end_ms</b> · text_raw · text_cleaned"]
     end
     subgraph H["HÙNG — Understanding Layer"]
-        B1["Curator"] --> B2["Fact Extractor"] --> B3["Analyst + Critic"] --> B4["Planner · Personalizer"]
+        B1["Curator"] --> B2["Fact Extractor"] --> B3["Analyst + Critic"] --> B4["Personalizer"]
     end
     A4 --> CC --> B1
 ```
@@ -26,7 +26,7 @@ graph LR
 | | Tiến | Hùng |
 |---|---|---|
 | Đầu vào | file audio | `transcript_segments` |
-| Đầu ra | `text_raw` + **timestamp** | `summary`, `facts`, `citations`, `plans` |
+| Đầu ra | `text_raw` + **timestamp** | `summary`, `facts`, `citations` |
 | Đo bằng | WER trên ViMD | % claim có trích dẫn, recall truy hồi |
 | Phụ thuộc | không | **không** — xem dưới |
 
@@ -103,8 +103,7 @@ graph TB
     MEM --> R3
     R5 --> OUT1["💬 Chatbot bên phải"]
     R5 --> OUT2["👥 AI của nhóm"]
-    R5 --> OUT3["📋 Planner"]
-    R5 --> OUT4["👤 Personalizer"]
+    R5 --> OUT3["👤 Personalizer"]
 ```
 
 | | Luồng GHI | Luồng ĐỌC |
@@ -134,14 +133,13 @@ thứ ở luồng đọc:
 graph LR
     CB["💬 Chatbot bên phải<br/>phạm vi: mọi thứ user được xem"] --> RE
     GA["👥 AI của nhóm<br/>phạm vi: conversation_id đó thôi"] --> RE
-    PL["📋 Planner<br/>phạm vi: facts type=commitment/decision"] --> RE
     PZ["👤 Personalizer<br/>phạm vi: owner_user_id = tôi"] --> RE
 
     RE["<b>Retriever</b><br/>một hàm duy nhất<br/>retrieve(query, scope, k)"]
     RE --> DB[("facts")]
 ```
 
-Bốn nơi tiêu thụ, **một hàm duy nhất** — khác nhau chỉ ở tham số `scope`. Viết một lần, test
+Ba nơi tiêu thụ, **một hàm duy nhất** — khác nhau chỉ ở tham số `scope`. Viết một lần, test
 một lần, sửa lỗi quyền truy cập một lần.
 
 > ⚠️ Đừng để mỗi module tự viết truy vấn riêng. Đó là cách chắc chắn nhất để rò rỉ dữ liệu

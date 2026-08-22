@@ -96,6 +96,24 @@ class Settings(BaseSettings):
     modal_embed_app_name: str = "p034-embed"
     modal_embed_class_name: str = "VietnameseEmbedder"
 
+    # Query Rewriter chạy ở đâu:
+    #   deepseek — gọi OpenRouter/DeepSeek qua function calling (mặc định, đang chạy production)
+    #   modal    — gọi Qwen2.5-7B + LoRA Stage-1 self-host trên Modal (app p034-query-rewriter)
+    # Đây là backend ĐƯỢC DÙNG THẬT: câu viết lại của nó là câu đem đi retrieval.
+    query_rewriter_backend: Literal["deepseek", "modal"] = "deepseek"
+    # Bật để chạy CẢ HAI backend song song mỗi lượt hỏi và trả về cả hai câu viết lại cho UI
+    # đối chiếu. Chỉ backend ở `query_rewriter_backend` mới ảnh hưởng retrieval — cái còn lại
+    # chạy để xem, không đổi kết quả. Bật = tốn thêm 1 lượt gọi model mỗi câu hỏi, nên đây là
+    # công tắc dành cho giai đoạn so sánh, không phải cấu hình production lâu dài.
+    query_rewriter_compare: bool = False
+    modal_rewriter_app_name: str = "p034-query-rewriter"
+    modal_rewriter_class_name: str = "QueryRewriter"
+    # Trần chờ MỖI backend. Ở chế độ so sánh hai backend chạy song song nên câu trả lời phải
+    # chờ cái chậm hơn — chính là trần này khi Modal nguội.
+    # 60s chứ không phải 30s: đo thật trên container nguội ra 26,5s và 30,1s (lần sau timeout
+    # đúng ở mốc 30s). Cold start ~20s trong tài liệu là cận dưới, không phải cận trên.
+    query_rewriter_timeout_sec: float = Field(default=60.0, gt=0, le=180)
+
     # Diarization (sherpa-onnx) — tải bằng scripts/download_diarization_models.ps1
     diarization_segmentation_model: str = (
         "models/diarization/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"
