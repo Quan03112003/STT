@@ -39,7 +39,14 @@ def embed_texts(texts: list[str]) -> list[list[float]] | None:
         try:
             return _embed_modal(texts)
         except Exception as exc:
-            logger.warning("Modal embedding lỗi, thử local: %s", exc)
+            # KHONG fallback sang _embed_local() o day: _tai_model() tu tai
+            # SentenceTransformer (model tieng Viet ~vai tram MB - 1GB+), da gay
+            # OOM that tren Render free tier (512MB) dung luc job dang chay -
+            # dung sap "graceful fallback" lai nang hon ca cai dang tranh. Nguoi
+            # chon embedding_backend=modal la co chu dich (may khong kham noi
+            # local) - Modal loi thi bo qua embedding luon (RAG chay full-text).
+            logger.warning("Modal embedding lỗi, bỏ qua (RAG chạy full-text): %s", exc)
+            return None
     return _embed_local(texts)
 
 
