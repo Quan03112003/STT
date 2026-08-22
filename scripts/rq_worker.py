@@ -105,12 +105,18 @@ class WorkerCoNhipTim(SimpleWorker):
         return SONG_THEM_GIAY
 
 
-def run_worker(burst: bool = False) -> int:
+def run_worker(burst: bool = False, install_signal_handlers: bool = True) -> int:
     """Chạy `WorkerCoNhipTim` cho tới khi bị ngắt (hoặc hết job nếu `burst=True`).
 
     Tách khỏi `main()` để dùng lại được từ nơi khác ngoài CLI — vd. thread nền trong
     `src/main.py` khi `settings.run_worker_in_process=True` (deploy 1 service, không
     có Background Worker riêng).
+
+    `install_signal_handlers=False` BẮT BUỘC khi gọi từ thread nền (không phải main
+    thread): RQ mặc định cài SIGINT/SIGTERM handler lúc `work()`, mà Python chỉ cho
+    cài signal handler ở main thread — gọi từ thread khác sẽ `ValueError` ngay lập
+    tức, thread chết âm thầm, và job nằm hàng đợi mãi không ai xử lý (không có log lỗi
+    rõ ràng vì exception nằm trong thread, không lan lên tiến trình chính).
     """
     setup_logging()
     settings = get_settings()
@@ -142,7 +148,11 @@ def run_worker(burst: bool = False) -> int:
         )
 
     worker = WorkerCoNhipTim([get_queue()], connection=get_redis())
-    worker.work(burst=burst, with_scheduler=DUNG_SCHEDULER)
+    worker.work(
+        burst=burst,
+        with_scheduler=DUNG_SCHEDULER,
+        install_signal_handlers=install_signal_handlers,
+    )
     return 0
 
 
