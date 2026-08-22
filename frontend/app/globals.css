@@ -677,6 +677,64 @@
   color:#888;
 }
 
+.message-focused-voice .message-content{
+  outline:2px solid var(--primary);
+  outline-offset:4px;
+  border-radius:16px;
+}
+
+.summary-action:disabled{
+  color:var(--muted);
+  cursor:not-allowed;
+}
+
+.voice-insight{
+  text-align:left;
+}
+
+.voice-insight-tabs{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:6px;
+}
+
+.voice-insight-tabs button{
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:#fff;
+  padding:8px;
+  font:inherit;
+  cursor:pointer;
+}
+
+.voice-insight-tabs button.active{
+  border-color:var(--primary);
+  background:#f0edff;
+  color:var(--primary);
+  font-weight:700;
+}
+
+.voice-insight-content{
+  max-height:220px;
+  overflow:auto;
+  padding:10px 12px;
+  border-radius:12px;
+  background:#f8f8fb;
+  font-size:13px;
+  line-height:1.5;
+}
+
+.voice-insight-content p{
+  margin:0;
+  color:inherit;
+  white-space:pre-wrap;
+}
+
+.voice-insight-content ol{
+  margin:10px 0 0;
+  padding-left:20px;
+}
+
 .history-item{
   display:flex;
   align-items:center;

@@ -434,6 +434,224 @@ def test_voice_message_tao_audio_job_va_enqueue_phowhisper(db_session, monkeypat
     assert queued == [job.id]
 
 
+def test_recipient_can_read_voice_insight_but_outsider_and_standalone_job_cannot(db_session):
+    owner = User(email="voice-owner@example.com", full_name="Chủ voice", role=UserRole.USER, is_active=True)
+    recipient = User(email="voice-recipient@example.com", full_name="Người nhận", role=UserRole.USER, is_active=True)
+    outsider = User(email="voice-outsider@example.com", full_name="Người ngoài", role=UserRole.USER, is_active=True)
+    db_session.add_all([owner, recipient, outsider])
+    db_session.flush()
+    conversation = Conversation(type=ConversationType.DIRECT, created_by=owner.id)
+    db_session.add(conversation)
+    db_session.flush()
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [
+            ConversationMember(conversation_id=conversation.id, user_id=owner.id, joined_at=now),
+            ConversationMember(conversation_id=conversation.id, user_id=recipient.id, joined_at=now),
+        ]
+    )
+    linked_job = AudioJob(
+        user_id=owner.id,
+        title="Voice trong chat",
+        source_object_key="voice/linked.webm",
+        status=AudioJobStatus.DONE,
+        summary_text="Đã chốt lịch demo.",
+    )
+    standalone_job = AudioJob(
+        user_id=owner.id,
+        title="Voice độc lập",
+        source_object_key="voice/standalone.mp3",
+        status=AudioJobStatus.DONE,
+    )
+    db_session.add_all([linked_job, standalone_job])
+    db_session.flush()
+    message = Message(
+        conversation_id=conversation.id,
+        sender_id=owner.id,
+        sender_role=MessageSenderRole.USER,
+        type=MessageType.VOICE,
+        content="Thứ sáu chúng ta demo.",
+        audio_job_id=linked_job.id,
+    )
+    db_session.add(message)
+    db_session.commit()
+
+    insight = chat_service.get_voice_message_insight(db_session, recipient.id, message.id)
+    assert insight.summary == "Đã chốt lịch demo."
+    assert insight.transcript == "Thứ sáu chúng ta demo."
+    assert insight.can_ask is True
+
+    with pytest.raises(NotFoundError):
+        chat_service.get_voice_message_insight(db_session, outsider.id, message.id)
+    with pytest.raises(NotFoundError):
+        chat_service.lay_audio_job_trong_hoi_thoai(
+            db_session,
+            recipient.id,
+            standalone_job.id,
+        )
+
+
+def test_request_voice_insight_idempotent_and_force_enqueues_once(db_session, monkeypatch):
+    user = User(email="voice-force@example.com", full_name="Voice Force", role=UserRole.USER, is_active=True)
+    db_session.add(user)
+    db_session.flush()
+    conversation = Conversation(type=ConversationType.DIRECT, created_by=user.id)
+    db_session.add(conversation)
+    db_session.flush()
+    db_session.add(
+        ConversationMember(
+            conversation_id=conversation.id,
+            user_id=user.id,
+            joined_at=datetime.now(UTC),
+        )
+    )
+    job = AudioJob(
+        user_id=user.id,
+        title="Voice đã tóm tắt",
+        source_object_key="voice/force.webm",
+        status=AudioJobStatus.DONE,
+        summary_text="Kết quả cũ",
+    )
+    db_session.add(job)
+    db_session.flush()
+    message = Message(
+        conversation_id=conversation.id,
+        sender_id=user.id,
+        sender_role=MessageSenderRole.USER,
+        type=MessageType.VOICE,
+        content="Nội dung voice ngắn",
+        audio_job_id=job.id,
+    )
+    db_session.add(message)
+    db_session.commit()
+
+    queued: list[uuid.UUID] = []
+    monkeypatch.setattr(
+        chat_service,
+        "_enqueue_voice_insight_job",
+        lambda _db, queued_job, _worker: queued.append(queued_job.id),
+    )
+
+    chat_service.request_voice_message_insight(db_session, user.id, message.id)
+    assert queued == []
+
+    chat_service.request_voice_message_insight(
+        db_session,
+        user.id,
+        message.id,
+        force=True,
+    )
+    assert queued == [job.id]
+
+
+def test_voice_job_context_uses_transcript_and_summary_and_is_bounded(db_session):
+    user = User(email="voice-context@example.com", full_name="Voice Context", role=UserRole.USER, is_active=True)
+    db_session.add(user)
+    db_session.flush()
+    conversation = Conversation(type=ConversationType.DIRECT, created_by=user.id)
+    db_session.add(conversation)
+    db_session.flush()
+    job = AudioJob(
+        user_id=user.id,
+        title="Voice ngắn",
+        source_object_key="voice/context.webm",
+        status=AudioJobStatus.DONE,
+        summary_text="Tóm tắt ngắn",
+    )
+    db_session.add(job)
+    db_session.flush()
+    db_session.add(
+        Message(
+            conversation_id=conversation.id,
+            sender_id=user.id,
+            sender_role=MessageSenderRole.USER,
+            type=MessageType.VOICE,
+            content="Bản ghi có thể dùng để hỏi đáp dù không có fact.",
+            audio_job_id=job.id,
+        )
+    )
+    db_session.commit()
+
+    context = chat_service._noi_dung_voice_theo_job(db_session, job.id, max_chars=50)
+
+    assert context.startswith("Tóm tắt voice: Tóm tắt ngắn")
+    assert context.endswith("…")
+    assert len(context) <= 51
+
+
+@pytest.mark.asyncio
+async def test_memory_chat_recipient_can_ask_short_voice_without_facts(
+    db_session,
+    monkeypatch,
+):
+    from src.services import memory_chat_service
+
+    sender = User(email="memory-sender@example.com", full_name="Người gửi", role=UserRole.USER, is_active=True)
+    recipient = User(email="memory-recipient@example.com", full_name="Người nhận", role=UserRole.USER, is_active=True)
+    db_session.add_all([sender, recipient])
+    db_session.flush()
+    conversation = Conversation(type=ConversationType.DIRECT, created_by=sender.id)
+    db_session.add(conversation)
+    db_session.flush()
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [
+            ConversationMember(conversation_id=conversation.id, user_id=sender.id, joined_at=now),
+            ConversationMember(
+                conversation_id=conversation.id,
+                user_id=recipient.id,
+                joined_at=now,
+            ),
+        ]
+    )
+    job = AudioJob(
+        user_id=sender.id,
+        title="Voice bốn giây",
+        source_object_key="voice/short.webm",
+        status=AudioJobStatus.DONE,
+        summary_text=None,
+    )
+    db_session.add(job)
+    db_session.flush()
+    db_session.add(
+        Message(
+            conversation_id=conversation.id,
+            sender_id=sender.id,
+            sender_role=MessageSenderRole.USER,
+            type=MessageType.VOICE,
+            content="Nhớ gửi báo cáo lúc năm giờ.",
+            audio_job_id=job.id,
+        )
+    )
+    db_session.commit()
+
+    async def rewrite(message: str, _history: str = "") -> str:
+        return message
+
+    async def answer(_query: str, facts_text: str, **kwargs) -> str:
+        assert facts_text == ""
+        assert "Nhớ gửi báo cáo lúc năm giờ." in kwargs["conversation_context"]
+        assert kwargs["chi_mot_file"] is True
+        return "Voice nhắc gửi báo cáo lúc năm giờ."
+
+    monkeypatch.setattr(chat_service, "rewrite_query", rewrite)
+    monkeypatch.setattr(chat_service, "retrieve_facts", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(chat_service, "generate_rag_answer", answer)
+    monkeypatch.setattr(memory_chat_service, "phan_loai_ngu_canh", lambda *_args, **_kwargs: "semantic")
+    monkeypatch.setattr(memory_chat_service, "lay_ho_so", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(memory_chat_service, "ghep_khoi_ho_so", lambda _profile: "")
+
+    result = await memory_chat_service.handle_rag_chat_with_memory(
+        db_session,
+        recipient.id,
+        "Voice nhắc gì?",
+        conversation_id=None,
+        job_id=job.id,
+    )
+
+    assert result.response == "Voice nhắc gửi báo cáo lúc năm giờ."
+
+
 @pytest.mark.asyncio
 async def test_chat_chi_dung_noi_dung_conversation_dang_mo(db_session, monkeypatch):
     user = User(email="scope@example.com", full_name="Scope", role=UserRole.USER, is_active=True)

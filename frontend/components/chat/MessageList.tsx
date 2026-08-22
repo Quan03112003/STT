@@ -17,6 +17,8 @@ import type {
 interface Props {
   messages: ChatMessage[];
   conversation: ConversationSummary | null;
+  onOpenInsight: (messageId: string) => void;
+  focusedMessageId: string | null;
 }
 
 interface VoiceMessageProps {
@@ -284,6 +286,8 @@ function VoiceMessage({
 export function MessageList({
   messages,
   conversation,
+  onOpenInsight,
+  focusedMessageId,
 }: Props) {
   const currentUser = authStore.getUser();
 
@@ -359,7 +363,11 @@ export function MessageList({
             key={message.id}
             className={`message ${
               isMine ? "user" : "member"
-            } ${isVoice ? "message-has-voice" : ""}`}
+            } ${isVoice ? "message-has-voice" : ""} ${
+              focusedMessageId === message.id
+                ? "message-focused-voice"
+                : ""
+            }`}
           >
             <div className="message-content">
               <div className="message-top">
@@ -412,6 +420,17 @@ export function MessageList({
                       <p className="message-text">{message.content}</p>
                     </details>
                   ) : null}
+                  <button
+                    type="button"
+                    className="summary-action"
+                    disabled={
+                      message.voice_processing_status === "pending" ||
+                      message.voice_processing_status === "processing"
+                    }
+                    onClick={() => onOpenInsight(message.id)}
+                  >
+                    Tóm tắt voice
+                  </button>
                 </>
               ) : (
                 <>

@@ -95,3 +95,23 @@ export type CreateConversationPayload =
     };
 
 export type Message = ChatMessage;
+
+export interface VoiceSummaryItem {
+  order_index: number;
+  topic: string | null;
+  content: string;
+  confidence: number;
+  citations: CitationItem[];
+}
+
+export interface VoiceMessageInsight {
+  message_id: string;
+  audio_job_id: string;
+  status: "pending" | "processing" | "done" | "error";
+  progress_stage: string | null;
+  transcript: string | null;
+  summary: string | null;
+  summary_items: VoiceSummaryItem[];
+  error: string | null;
+  can_ask: boolean;
+}

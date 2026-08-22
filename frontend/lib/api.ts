@@ -1,7 +1,13 @@
 import { authStore } from "@/lib/authStore";
 import { ApiError, apiErrorFromResponse } from "@/lib/apiError";
 import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/types/auth";
-import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
+import type {
+  ChatMessage,
+  ChatResponse,
+  ConversationMembers,
+  ConversationSummary,
+  VoiceMessageInsight,
+} from "@/types/chat";
 import type {
   AdminDashboardData,
   AdminUser,
@@ -374,12 +380,29 @@ export const api = {
 
   getContractFillDownloadUrl: async (filledDocumentId: string) =>
     apiFetch<FilledDocumentDownload>(`/api/v1/contracts/fill/${filledDocumentId}/download`),
- getConversationMessages: async (
+  getConversationMessages: async (
   conversationId: string,
 ) =>
   apiFetch<ChatMessage[]>(
     `/api/v1/chat/conversations/${conversationId}/messages`,
   ),
+
+  getVoiceInsight: async (messageId: string) =>
+    apiFetch<VoiceMessageInsight>(
+      `/api/v1/chat/messages/${messageId}/voice-insight`,
+    ),
+
+  requestVoiceInsight: async (
+    messageId: string,
+    force = false,
+  ) =>
+    apiFetch<VoiceMessageInsight>(
+      `/api/v1/chat/messages/${messageId}/voice-insight`,
+      {
+        method: "POST",
+        body: JSON.stringify({ force }),
+      },
+    ),
 
 sendConversationMessage: async (
   conversationId: string,
