@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rq import SimpleWorker  # noqa: E402
 from rq.job import Job  # noqa: E402
 from rq.queue import Queue  # noqa: E402
+from rq.timeouts import TimerDeathPenalty  # noqa: E402
 
 from src.config import get_settings  # noqa: E402
 from src.core.logging import setup_logging  # noqa: E402
@@ -155,6 +156,13 @@ def run_worker(burst: bool = False, install_signal_handlers: bool = True) -> int
         # nay thanh no-op cho DUNG instance nay (khong dung chung 1 lop worker
         # subclass cho ca 2 truong hop nen an toan de override tren instance).
         worker._install_signal_handlers = lambda: None  # type: ignore[method-assign]
+        # Cung ly do: death_penalty_class mac dinh (UnixSignalDeathPenalty) dung
+        # SIGALRM de canh timeout MOI JOB - cung chi chay duoc o main thread. Da
+        # gap that: job chay xong roi ValueError ngay o buoc setup_death_penalty(),
+        # RQ tu retry roi lai loi y het, job khong bao gio xong. TimerDeathPenalty
+        # dung threading.Timer + PyThreadState_SetAsyncExc thay vi signal - chay
+        # duoc tu thread bat ky.
+        worker.death_penalty_class = TimerDeathPenalty
     worker.work(burst=burst, with_scheduler=DUNG_SCHEDULER)
     return 0
 
