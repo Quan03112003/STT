@@ -10,6 +10,7 @@ Nguyên tắc:
 """
 import re
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from io import BytesIO
 
@@ -46,6 +47,7 @@ from src.db.models import (
     Conversation,
     ConversationMember,
     Message,
+    SummaryItem,
     TranscriptSegment,
     User,
 )
@@ -57,6 +59,8 @@ from src.models.chat import (
     FactHit,
     MessageResponse,
     SendMessageRequest,
+    VoiceMessageInsightResponse,
+    VoiceSummaryItem,
 )
 from src.models.voice import CitationItem
 from src.queue import get_queue
@@ -107,7 +111,7 @@ async def _handle_rag_chat(
     """`job_id` (chat theo file) loại trừ `conversation_id`: không lịch sử hội thoại để bơm
     vào prompt (mỗi lần hỏi độc lập, đúng UX "chỉ hỏi file này" — không nhớ giữa các lần)."""
     if job_id is not None:
-        _get_audio_job_for_user(db, user_id, job_id)
+        lay_audio_job_trong_hoi_thoai(db, user_id, job_id)
         history = ""
     elif conversation_id is not None:
         _get_conversation_for_user(db, user_id, conversation_id)
@@ -123,11 +127,12 @@ async def _handle_rag_chat(
         conversation_id=conversation_id if job_id is None else None,
         job_id=job_id,
     )
-    conversation_context = (
-        _noi_dung_hoi_thoai(db, conversation_id)
-        if conversation_id is not None and job_id is None
-        else ""
-    )
+    if job_id is not None:
+        conversation_context = _noi_dung_voice_theo_job(db, job_id)
+    elif conversation_id is not None:
+        conversation_context = _noi_dung_hoi_thoai(db, conversation_id)
+    else:
+        conversation_context = ""
 
     mocs = _moc_audio_theo_fact(db, [h.id for h in hits])
     citation_theo_fact = _lay_citation_theo_fact(db, [h.id for h in hits])
@@ -218,6 +223,35 @@ def _noi_dung_hoi_thoai(
         lines.append(line)
         used += len(line) + 1
     return "\n".join(lines)
+
+
+def _noi_dung_voice_theo_job(
+    db: Session,
+    job_id: uuid.UUID,
+    *,
+    max_chars: int = 20_000,
+) -> str:
+    """Bằng chứng giới hạn từ đúng voice message; job độc lập không đi qua nhánh này."""
+    message = db.scalar(
+        select(Message).where(
+            Message.audio_job_id == job_id,
+            Message.type == MessageType.VOICE,
+            Message.deleted_at.is_(None),
+        )
+    )
+    if message is None:
+        return ""
+
+    job = db.get(AudioJob, job_id)
+    parts: list[str] = []
+    if job is not None and job.summary_text:
+        parts.append(f"Tóm tắt voice: {job.summary_text.strip()}")
+    if message.content:
+        parts.append(f"Phiên âm voice: {message.content.strip()}")
+    content = "\n".join(parts)
+    if len(content) > max_chars:
+        return content[:max_chars].rstrip() + "…"
+    return content
 
 
 def _lich_su_ngan(db: Session, conversation_id: uuid.UUID, so_tin: int = 6) -> str:
@@ -822,6 +856,177 @@ def _get_audio_job_for_user(db: Session, user_id: uuid.UUID, job_id: uuid.UUID) 
     if job is None or job.user_id != user_id:
         raise NotFoundError("Không tìm thấy file")
     return job
+
+
+def lay_audio_job_trong_hoi_thoai(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> AudioJob:
+    """Cho chủ job hoặc thành viên hội thoại chứa voice message xem; ngoài ra trả 404."""
+    job = db.get(AudioJob, job_id)
+    if job is None:
+        raise NotFoundError("Không tìm thấy file")
+    if job.user_id == user_id:
+        return job
+
+    linked_message = db.scalar(
+        select(Message.id)
+        .join(
+            ConversationMember,
+            ConversationMember.conversation_id == Message.conversation_id,
+        )
+        .where(
+            Message.audio_job_id == job_id,
+            Message.deleted_at.is_(None),
+            ConversationMember.user_id == user_id,
+        )
+        .limit(1)
+    )
+    if linked_message is None:
+        raise NotFoundError("Không tìm thấy file")
+    return job
+
+
+def _lay_voice_message(db: Session, message_id: uuid.UUID) -> Message:
+    message = db.get(Message, message_id)
+    if message is None:
+        raise NotFoundError("Không tìm thấy tin nhắn voice")
+    if message.type != MessageType.VOICE or message.audio_job_id is None:
+        raise BadRequestError("Tin nhắn này không phải tin nhắn voice đã xử lý")
+    return message
+
+
+def _voice_insight_response(
+    db: Session,
+    message: Message,
+    job: AudioJob,
+) -> VoiceMessageInsightResponse:
+    items = list(
+        db.scalars(select(SummaryItem).where(SummaryItem.job_id == job.id).order_by(SummaryItem.order_index)).all()
+    )
+    item_ids = [item.id for item in items]
+    citations_by_item: dict[uuid.UUID, list[CitationItem]] = {}
+    if item_ids:
+        citation_rows = list(
+            db.scalars(
+                select(Citation)
+                .where(
+                    Citation.claim_type == ClaimType.SUMMARY_ITEM,
+                    Citation.claim_id.in_(item_ids),
+                )
+                .order_by(Citation.created_at, Citation.id)
+            ).all()
+        )
+        segment_ids = {
+            row.source_id for row in citation_rows if row.source_type == CitationSourceType.TRANSCRIPT_SEGMENT
+        }
+        raw_by_segment = {
+            segment_id: text_raw
+            for segment_id, text_raw in db.execute(
+                select(TranscriptSegment.id, TranscriptSegment.text_raw).where(TranscriptSegment.id.in_(segment_ids))
+            ).all()
+        }
+        for row in citation_rows:
+            citations_by_item.setdefault(row.claim_id, []).append(
+                CitationItem(
+                    quote=row.quote,
+                    text_raw=raw_by_segment.get(row.source_id),
+                    start_ms=row.start_ms,
+                    end_ms=row.end_ms,
+                )
+            )
+
+    summary_items = [
+        VoiceSummaryItem(
+            order_index=item.order_index,
+            topic=item.topic,
+            content=item.content,
+            confidence=item.confidence,
+            citations=citations_by_item.get(item.id, []),
+        )
+        for item in items
+    ]
+    status_value = job.status.value if hasattr(job.status, "value") else str(job.status)
+    return VoiceMessageInsightResponse(
+        message_id=message.id,
+        audio_job_id=job.id,
+        status=status_value,
+        progress_stage=job.progress_stage,
+        transcript=message.content,
+        summary=job.summary_text,
+        summary_items=summary_items,
+        error=job.error_message,
+        can_ask=bool((message.content or "").strip() or (job.summary_text or "").strip()),
+    )
+
+
+def get_voice_message_insight(
+    db: Session,
+    user_id: uuid.UUID,
+    message_id: uuid.UUID,
+) -> VoiceMessageInsightResponse:
+    message = _lay_voice_message(db, message_id)
+    job = lay_audio_job_trong_hoi_thoai(db, user_id, message.audio_job_id)
+    return _voice_insight_response(db, message, job)
+
+
+def _enqueue_voice_insight_job(
+    db: Session,
+    job: AudioJob,
+    worker: Callable[[uuid.UUID], None],
+) -> None:
+    """Enqueue trước rồi mới ghi trạng thái để tránh job kẹt processing khi Redis lỗi."""
+    settings = get_settings()
+    try:
+        rq_job = get_queue().enqueue(
+            worker,
+            job.id,
+            retry=Retry(max=settings.rq_max_retry, interval=[30, 120]),
+        )
+    except RedisError as exc:
+        raise ExternalServiceError("Hàng đợi xử lý chưa sẵn sàng. Khởi động Redis rồi thử lại.") from exc
+
+    job.rq_job_id = rq_job.id
+    job.status = AudioJobStatus.PROCESSING
+    job.progress_stage = "đang chờ trong hàng đợi"
+    job.error_message = None
+    db.commit()
+
+
+def request_voice_message_insight(
+    db: Session,
+    user_id: uuid.UUID,
+    message_id: uuid.UUID,
+    *,
+    force: bool = False,
+) -> VoiceMessageInsightResponse:
+    message = _lay_voice_message(db, message_id)
+    job = lay_audio_job_trong_hoi_thoai(db, user_id, message.audio_job_id)
+
+    has_summary = (
+        job.summary_text is not None
+        or db.scalar(select(SummaryItem.id).where(SummaryItem.job_id == job.id).limit(1)) is not None
+    )
+    if has_summary and not force:
+        return _voice_insight_response(db, message, job)
+    if job.status == AudioJobStatus.PROCESSING:
+        return _voice_insight_response(db, message, job)
+
+    has_transcript = (
+        db.scalar(select(TranscriptSegment.id).where(TranscriptSegment.job_id == job.id).limit(1)) is not None
+    )
+    if has_transcript or force:
+        from src.services.audio_pipeline_service import summarize_job
+
+        worker = summarize_job
+    else:
+        from src.services.audio_pipeline_service import process_audio_job
+
+        worker = process_audio_job
+
+    _enqueue_voice_insight_job(db, job, worker)
+    return _voice_insight_response(db, message, job)
 
 
 def _lay_citation_theo_fact(db: Session, fact_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[CitationItem]]:

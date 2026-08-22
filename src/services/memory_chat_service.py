@@ -36,7 +36,7 @@ async def handle_rag_chat_with_memory(
 ) -> ChatResponse:
     """Cùng chữ ký `_handle_rag_chat`. `job_id` vẫn loại trừ lịch sử hội thoại."""
     if job_id is not None:
-        chat_service._get_audio_job_for_user(db, user_id, job_id)
+        chat_service.lay_audio_job_trong_hoi_thoai(db, user_id, job_id)
         history = ""
     elif conversation_id is not None:
         chat_service._get_conversation_for_user(db, user_id, conversation_id)
@@ -60,11 +60,12 @@ async def handle_rag_chat_with_memory(
         limit=LAY_TRUOC_RERANK,
     )
     hits, nguon_rerank = rerank_facts(rewritten or message, hits)
-    conversation_context = (
-        chat_service._noi_dung_hoi_thoai(db, conversation_id)
-        if conversation_id is not None and job_id is None
-        else ""
-    )
+    if job_id is not None:
+        conversation_context = chat_service._noi_dung_voice_theo_job(db, job_id)
+    elif conversation_id is not None:
+        conversation_context = chat_service._noi_dung_hoi_thoai(db, conversation_id)
+    else:
+        conversation_context = ""
 
     khoi_epi = ""
     if can_lay_episodic(kind):

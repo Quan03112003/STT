@@ -18,7 +18,7 @@ from sqlalchemy import and_, or_, select, text
 from sqlalchemy.orm import Session
 
 from src.db.enums import FactSourceType
-from src.db.models import AudioJob, ConversationMember, Fact
+from src.db.models import AudioJob, ConversationMember, Fact, Message
 from src.services.embedding import embed_texts
 
 logger = logging.getLogger(__name__)
@@ -93,12 +93,28 @@ def dieu_kien_acl(
     `conversation_id` (job_id có mặt thì bỏ qua conversation_id).
     """
     if job_id is not None:
-        job_cua_toi = select(AudioJob.id).where(
-            AudioJob.user_id == user_id, AudioJob.id == job_id
+        job_trong_hoi_thoai = (
+            select(Message.audio_job_id)
+            .join(
+                ConversationMember,
+                ConversationMember.conversation_id == Message.conversation_id,
+            )
+            .where(
+                Message.audio_job_id == job_id,
+                Message.deleted_at.is_(None),
+                ConversationMember.user_id == user_id,
+            )
+        )
+        job_duoc_xem = select(AudioJob.id).where(
+            AudioJob.id == job_id,
+            or_(
+                AudioJob.user_id == user_id,
+                AudioJob.id.in_(job_trong_hoi_thoai),
+            ),
         )
         acl = and_(
             Fact.source_type == FactSourceType.AUDIO_JOB.value,
-            Fact.source_id.in_(job_cua_toi),
+            Fact.source_id.in_(job_duoc_xem),
         )
         return and_(acl, Fact.needs_review.is_(False))
 

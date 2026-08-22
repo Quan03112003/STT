@@ -25,6 +25,8 @@ from src.models.chat import (
     CreateConversationRequest,
     MessageResponse,
     SendMessageRequest,
+    VoiceInsightRequest,
+    VoiceMessageInsightResponse,
 )
 from src.models.common import ErrorResponse
 from src.services import chat_service
@@ -354,6 +356,39 @@ async def send_voice_message(
     )
 
     return message
+
+
+@router.get(
+    "/messages/{message_id}/voice-insight",
+    response_model=VoiceMessageInsightResponse,
+    summary="Lấy transcript và tóm tắt của một tin nhắn voice",
+)
+def get_voice_insight(
+    message_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+) -> VoiceMessageInsightResponse:
+    return chat_service.get_voice_message_insight(db, user.id, message_id)
+
+
+@router.post(
+    "/messages/{message_id}/voice-insight",
+    response_model=VoiceMessageInsightResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Yêu cầu tóm tắt hoặc tóm tắt lại một tin nhắn voice",
+)
+def request_voice_insight(
+    message_id: uuid.UUID,
+    payload: VoiceInsightRequest,
+    db: DbSession,
+    user: CurrentUser,
+) -> VoiceMessageInsightResponse:
+    return chat_service.request_voice_message_insight(
+        db,
+        user.id,
+        message_id,
+        force=payload.force,
+    )
 
 
 @router.websocket("/ws")

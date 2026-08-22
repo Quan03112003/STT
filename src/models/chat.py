@@ -217,3 +217,39 @@ class MessageResponse(BaseModel):
         default=None,
         description="Tên hiển thị người gửi",
     )
+
+
+class VoiceInsightRequest(BaseModel):
+    force: bool = Field(
+        default=False,
+        description="Chạy lại phần tóm tắt dù kết quả cũ đã tồn tại",
+    )
+
+
+class VoiceSummaryItem(BaseModel):
+    order_index: int = Field(..., description="Thứ tự ý trong bản tóm tắt")
+    topic: str | None = Field(default=None, description="Chủ đề của ý tóm tắt")
+    content: str = Field(..., description="Nội dung ý tóm tắt")
+    confidence: float = Field(..., description="Độ tin cậy sau bước Critic")
+    citations: list[CitationItem] = Field(
+        default_factory=list,
+        description="Bằng chứng transcript của ý tóm tắt",
+    )
+
+
+class VoiceMessageInsightResponse(BaseModel):
+    message_id: uuid.UUID = Field(..., description="ID tin nhắn voice")
+    audio_job_id: uuid.UUID = Field(..., description="Audio job xử lý tin nhắn voice")
+    status: str = Field(..., description="pending | processing | done | error")
+    progress_stage: str | None = Field(default=None, description="Bước xử lý hiện tại")
+    transcript: str | None = Field(default=None, description="Bản ghi được lưu trong tin nhắn")
+    summary: str | None = Field(default=None, description="Tóm tắt tổng quan của voice")
+    summary_items: list[VoiceSummaryItem] = Field(
+        default_factory=list,
+        description="Các ý tóm tắt theo thứ tự",
+    )
+    error: str | None = Field(default=None, description="Lỗi xử lý nếu có")
+    can_ask: bool = Field(
+        ...,
+        description="Có transcript hoặc tóm tắt để hỏi đáp theo đúng voice này",
+    )

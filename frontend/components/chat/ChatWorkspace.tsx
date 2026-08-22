@@ -99,6 +99,9 @@ export function ChatWorkspace() {
     [],
   );
 
+  const [focusedVoiceMessageId, setFocusedVoiceMessageId] =
+    useState<string | null>(null);
+
   const [
     loadingConversations,
     setLoadingConversations,
@@ -138,6 +141,13 @@ export function ChatWorkspace() {
     conversations.find(
       (conversation) =>
         conversation.id === activeConversationId,
+    ) ?? null;
+
+  const focusedVoiceMessage =
+    messages.find(
+      (message) =>
+        message.id === focusedVoiceMessageId &&
+        message.type === "voice",
     ) ?? null;
 
   const hasProcessingVoice = messages.some(
@@ -228,6 +238,7 @@ export function ChatWorkspace() {
    * Tải lịch sử tin nhắn khi đổi hội thoại.
    */
   useEffect(() => {
+  setFocusedVoiceMessageId(null);
   if (!activeConversationId) {
     setMessages([]);
     setChatError(null);
@@ -555,6 +566,8 @@ useEffect(() => {
           <MessageList
             messages={messages}
             conversation={activeConversation}
+            focusedMessageId={focusedVoiceMessageId}
+            onOpenInsight={setFocusedVoiceMessageId}
           />
 
           {chatError ? (
@@ -585,7 +598,11 @@ useEffect(() => {
           />
         </section>
 
-        <AICompanion conversationId={activeConversationId} />
+        <AICompanion
+          conversationId={activeConversationId}
+          focusedMessage={focusedVoiceMessage}
+          onClearFocus={() => setFocusedVoiceMessageId(null)}
+        />
       </div>
 
       <GroupMembersDialog

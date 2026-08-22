@@ -5,8 +5,16 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from src.db.enums import AudioJobStatus, ConversationType, FactSourceType, FactType, UserRole
-from src.db.models import AudioJob, Conversation, ConversationMember, Fact, User
+from src.db.enums import (
+    AudioJobStatus,
+    ConversationType,
+    FactSourceType,
+    FactType,
+    MessageSenderRole,
+    MessageType,
+    UserRole,
+)
+from src.db.models import AudioJob, Conversation, ConversationMember, Fact, Message, User
 from src.services.retrieval import _tach_tu, _tsquery_hoac, dieu_kien_acl, retrieve_facts
 
 
@@ -176,6 +184,68 @@ def test_retrieve_theo_job_id_khong_lo_file_nguoi_khac(db_session):
 
     hits = retrieve_facts(db_session, alice.id, "DeepSeek", job_id=job_bob.id)
     assert hits == [], "alice không phải chủ job_bob — job_id bịa/không thuộc về mình cũng phải rỗng"
+
+
+def test_retrieve_job_voice_cho_recipient_va_loai_fact_chua_duyet(db_session):
+    sender = _user(db_session, "voice-sender@example.com")
+    recipient = _user(db_session, "voice-member@example.com")
+    conversation = Conversation(type=ConversationType.DIRECT, created_by=sender.id)
+    db_session.add(conversation)
+    db_session.flush()
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [
+            ConversationMember(
+                conversation_id=conversation.id,
+                user_id=sender.id,
+                joined_at=now,
+            ),
+            ConversationMember(
+                conversation_id=conversation.id,
+                user_id=recipient.id,
+                joined_at=now,
+            ),
+        ]
+    )
+    job = AudioJob(
+        user_id=sender.id,
+        title="Voice trong chat",
+        source_object_key="voice/member.webm",
+        status=AudioJobStatus.DONE,
+    )
+    db_session.add(job)
+    db_session.flush()
+    db_session.add(
+        Message(
+            conversation_id=conversation.id,
+            sender_id=sender.id,
+            type=MessageType.VOICE,
+            sender_role=MessageSenderRole.USER,
+            audio_job_id=job.id,
+        )
+    )
+    reviewed = Fact(
+        type=FactType.DECISION,
+        content="Nhóm chốt phát hành vào thứ sáu",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        needs_review=False,
+        created_at=now,
+    )
+    unreviewed = Fact(
+        type=FactType.RISK,
+        content="Rủi ro phát hành chưa được duyệt",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        needs_review=True,
+        created_at=now,
+    )
+    db_session.add_all([reviewed, unreviewed])
+    db_session.commit()
+
+    hits = retrieve_facts(db_session, recipient.id, "phát hành", job_id=job.id)
+
+    assert [hit.id for hit in hits] == [reviewed.id]
 
 
 # --------------------------------------------------------------- _tach_tu / _tsquery_hoac
