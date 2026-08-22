@@ -148,11 +148,14 @@ def run_worker(burst: bool = False, install_signal_handlers: bool = True) -> int
         )
 
     worker = WorkerCoNhipTim([get_queue()], connection=get_redis())
-    worker.work(
-        burst=burst,
-        with_scheduler=DUNG_SCHEDULER,
-        install_signal_handlers=install_signal_handlers,
-    )
+    if not install_signal_handlers:
+        # rq 2.x: work() KHONG con nhan tham so install_signal_handlers nua, no
+        # luon tu goi self._install_signal_handlers() ben trong (goi signal.signal()
+        # -> ValueError o thread khong phai main thread). Ghi de thang phuong thuc
+        # nay thanh no-op cho DUNG instance nay (khong dung chung 1 lop worker
+        # subclass cho ca 2 truong hop nen an toan de override tren instance).
+        worker._install_signal_handlers = lambda: None  # type: ignore[method-assign]
+    worker.work(burst=burst, with_scheduler=DUNG_SCHEDULER)
     return 0
 
 
