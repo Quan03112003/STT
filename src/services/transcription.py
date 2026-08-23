@@ -13,18 +13,19 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-from scipy.signal import butter, sosfilt
 
 if TYPE_CHECKING:
     from faster_whisper import WhisperModel
 
-# faster_whisper (+ ctranslate2 no keo theo) VA noisereduce (tu import torch
-# ben trong no) chi import LUC GOI THAT, khong o top level: STT_BACKEND=modal
-# (Render free tier, khong GPU, RAM 512MB) khong bao gio goi cac ham trong file
-# nay, nhung audio_pipeline_service.py van "import transcribe_audio" o top
-# level moi khi app khoi dong -> neu import module-level thi cac thu vien nang
-# nay nam san trong RAM du khong dung toi, gop phan gay OOM da gap that tren
-# production (Render bao "Ran out of memory over 512MB").
+# faster_whisper (+ ctranslate2 no keo theo), noisereduce (tu import torch ben
+# trong no) VA scipy.signal (~77MB rieng no, do luong that) chi import LUC GOI
+# THAT, khong o top level: STT_BACKEND=modal (Render free tier, khong GPU, RAM
+# 512MB) khong bao gio goi cac ham trong file nay, nhung
+# audio_pipeline_service.py van "import transcribe_audio" o top level moi khi
+# app khoi dong -> neu import module-level thi cac thu vien nang nay nam san
+# trong RAM du khong dung toi, gop phan gay OOM da gap that tren production
+# (Render bao "Ran out of memory over 512MB") - ke ca luong CHAT thuan tuy
+# khong dung STT cung an OOM vi baseline RAM da qua sat 512MB tu luc app boot.
 
 from src.config import get_settings
 from src.services.transcript_postprocess import clean_transcript_text, segment_is_reliable
@@ -250,6 +251,8 @@ def detect_background_music(audio: np.ndarray) -> bool:
 
 def bandpass_speech(audio: np.ndarray) -> np.ndarray:
     """Giữ dải tần giọng nói, giảm bass nhạc và nhiễu cao."""
+    from scipy.signal import butter, sosfilt
+
     sos = butter(
         4,
         [SPEECH_LOW_HZ, SPEECH_HIGH_HZ],

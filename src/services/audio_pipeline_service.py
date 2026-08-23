@@ -186,9 +186,10 @@ def _transcribe(db: Session, job: AudioJob) -> None:
 
     # `_chay_stt` có thể đã phải mở lại kết nối (xem commit_hoi_phuc) -> object `job`
     # cũ không còn gắn với session. Lấy bản mới thay vì tin tham chiếu cũ.
-    job = db.get(AudioJob, job_id)
-    if job is None:
+    job_moi = db.get(AudioJob, job_id)
+    if job_moi is None:
         raise RuntimeError(f"Job {job_id} biến mất giữa chừng")
+    job = job_moi
 
     job.duration_sec = round(do_dai)
     job.progress_stage = "đang lưu transcript"
@@ -342,9 +343,17 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
         on_progress=ghi_tien_do,
     )
 
+    # Cùng lý do nhánh Modal ở trên: STT+diarize file dài (vd 30 phút) khiến session
+    # nằm im đủ lâu để Neon đóng kết nối — dùng commit_hoi_phuc thay vì db.commit()
+    # thẳng để không mất trắng kết quả vừa xử lý xong (đã gặp thật: SSL connection
+    # closed unexpectedly ngay tại đúng chỗ commit này).
+    job.progress_stt = 100
+    job.progress_diarize = 100
+    job = commit_hoi_phuc(db, job.id)
     job.progress_stt = 100
     job.progress_diarize = 100
     db.commit()
+    job_progress.xoa(job.id)
 
     # Ba con số cần để biết bên nào là nút cổ chai khi chạy song song. Ghi mức INFO để
     # hiện thẳng trên terminal worker, không phải đi lục DB.
@@ -685,7 +694,7 @@ def process_audio_job(job_id: uuid.UUID) -> None:
     try:
         job = db.get(AudioJob, job_id)
         van_on = job is not None and job.status == AudioJobStatus.DONE
-        if van_on:
+        if job is not None and van_on:
             # Giữ trạng thái processing xuyên suốt hai giai đoạn. Nếu để DONE giữa STT
             # và summary, frontend có thể dừng poll đúng khe này và không thấy tóm tắt.
             job.status = AudioJobStatus.PROCESSING
