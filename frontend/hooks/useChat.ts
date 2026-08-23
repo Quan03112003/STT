@@ -99,8 +99,6 @@ export function useChat(opts?: {
           created_at: new Date().toISOString(),
           sender_name: jobId ? "AI file" : "AI Companion",
           citations: data.citations,
-          rewrite_variants: data.rewrite_variants,
-          rewrite_history: data.rewrite_history,
         } satisfies ChatMessage,
       ]);
     } catch (err) {

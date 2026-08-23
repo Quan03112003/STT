@@ -106,6 +106,12 @@ class Settings(BaseSettings):
     # chạy để xem, không đổi kết quả. Bật = tốn thêm 1 lượt gọi model mỗi câu hỏi, nên đây là
     # công tắc dành cho giai đoạn so sánh, không phải cấu hình production lâu dài.
     query_rewriter_compare: bool = False
+    # Backend dự phòng khi backend chính LỖI (timeout, Modal sập, 429...). `none` = không dự
+    # phòng, hỏng thì rơi về câu gốc như trước.
+    # Chỉ chạy khi backend chính đã thất bại, nên đường bình thường vẫn đúng 1 lượt gọi model.
+    # KHÔNG áp dụng ở chế độ `query_rewriter_compare`: ở đó hai backend là hai nhánh của một
+    # phép đo, tự ý thay câu của nhánh này bằng nhánh kia là làm hỏng biến kiểm soát.
+    query_rewriter_fallback: Literal["deepseek", "modal", "none"] = "deepseek"
     modal_rewriter_app_name: str = "p034-query-rewriter"
     modal_rewriter_class_name: str = "QueryRewriter"
     # Trần chờ MỖI backend. Ở chế độ so sánh hai backend chạy song song nên câu trả lời phải

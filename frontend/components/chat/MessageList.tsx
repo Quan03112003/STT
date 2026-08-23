@@ -6,6 +6,9 @@ import {
   useState,
   type MouseEvent,
 } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
 
 import { authStore } from "@/lib/authStore";
 import { formatMs } from "@/lib/utils";
@@ -294,19 +297,111 @@ export function MessageList({
   const [activeVoiceId, setActiveVoiceId] =
     useState<string | null>(null);
 
-  const streamEndRef = useRef<HTMLDivElement | null>(
+  const [isNearBottom, setIsNearBottom] =
+    useState(true);
+
+  const streamRef = useRef<HTMLDivElement | null>(
     null,
   );
 
+  /**
+   * Chỉ tự cuộn xuống cuối khi người dùng ĐANG ở gần cuối — nếu họ đã cuộn lên đọc
+   * lịch sử cũ, tin nhắn mới tới không được kéo họ xuống giữa chừng.
+   *
+   * Mặc định `true`: lần đầu mở hội thoại phải rơi thẳng xuống cuối, không phải giữ
+   * nguyên vị trí cuộn trang (đầu danh sách) như hành vi cũ.
+   */
+  const dinhDuoiRef = useRef(true);
+  const touchYRef = useRef<number | null>(null);
+
+  const NGUONG_GAN_DUOI_PX = 64;
+
+  function capNhatTrangThaiDinhDuoi(
+    isAtBottom: boolean,
+  ): void {
+    dinhDuoiRef.current = isAtBottom;
+    setIsNearBottom(isAtBottom);
+  }
+
+  function xuLyCuon(): void {
+    const el = streamRef.current;
+    if (!el) return;
+    const khoangCachDenDuoi =
+      el.scrollHeight - el.scrollTop - el.clientHeight;
+    capNhatTrangThaiDinhDuoi(
+      khoangCachDenDuoi <= NGUONG_GAN_DUOI_PX,
+    );
+  }
+
+  function xuLyWheel(deltaY: number): void {
+    // Wheel hướng lên phải tắt auto-scroll ngay, trước khi ResizeObserver của
+    // token streaming tiếp theo có cơ hội kéo người dùng trở lại đáy.
+    if (deltaY < 0) {
+      capNhatTrangThaiDinhDuoi(false);
+    }
+  }
+
+  function xuLyTouchStart(clientY: number): void {
+    touchYRef.current = clientY;
+  }
+
+  function xuLyTouchMove(clientY: number): void {
+    if (
+      touchYRef.current !== null &&
+      clientY > touchYRef.current
+    ) {
+      capNhatTrangThaiDinhDuoi(false);
+    }
+    touchYRef.current = clientY;
+  }
+
+  /**
+   * `scrollTop = scrollHeight` thay vì `scrollIntoView({behavior:"smooth"})`: bản smooth
+   * chạy bằng animation của trình duyệt, và animation đó bị CẮT NGANG bất cứ khi nào có
+   * thêm một lần reflow xảy ra giữa lúc đang chạy (rất hay gặp — tin nhắn optimistic rồi
+   * echo qua WebSocket, ảnh/audio tải xong đổi chiều cao...). Kết quả đo được: cuộn dừng
+   * hụt một khoảng đúng bằng chiều cao tin nhắn mới, làm tin nhắn vừa gửi bị khuất dưới
+   * mép khung — chính là lỗi "gửi tin xong màn hình không xuống tới nơi". Gán thẳng
+   * `scrollTop` là phép đồng bộ, không có animation nên không có gì để ngắt giữa chừng.
+   */
+  function dinhXuongDuoi(): void {
+    const el = streamRef.current;
+    if (!el || !dinhDuoiRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function cuonXuongDuoiThuCong(): void {
+    const el = streamRef.current;
+    if (!el) return;
+    capNhatTrangThaiDinhDuoi(true);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  useEffect(dinhXuongDuoi, [messages.length]);
+
+  /**
+   * `messages.length` không bắt được các lần đổi CHIỀU CAO không đổi SỐ LƯỢNG — thẻ
+   * `<audio preload="metadata">` của tin nhắn thoại nạp xong metadata và tự giãn ra
+   * ngay sau khi mount, muộn hơn effect phía trên một nhịp. ResizeObserver bắt đúng
+   * mọi lần đổi chiều cao nội dung, không chỉ lúc thêm bớt tin nhắn, nên vẫn dính
+   * đúng đáy kể cả với các lần giãn muộn này.
+   */
   useEffect(() => {
-    streamEndRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "end",
-    });
-  }, [messages.length]);
+    const el = streamRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(dinhXuongDuoi);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     setActiveVoiceId(null);
+    capNhatTrangThaiDinhDuoi(true);
+
+    const frameId = window.requestAnimationFrame(
+      dinhXuongDuoi,
+    );
+    return () => window.cancelAnimationFrame(frameId);
   }, [conversation?.id]);
 
   if (!conversation) {
@@ -326,7 +421,22 @@ export function MessageList({
   }
 
   return (
-    <div className="message-stream">
+    <div className="message-stream-shell">
+      <div
+        className="message-stream"
+        ref={streamRef}
+        onScroll={xuLyCuon}
+        onWheel={(event) => xuLyWheel(event.deltaY)}
+        onTouchStart={(event) =>
+          xuLyTouchStart(event.touches[0]?.clientY ?? 0)
+        }
+        onTouchMove={(event) =>
+          xuLyTouchMove(event.touches[0]?.clientY ?? 0)
+        }
+        onTouchEnd={() => {
+          touchYRef.current = null;
+        }}
+      >
       <div className="date-divider">
         <span>Hôm nay</span>
       </div>
@@ -347,7 +457,7 @@ export function MessageList({
         </div>
       ) : null}
 
-      {messages.map((message) => {
+        {messages.map((message) => {
         const isMine =
           message.sender_id === currentUser?.id;
 
@@ -420,23 +530,37 @@ export function MessageList({
                       <p className="message-text">{message.content}</p>
                     </details>
                   ) : null}
-                  <button
-                    type="button"
-                    className="summary-action"
-                    disabled={
-                      message.voice_processing_status === "pending" ||
-                      message.voice_processing_status === "processing"
-                    }
-                    onClick={() => onOpenInsight(message.id)}
-                  >
-                    Tóm tắt voice
-                  </button>
+                  {message.audio_job_id ? (
+                    <button
+                      type="button"
+                      className="summary-action"
+                      disabled={
+                        message.voice_processing_status === "pending" ||
+                        message.voice_processing_status === "processing"
+                      }
+                      onClick={() => onOpenInsight(message.id)}
+                    >
+                      Tóm tắt voice
+                    </button>
+                  ) : (
+                    // Tin nhắn thoại gửi trước khi có audio_job_id (trước
+                    // 2026-08-15) không có gì để backend xử lý — ẩn nút thay vì
+                    // để người dùng bấm rồi ăn lỗi "không phải voice đã xử lý".
+                    <small className="voice-legacy-note">
+                      Tin nhắn thoại này được gửi trước khi có tính năng tóm tắt,
+                      không thể xử lý.
+                    </small>
+                  )}
                 </>
               ) : (
                 <>
-                  <p className="message-text">
-                    {message.content}
-                  </p>
+                  <div className="message-text message-markdown">
+                    <ReactMarkdown
+                      remarkPlugins={[remarkGfm, remarkBreaks]}
+                    >
+                      {message.content}
+                    </ReactMarkdown>
+                  </div>
                   {message.citations && message.citations.length > 0 ? (
                     <ul className="message-citations">
                       {message.citations.map((c, i) => {
@@ -457,9 +581,20 @@ export function MessageList({
             </div>
           </div>
         );
-      })}
+        })}
+      </div>
 
-      <div ref={streamEndRef} />
+      {!isNearBottom ? (
+        <button
+          type="button"
+          className="message-scroll-bottom"
+          onClick={cuonXuongDuoiThuCong}
+          aria-label="Cuộn xuống tin nhắn mới nhất"
+        >
+          <span aria-hidden="true">↓</span>
+          Tin nhắn mới nhất
+        </button>
+      ) : null}
     </div>
   );
 }

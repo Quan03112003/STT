@@ -79,10 +79,17 @@ class FactHit(BaseModel):
 
 
 class RewriteVariantResponse(BaseModel):
-    """Câu viết lại của MỘT backend QueryRewriter — để đối chiếu DeepSeek vs Qwen trên UI.
+    """Câu viết lại của MỘT backend QueryRewriter.
 
-    Chỉ có nhiều hơn 1 phần tử khi bật `QUERY_REWRITER_COMPARE`. Đúng một phần tử có
-    `used=True`: câu thật sự đem đi retrieval; phần còn lại chạy để xem, không đổi kết quả.
+    Đúng một phần tử có `used=True`: câu thật sự đem đi retrieval.
+
+    Chỉ có nhiều hơn 1 phần tử ở hai trường hợp: bật `QUERY_REWRITER_COMPARE` (phần tử kia
+    chạy để đối chiếu, không đổi kết quả), hoặc backend chính lỗi và
+    `QUERY_REWRITER_FALLBACK` đã đỡ thay (khi đó `used` nằm ở backend dự phòng).
+
+    KHÔNG còn UI nào hiển thị field này — nó ở lại làm đầu ra máy đọc được cho chế độ so
+    sánh và để soi lỗi khi rewriter rơi dự phòng. Bỏ hẳn được, nhưng chỉ khi cũng bỏ chế độ
+    so sánh.
     """
 
     backend: str = Field(..., description="deepseek | modal")

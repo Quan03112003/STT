@@ -9,7 +9,6 @@ import { api } from "@/lib/api";
 import { formatMs } from "@/lib/utils";
 import type { ChatMessage, VoiceMessageInsight } from "@/types/chat";
 
-import { RewriteCompare } from "./RewriteCompare";
 
 type Props = {
   conversationId: string | null;
@@ -245,11 +244,9 @@ export function AICompanion({
           {messages.map((message) => (
             <div key={message.id} className="ai-turn">
               <strong>{message.sender_role === "user" ? "Bạn" : "AI"}</strong>
-              <span>{message.content}</span>
-              <RewriteCompare
-                      variants={message.rewrite_variants}
-                      history={message.rewrite_history}
-                    />
+              <span className="ai-message-text">
+                {message.content}
+              </span>
               {message.citations && message.citations.length > 0 ? (
                 <ul className="message-citations">
                   {message.citations.map((citation, index) => {

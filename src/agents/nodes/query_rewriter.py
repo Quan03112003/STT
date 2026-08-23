@@ -8,11 +8,15 @@ HAI BACKEND, MỘT HỢP ĐỒNG:
     deepseek — `get_structured_llm(..., method="function_calling")`, đang chạy production
     modal    — Qwen2.5-7B + LoRA Stage-1 tự host (xem `services/modal_query_rewriter.py`)
 
-`QUERY_REWRITER_BACKEND` chọn cái ĐƯỢC DÙNG THẬT — câu nó viết ra là câu đem đi retrieval.
-`QUERY_REWRITER_COMPARE=true` chạy thêm backend còn lại **song song** chỉ để hiện lên UI đối
-chiếu; nó KHÔNG đổi kết quả retrieval. Tách hai khái niệm này ra là có chủ đích: nếu để "cái
-nào trả lời trước thì dùng cái đó" thì mỗi lượt hỏi lại truy hồi bằng một câu khác nhau, và
-mọi so sánh sau đó đều vô nghĩa vì không còn giữ được biến kiểm soát nào.
+HAI CHẾ ĐỘ, ĐỪNG TRỘN:
+
+    production (mặc định) — chạy `QUERY_REWRITER_BACKEND`; nó LỖI thì mới chạy
+        `QUERY_REWRITER_FALLBACK`. Tuần tự, không song song: đường bình thường vẫn đúng một
+        lượt gọi model, chỉ trả thêm độ trễ khi đã hỏng.
+    compare (`QUERY_REWRITER_COMPARE=true`) — chạy CẢ HAI song song để đối chiếu. Ở đây
+        **không có dự phòng**: câu đem đi retrieval luôn của backend chính, kể cả khi nó lỗi.
+        Cho phép rơi sang backend kia là làm hỏng biến kiểm soát — mỗi lượt hỏi lại truy hồi
+        bằng câu của một model khác nhau thì con số so sánh không còn nghĩa gì.
 """
 
 from __future__ import annotations
@@ -126,14 +130,10 @@ async def _chay_backend(backend: str, text: str, history: str) -> RewriteVariant
 async def rewrite_query_compare(
     message: str, history: str = ""
 ) -> tuple[str, list[RewriteVariant]]:
-    """Trả `(câu_dùng_thật, các_variant)`.
+    """Trả `(câu_dùng_thật, các_variant)`. Đúng một variant có `used=True`.
 
-    Tắt `QUERY_REWRITER_COMPARE` → chỉ chạy backend chính, danh sách có đúng 1 phần tử; bật
-    → chạy cả hai **song song** (`gather`) nên độ trễ là max chứ không phải tổng.
-
-    Câu dùng thật LUÔN lấy từ `QUERY_REWRITER_BACKEND`, kể cả khi backend đó lỗi (khi đó
-    variant của nó đã chứa câu gốc). Không bao giờ lặng lẽ dùng câu của backend kia thay thế
-    — làm vậy là đổi hành vi truy hồi mà không ai bật công tắc nào.
+    Xem hai chế độ ở docstring đầu module. Tên hàm giữ nguyên `_compare` vì mọi call site
+    đang gọi nó, nhưng giờ nó phục vụ cả đường production có dự phòng.
     """
     text = message.strip()
     if not text:
@@ -141,26 +141,45 @@ async def rewrite_query_compare(
 
     settings = get_settings()
     chinh = settings.query_rewriter_backend
-    phu = BACKEND_MODAL if chinh == BACKEND_DEEPSEEK else BACKEND_DEEPSEEK
 
-    thu_tu = [chinh, phu] if settings.query_rewriter_compare else [chinh]
-    ket_qua = await asyncio.gather(*(_chay_backend(b, text, history) for b in thu_tu))
-
-    variants = [
-        RewriteVariant(
-            backend=v.backend,
-            model=v.model,
-            query=v.query,
-            latency_ms=v.latency_ms,
-            ok=v.ok,
-            error=v.error,
-            used=v.backend == chinh,
+    if settings.query_rewriter_compare:
+        phu = BACKEND_MODAL if chinh == BACKEND_DEEPSEEK else BACKEND_DEEPSEEK
+        ket_qua = await asyncio.gather(
+            *(_chay_backend(b, text, history) for b in (chinh, phu))
         )
-        for v in ket_qua
-    ]
-    _ghi_log_doi_chieu(text, history, variants)
-    dung = next(v.query for v in variants if v.used)
-    return dung or text, variants
+        variants = [_danh_dau(v, dung=v.backend == chinh) for v in ket_qua]
+        _ghi_log_doi_chieu(text, history, variants)
+        return next(v.query for v in variants if v.used) or text, variants
+
+    dau = await _chay_backend(chinh, text, history)
+    if dau.ok:
+        return dau.query or text, [_danh_dau(dau, dung=True)]
+
+    du_phong = settings.query_rewriter_fallback
+    if du_phong == "none" or du_phong == chinh:
+        return dau.query or text, [_danh_dau(dau, dung=True)]
+
+    logger.warning(
+        "QueryRewriter | %s lỗi (%s) → thử dự phòng %s", chinh, dau.error, du_phong
+    )
+    sau = await _chay_backend(du_phong, text, history)
+
+    # Dự phòng cũng chết thì `sau.query` đã là câu gốc — vẫn đánh dấu nó `used` để đúng bất
+    # biến "có đúng một variant used", và câu trả về vẫn là câu gốc như cam kết cũ.
+    variants = [_danh_dau(dau, dung=False), _danh_dau(sau, dung=True)]
+    return sau.query or text, variants
+
+
+def _danh_dau(v: RewriteVariant, *, dung: bool) -> RewriteVariant:
+    return RewriteVariant(
+        backend=v.backend,
+        model=v.model,
+        query=v.query,
+        latency_ms=v.latency_ms,
+        ok=v.ok,
+        error=v.error,
+        used=dung,
+    )
 
 
 def _ghi_log_doi_chieu(goc: str, history: str, variants: list[RewriteVariant]) -> None:

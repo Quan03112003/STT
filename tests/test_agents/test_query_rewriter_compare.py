@@ -16,9 +16,12 @@ from src.config import get_settings
 def dat_cau_hinh(monkeypatch):
     """Đặt env cho Settings rồi xoá cache — `get_settings` có `lru_cache`."""
 
-    def _dat(*, backend: str = "deepseek", compare: bool = False) -> None:
+    def _dat(
+        *, backend: str = "deepseek", compare: bool = False, fallback: str = "none"
+    ) -> None:
         monkeypatch.setenv("QUERY_REWRITER_BACKEND", backend)
         monkeypatch.setenv("QUERY_REWRITER_COMPARE", "true" if compare else "false")
+        monkeypatch.setenv("QUERY_REWRITER_FALLBACK", fallback)
         get_settings.cache_clear()
 
     yield _dat
@@ -127,3 +130,84 @@ async def test_rewrite_query_giu_nguyen_hop_dong_cu(monkeypatch, dat_cau_hinh):
     _gia_lap(monkeypatch, deepseek="câu deepseek", modal="câu qwen")
 
     assert await qr.rewrite_query("nó là gì?", "") == "câu deepseek"
+
+
+# ---- Dự phòng (production: modal chính, deepseek đỡ khi modal chết) ----
+
+
+@pytest.mark.asyncio
+async def test_modal_chay_duoc_thi_khong_dung_toi_deepseek(monkeypatch, dat_cau_hinh):
+    """Đường bình thường phải đúng MỘT lượt gọi model — dự phòng không được chạy dự phòng."""
+    dat_cau_hinh(backend="modal", fallback="deepseek")
+    goi_deepseek = []
+
+    async def gia_deepseek(text: str, history: str) -> str:
+        goi_deepseek.append(text)
+        return "câu deepseek"
+
+    async def gia_modal(text: str, history: str = "") -> str:
+        return "câu qwen"
+
+    monkeypatch.setattr(qr, "_rewrite_deepseek", gia_deepseek)
+    monkeypatch.setattr("src.services.modal_query_rewriter.rewrite_query_modal", gia_modal)
+
+    dung, variants = await qr.rewrite_query_compare("nó là gì?", "")
+
+    assert dung == "câu qwen"
+    assert goi_deepseek == []
+    assert [v.backend for v in variants] == ["modal"]
+
+
+@pytest.mark.asyncio
+async def test_modal_chet_thi_deepseek_do(monkeypatch, dat_cau_hinh):
+    dat_cau_hinh(backend="modal", fallback="deepseek")
+    _gia_lap(monkeypatch, deepseek="câu deepseek", modal=RuntimeError("Modal timeout"))
+
+    dung, variants = await qr.rewrite_query_compare("nó là gì?", "")
+
+    assert dung == "câu deepseek"
+    assert [v.backend for v in variants] == ["modal", "deepseek"]
+    assert next(v for v in variants if v.used).backend == "deepseek"
+    assert variants[0].ok is False
+
+
+@pytest.mark.asyncio
+async def test_ca_hai_chet_thi_ve_cau_goc(monkeypatch, dat_cau_hinh):
+    dat_cau_hinh(backend="modal", fallback="deepseek")
+    _gia_lap(
+        monkeypatch,
+        deepseek=RuntimeError("DeepSeek 429"),
+        modal=RuntimeError("Modal timeout"),
+    )
+
+    dung, variants = await qr.rewrite_query_compare("nó là gì?", "")
+
+    assert dung == "nó là gì?"
+    assert [v.used for v in variants].count(True) == 1
+
+
+@pytest.mark.asyncio
+async def test_fallback_none_thi_khong_do(monkeypatch, dat_cau_hinh):
+    dat_cau_hinh(backend="modal", fallback="none")
+    _gia_lap(monkeypatch, deepseek="câu deepseek", modal=RuntimeError("Modal timeout"))
+
+    dung, variants = await qr.rewrite_query_compare("nó là gì?", "")
+
+    assert dung == "nó là gì?"
+    assert [v.backend for v in variants] == ["modal"]
+
+
+@pytest.mark.asyncio
+async def test_che_do_compare_khong_dung_du_phong(monkeypatch, dat_cau_hinh):
+    """Compare là phép đo: backend chính chết thì về câu gốc, KHÔNG mượn câu backend kia.
+
+    Nếu chỗ này rơi sang dự phòng thì mỗi lượt hỏi lại truy hồi bằng câu của một model khác
+    nhau, và bảng đối chiếu không còn đo được gì.
+    """
+    dat_cau_hinh(backend="modal", compare=True, fallback="deepseek")
+    _gia_lap(monkeypatch, deepseek="câu deepseek", modal=RuntimeError("Modal timeout"))
+
+    dung, variants = await qr.rewrite_query_compare("nó là gì?", "")
+
+    assert dung == "nó là gì?"
+    assert next(v for v in variants if v.used).backend == "modal"
