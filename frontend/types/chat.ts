@@ -35,31 +35,11 @@ export interface FactHit {
   citations?: CitationItem[];
 }
 
-/**
- * Khớp với `RewriteVariantResponse` trong src/models/chat.py.
- * Chỉ có nhiều hơn 1 phần tử khi backend bật `QUERY_REWRITER_COMPARE`.
- */
-export interface RewriteVariant {
-  /** "deepseek" | "modal" */
-  backend: string;
-  model: string;
-  /** Câu viết lại; backend lỗi thì đây là câu gốc. */
-  query: string;
-  latency_ms: number;
-  ok: boolean;
-  error: string | null;
-  /** Đúng 1 variant có used=true: câu thật sự đem đi truy hồi fact. */
-  used: boolean;
-}
-
 /** Khớp với `ChatResponse` trong src/models/chat.py */
 export interface ChatResponse {
   response: string;
   analysis: string;
   citations?: FactHit[];
-  rewrite_variants?: RewriteVariant[];
-  /** Đúng chuỗi lịch sử đã đưa vào QueryRewriter; trống = không có ngữ cảnh giải đại từ. */
-  rewrite_history?: string;
 }
 
 export interface ConversationParticipant {
@@ -114,15 +94,6 @@ export interface ChatMessage {
 
   created_at: string;
   sender_name: string | null;
-
-  /**
-   * CHỈ CÓ Ở PHÍA CLIENT — `useChat` gắn thêm từ `ChatResponse` khi dựng bong bóng trả lời
-   * của AI. Backend KHÔNG trả field này trong `MessageResponse`; tin nhắn tải từ
-   * `/messages` sẽ luôn undefined.
-   */
-  rewrite_variants?: RewriteVariant[];
-  /** Cùng nguồn với `rewrite_variants` — chỉ có ở phía client. */
-  rewrite_history?: string;
 }
 
 export interface VoiceSummaryItem {

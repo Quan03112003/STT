@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
 
-import { RewriteCompare } from "@/components/chat/RewriteCompare";
 import { Icon } from "@/components/ui/Icon";
 import { useAudioSnippet } from "@/hooks/useAudioSnippet";
 import { useChat } from "@/hooks/useChat";
@@ -40,7 +42,123 @@ export function FileJobChat({
 }: Props) {
   const { messages, isLoading, error, sendMessage } = useChat({ jobId });
   const [question, setQuestion] = useState("");
-  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const [isNearBottom, setIsNearBottom] = useState(true);
+  const threadRef = useRef<HTMLDivElement | null>(null);
+  const touchYRef = useRef<number | null>(null);
+  const messageRowRefs = useRef<Map<string, HTMLDivElement>>(
+    new Map(),
+  );
+  const revealedAssistantIdRef = useRef<string | null>(null);
+
+  /**
+   * Xem giải thích đầy đủ ở `components/chat/MessageList.tsx` — cùng một lỗi:
+   * `scrollIntoView({behavior:"smooth"})` bị animation khác cắt ngang, dừng hụt một
+   * khoảng đúng bằng tin nhắn vừa thêm. Gán thẳng `scrollTop` là đồng bộ, không có gì
+   * để cắt ngang. Chỉ tự cuộn khi người dùng đang ở gần cuối, để không kéo họ khỏi
+   * đoạn lịch sử đang đọc dở khi có tin nhắn mới.
+   */
+  const dinhDuoiRef = useRef(true);
+  const NGUONG_GAN_DUOI_PX = 64;
+
+  function capNhatTrangThaiDinhDuoi(isAtBottom: boolean): void {
+    dinhDuoiRef.current = isAtBottom;
+    setIsNearBottom(isAtBottom);
+  }
+
+  function xuLyCuon(): void {
+    const el = threadRef.current;
+    if (!el) return;
+    const khoangCachDenDuoi = el.scrollHeight - el.scrollTop - el.clientHeight;
+    capNhatTrangThaiDinhDuoi(
+      khoangCachDenDuoi <= NGUONG_GAN_DUOI_PX,
+    );
+  }
+
+  function xuLyWheel(deltaY: number): void {
+    if (deltaY < 0) {
+      capNhatTrangThaiDinhDuoi(false);
+    }
+  }
+
+  function xuLyTouchStart(clientY: number): void {
+    touchYRef.current = clientY;
+  }
+
+  function xuLyTouchMove(clientY: number): void {
+    if (
+      touchYRef.current !== null &&
+      clientY > touchYRef.current
+    ) {
+      capNhatTrangThaiDinhDuoi(false);
+    }
+    touchYRef.current = clientY;
+  }
+
+  function dinhXuongDuoi(): void {
+    const el = threadRef.current;
+    if (!el || !dinhDuoiRef.current) return;
+    el.scrollTop = el.scrollHeight;
+  }
+
+  function cuonXuongDuoiThuCong(): void {
+    const el = threadRef.current;
+    if (!el) return;
+    capNhatTrangThaiDinhDuoi(true);
+    el.scrollTop = el.scrollHeight;
+  }
+
+  useEffect(dinhXuongDuoi, [messages.length, isLoading]);
+
+  /**
+   * Khi câu trả lời AI mới xuất hiện, neo viewport vào ĐẦU câu trả lời thay vì
+   * đáy toàn bộ bubble/citations. Đồng thời tắt chế độ bám đáy để các lần reflow
+   * tiếp theo không kéo người dùng khỏi vị trí đang đọc.
+   */
+  useEffect(() => {
+    const latestMessage = messages[messages.length - 1];
+
+    if (
+      !latestMessage ||
+      latestMessage.sender_role === "user" ||
+      revealedAssistantIdRef.current === latestMessage.id
+    ) {
+      return;
+    }
+
+    revealedAssistantIdRef.current = latestMessage.id;
+    capNhatTrangThaiDinhDuoi(false);
+
+    const frameId = window.requestAnimationFrame(() => {
+      const thread = threadRef.current;
+      const row = messageRowRefs.current.get(latestMessage.id);
+      if (!thread || !row) return;
+
+      const threadRect = thread.getBoundingClientRect();
+      const rowRect = row.getBoundingClientRect();
+      thread.scrollTop = Math.max(
+        0,
+        thread.scrollTop + rowRect.top - threadRect.top - 12,
+      );
+    });
+
+    return () => window.cancelAnimationFrame(frameId);
+  }, [messages]);
+
+  useEffect(() => {
+    revealedAssistantIdRef.current = null;
+    messageRowRefs.current.clear();
+    capNhatTrangThaiDinhDuoi(true);
+  }, [jobId]);
+
+  // ResizeObserver: bắt cả các lần đổi chiều cao muộn (audio nạp metadata...) mà
+  // `messages.length` không thấy — xem giải thích đầy đủ ở MessageList.tsx.
+  useEffect(() => {
+    const el = threadRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(dinhXuongDuoi);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const {
     phatDoan,
@@ -48,13 +166,6 @@ export function FileJobChat({
     dangTai: dangTaiAudio,
     loi: loiAudio,
   } = useAudioSnippet(jobId);
-
-  useEffect(() => {
-    threadEndRef.current?.scrollIntoView({
-      behavior: "smooth",
-      block: "end",
-    });
-  }, [messages.length, isLoading]);
 
   async function handleSend() {
     const text = question.trim();
@@ -101,7 +212,22 @@ export function FileJobChat({
         ) : null}
       </header>
 
-      <div className="file-job-chat-thread">
+      <div className="file-job-chat-thread-shell">
+        <div
+          className="file-job-chat-thread"
+          ref={threadRef}
+          onScroll={xuLyCuon}
+          onWheel={(event) => xuLyWheel(event.deltaY)}
+          onTouchStart={(event) =>
+            xuLyTouchStart(event.touches[0]?.clientY ?? 0)
+          }
+          onTouchMove={(event) =>
+            xuLyTouchMove(event.touches[0]?.clientY ?? 0)
+          }
+          onTouchEnd={() => {
+            touchYRef.current = null;
+          }}
+        >
         <div className="file-chat-day-divider">
           <span>Trợ lý AI của VinaVoice</span>
         </div>
@@ -175,6 +301,13 @@ export function FileJobChat({
           return (
             <div
               key={message.id}
+              ref={(element) => {
+                if (element) {
+                  messageRowRefs.current.set(message.id, element);
+                } else {
+                  messageRowRefs.current.delete(message.id);
+                }
+              }}
               className={`file-chat-message-row ${
                 isUser ? "user" : "assistant"
               }`}
@@ -193,14 +326,19 @@ export function FileJobChat({
                     isUser ? "user" : "assistant"
                   }`}
                 >
-                  <p>{message.content}</p>
-
-                  {!isUser ? (
-                    <RewriteCompare
-                      variants={message.rewrite_variants}
-                      history={message.rewrite_history}
-                    />
-                  ) : null}
+                  {isUser ? (
+                    <p className="file-chat-message-text">
+                      {message.content}
+                    </p>
+                  ) : (
+                    <div className="file-chat-message-text file-chat-markdown">
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm, remarkBreaks]}
+                      >
+                        {message.content}
+                      </ReactMarkdown>
+                    </div>
+                  )}
 
                   {!isUser && message.citations && message.citations.length > 0 ? (
                     <div className="file-chat-citations">
@@ -293,7 +431,19 @@ export function FileJobChat({
           </div>
         ) : null}
 
-        <div ref={threadEndRef} className="file-chat-thread-end" />
+        </div>
+
+        {!isNearBottom ? (
+          <button
+            type="button"
+            className="file-chat-scroll-bottom"
+            onClick={cuonXuongDuoiThuCong}
+            aria-label="Cuộn xuống tin nhắn mới nhất"
+          >
+            <span aria-hidden="true">↓</span>
+            Tin nhắn mới nhất
+          </button>
+        ) : null}
       </div>
 
       {loiAudio || error ? (
