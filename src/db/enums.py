@@ -52,20 +52,6 @@ class AudioJobStatus(StrEnum):
     ERROR = "error"
 
 
-class PlanStatus(StrEnum):
-    """AI đề xuất ở `draft`, user duyệt/sửa rồi mới `approved`."""
-
-    DRAFT = "draft"
-    APPROVED = "approved"
-
-
-class PlanSourceType(StrEnum):
-    """Nguồn dữ liệu AI dựa vào để đề xuất kế hoạch (đa hình)."""
-
-    AUDIO_JOB = "audio_job"
-    MESSAGE = "message"
-
-
 class MeetingStatus(StrEnum):
     SCHEDULED = "scheduled"
     LIVE = "live"

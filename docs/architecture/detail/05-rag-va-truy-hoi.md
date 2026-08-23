@@ -14,7 +14,6 @@
 | Tóm tắt file MP3 vừa upload | **Không** | Transcript đã có trong tay, đưa hết vào (map-reduce nếu dài) |
 | Chatbot hỏi "tuần trước chốt gì?" | **Có** | Phải tìm trong toàn bộ lịch sử |
 | AI của nhóm trả lời trong nhóm | **Có**, lọc `conversation_id` | Ngữ cảnh chỉ trong nhóm đó |
-| Lập kế hoạch | **Có** | Gom bằng chứng nhiều nguồn |
 | Take note realtime | **Có**, nhẹ | Nối điều đang nói với quyết định cũ |
 
 > ⚠️ Sai lầm phổ biến: nhét RAG vào bước tóm tắt file vừa upload. Không cần, mà còn làm tóm

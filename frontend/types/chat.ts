@@ -7,11 +7,22 @@
 
 import type { CitationItem } from "@/types/voice";
 
+/** Khớp với `ChatTurnRequest` trong src/models/chat.py */
+export interface ChatTurn {
+  role: "user" | "ai";
+  content: string;
+}
+
 /** Khớp với `ChatRequest` trong src/models/chat.py */
 export interface ChatRequest {
   message: string;
   conversation_id?: string | null;
   job_id?: string | null;
+  /**
+   * Các lượt gần nhất của CHÍNH khung chat AI này. Panel AI không lưu lượt của nó xuống
+   * DB, nên không gửi lên thì QueryRewriter không có gì để giải đại từ.
+   */
+  history?: ChatTurn[];
 }
 
 export interface FactHit {
@@ -83,6 +94,26 @@ export interface ChatMessage {
 
   created_at: string;
   sender_name: string | null;
+}
+
+export interface VoiceSummaryItem {
+  order_index: number;
+  topic: string | null;
+  content: string;
+  confidence: number;
+  citations: CitationItem[];
+}
+
+export interface VoiceMessageInsight {
+  message_id: string;
+  audio_job_id: string;
+  status: "pending" | "processing" | "done" | "error";
+  progress_stage: string | null;
+  transcript: string | null;
+  summary: string | null;
+  summary_items: VoiceSummaryItem[];
+  error: string | null;
+  can_ask: boolean;
 }
 
 export type CreateConversationPayload =

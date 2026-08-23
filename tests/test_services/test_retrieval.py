@@ -5,8 +5,16 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 
-from src.db.enums import AudioJobStatus, ConversationType, FactSourceType, FactType, UserRole
-from src.db.models import AudioJob, Conversation, ConversationMember, Fact, User
+from src.db.enums import (
+    AudioJobStatus,
+    ConversationType,
+    FactSourceType,
+    FactType,
+    MessageSenderRole,
+    MessageType,
+    UserRole,
+)
+from src.db.models import AudioJob, Conversation, ConversationMember, Fact, Message, User
 from src.services.retrieval import _tach_tu, _tsquery_hoac, dieu_kien_acl, retrieve_facts
 
 
@@ -41,9 +49,7 @@ def test_retrieve_khong_lo_fact_nguoi_khac(db_session):
     conv = Conversation(type=ConversationType.GROUP, name="nhóm Bob", created_by=bob.id)
     db_session.add(conv)
     db_session.flush()
-    db_session.add(
-        ConversationMember(conversation_id=conv.id, user_id=bob.id, joined_at=datetime.now(UTC))
-    )
+    db_session.add(ConversationMember(conversation_id=conv.id, user_id=bob.id, joined_at=datetime.now(UTC)))
 
     fact_alice = Fact(
         type=FactType.DECISION,
@@ -75,9 +81,7 @@ def test_retrieve_khong_lo_fact_nguoi_khac(db_session):
     assert cua_eve_modal == []
 
     # Lọc conversation_id: Alice không phải thành viên → không thấy fact nhóm Bob
-    cua_alice_nhom = retrieve_facts(
-        db_session, alice.id, "Modal", conversation_id=conv.id
-    )
+    cua_alice_nhom = retrieve_facts(db_session, alice.id, "Modal", conversation_id=conv.id)
     assert cua_alice_nhom == []
 
 
@@ -98,9 +102,7 @@ def test_retrieve_trong_hoi_thoai_chi_thay_fact_da_gan_dung_scope(db_session):
     conv = Conversation(type=ConversationType.DIRECT, created_by=alice.id)
     db_session.add(conv)
     db_session.flush()
-    db_session.add(
-        ConversationMember(conversation_id=conv.id, user_id=alice.id, joined_at=datetime.now(UTC))
-    )
+    db_session.add(ConversationMember(conversation_id=conv.id, user_id=alice.id, joined_at=datetime.now(UTC)))
     fact_ngoai = Fact(
         type=FactType.DECISION,
         content="File ngoài chat chốt dùng Modal",
@@ -178,6 +180,68 @@ def test_retrieve_theo_job_id_khong_lo_file_nguoi_khac(db_session):
     assert hits == [], "alice không phải chủ job_bob — job_id bịa/không thuộc về mình cũng phải rỗng"
 
 
+def test_retrieve_job_voice_cho_recipient_va_loai_fact_chua_duyet(db_session):
+    sender = _user(db_session, "voice-sender@example.com")
+    recipient = _user(db_session, "voice-member@example.com")
+    conversation = Conversation(type=ConversationType.DIRECT, created_by=sender.id)
+    db_session.add(conversation)
+    db_session.flush()
+    now = datetime.now(UTC)
+    db_session.add_all(
+        [
+            ConversationMember(
+                conversation_id=conversation.id,
+                user_id=sender.id,
+                joined_at=now,
+            ),
+            ConversationMember(
+                conversation_id=conversation.id,
+                user_id=recipient.id,
+                joined_at=now,
+            ),
+        ]
+    )
+    job = AudioJob(
+        user_id=sender.id,
+        title="Voice trong chat",
+        source_object_key="voice/member.webm",
+        status=AudioJobStatus.DONE,
+    )
+    db_session.add(job)
+    db_session.flush()
+    db_session.add(
+        Message(
+            conversation_id=conversation.id,
+            sender_id=sender.id,
+            type=MessageType.VOICE,
+            sender_role=MessageSenderRole.USER,
+            audio_job_id=job.id,
+        )
+    )
+    reviewed = Fact(
+        type=FactType.DECISION,
+        content="Nhóm chốt phát hành vào thứ sáu",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        needs_review=False,
+        created_at=now,
+    )
+    unreviewed = Fact(
+        type=FactType.RISK,
+        content="Rủi ro phát hành chưa được duyệt",
+        source_type=FactSourceType.AUDIO_JOB.value,
+        source_id=job.id,
+        needs_review=True,
+        created_at=now,
+    )
+    db_session.add_all([reviewed, unreviewed])
+    db_session.commit()
+
+    hits = retrieve_facts(db_session, recipient.id, "phát hành", job_id=job.id)
+
+    assert [hit.id for hit in hits] == [reviewed.id]
+
+
 # --------------------------------------------------------------- _tach_tu / _tsquery_hoac
 
 
@@ -219,9 +283,7 @@ def test_fallback_like_them_tu_khong_lien_quan_khong_mat_ket_qua(db_session):
     db_session.commit()
 
     ngan = retrieve_facts(db_session, alice.id, "màn hình lịch sử cảm biến", job_id=job.id)
-    dai = retrieve_facts(
-        db_session, alice.id, "giải thích lại Màn hình lịch sử cảm biến", job_id=job.id
-    )
+    dai = retrieve_facts(db_session, alice.id, "giải thích lại Màn hình lịch sử cảm biến", job_id=job.id)
 
     assert len(ngan) == 1
     assert len(dai) == 1, "thêm 'giải thích lại' (không liên quan nội dung) không được làm mất kết quả"

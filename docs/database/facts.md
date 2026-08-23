@@ -32,7 +32,7 @@ RAG thông thường cắt transcript thành chunk ~500 từ rồi embed từng 
 | Giá trị | Là gì | Được dùng để |
 | :--- | :--- | :--- |
 | `decision` | Điều đã chốt | Trả lời *"dự án đã chốt những gì?"* |
-| `commitment` | Ai đó nhận việc | Đầu vào chính cho Agent `Planner`; nhắc việc theo `due_date` |
+| `commitment` | Ai đó nhận việc | Nhắc việc theo `due_date` |
 | `open_question` | Còn bỏ ngỏ, chưa ai trả lời | Nhắc ở cuộc họp sau; hiện trong "phần liên quan tới bạn" |
 | `risk` | Rủi ro được nêu | Tổng hợp thành danh sách rủi ro của dự án |
 | `info` | Thông tin nền | Ngữ cảnh cho chatbot, ít khi hiển thị trực tiếp |
@@ -125,7 +125,7 @@ Danh sách `allowed_conversation_ids` lấy từ [`CONVERSATION_MEMBERS`](conver
 
 | Cột | Kiểu dữ liệu | Nhiệm vụ chính |
 | :--- | :--- | :--- |
-| **`type`** | `ENUM` | 5 loại sự kiện; `commitment` là đầu vào chính cho Planner. |
+| **`type`** | `ENUM` | 5 loại sự kiện; `commitment` ghi nhận việc ai đó đã nhận. |
 | **`content`** | `TEXT` | Một ý trọn vẹn **tự đứng được** — điều kiện để truy hồi chính xác. |
 | **`owner_user_id`**, **`due_date`** | `UUID`, `DATE` | Ai chịu trách nhiệm, hạn khi nào → nền của cá nhân hoá. |
 | **`source_type`** + **`source_id`** | `VARCHAR`, `UUID` | Truy vết đa hình về cuộc họp/tin nhắn gốc. |

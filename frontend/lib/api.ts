@@ -1,7 +1,14 @@
 import { authStore } from "@/lib/authStore";
 import { ApiError, apiErrorFromResponse } from "@/lib/apiError";
 import type { AuthResponse, AuthUser, LoginRequest, RegisterRequest } from "@/types/auth";
-import type { ChatMessage, ChatResponse, ConversationMembers, ConversationSummary } from "@/types/chat";
+import type {
+  ChatMessage,
+  ChatResponse,
+  ChatTurn,
+  ConversationMembers,
+  ConversationSummary,
+  VoiceMessageInsight,
+} from "@/types/chat";
 import type {
   AdminDashboardData,
   AdminUser,
@@ -117,18 +124,18 @@ export async function refreshSession(): Promise<boolean> {
   if (dangLamMoiPhien) return dangLamMoiPhien;
 
   dangLamMoiPhien = (async () => {
-    try {
-      const response = await rawFetch("/api/v1/auth/refresh", { method: "POST" });
-      if (!response.ok) {
-        authStore.clear();
-        return false;
-      }
-      const data = (await response.json()) as AuthResponse;
-      authStore.set(data.access_token, data.user);
-      return true;
-    } catch {
+  try {
+    const response = await rawFetch("/api/v1/auth/refresh", { method: "POST" });
+    if (!response.ok) {
       authStore.clear();
       return false;
+    }
+    const data = (await response.json()) as AuthResponse;
+    authStore.set(data.access_token, data.user);
+    return true;
+  } catch {
+    authStore.clear();
+    return false;
     }
   })();
 
@@ -374,12 +381,29 @@ export const api = {
 
   getContractFillDownloadUrl: async (filledDocumentId: string) =>
     apiFetch<FilledDocumentDownload>(`/api/v1/contracts/fill/${filledDocumentId}/download`),
- getConversationMessages: async (
+  getConversationMessages: async (
   conversationId: string,
 ) =>
   apiFetch<ChatMessage[]>(
     `/api/v1/chat/conversations/${conversationId}/messages`,
   ),
+
+  getVoiceInsight: async (messageId: string) =>
+    apiFetch<VoiceMessageInsight>(
+      `/api/v1/chat/messages/${messageId}/voice-insight`,
+    ),
+
+  requestVoiceInsight: async (
+    messageId: string,
+    force = false,
+  ) =>
+    apiFetch<VoiceMessageInsight>(
+      `/api/v1/chat/messages/${messageId}/voice-insight`,
+      {
+        method: "POST",
+        body: JSON.stringify({ force }),
+      },
+    ),
 
 sendConversationMessage: async (
   conversationId: string,
@@ -447,13 +471,17 @@ sendVoiceMessage: async (
 
   // KHÔNG gate theo USE_MOCK: /api/v1/chat là endpoint thật, hỗ trợ cả chat chung lẫn
   // chat theo file (job_id) — không giống getContacts/admin/* vẫn thật sự chưa có backend.
-  sendChat: async (message: string, opts?: { jobId?: string; conversationId?: string }): Promise<ChatResponse> =>
+  sendChat: async (
+    message: string,
+    opts?: { jobId?: string; conversationId?: string; history?: ChatTurn[] },
+  ): Promise<ChatResponse> =>
     apiFetch<ChatResponse>("/api/v1/chat", {
       method: "POST",
       body: JSON.stringify({
         message,
         ...(opts?.jobId ? { job_id: opts.jobId } : {}),
         ...(opts?.conversationId ? { conversation_id: opts.conversationId } : {}),
+        ...(opts?.history?.length ? { history: opts.history } : {}),
       }),
     }),
 

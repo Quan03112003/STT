@@ -25,6 +25,8 @@ from src.models.chat import (
     CreateConversationRequest,
     MessageResponse,
     SendMessageRequest,
+    VoiceInsightRequest,
+    VoiceMessageInsightResponse,
 )
 from src.models.common import ErrorResponse
 from src.services import chat_service
@@ -61,9 +63,7 @@ class ChatConnectionManager:
         conversation_id: str,
         websocket: WebSocket,
     ) -> None:
-        sockets = self._connections.get(
-            conversation_id
-        )
+        sockets = self._connections.get(conversation_id)
 
         if sockets is None:
             return
@@ -129,6 +129,7 @@ async def create_chat(
         user_id=user.id,
         conversation_id=request.conversation_id,
         job_id=request.job_id,
+        history=request.history,
     )
 
 
@@ -166,9 +167,7 @@ def create_conversation(
         )
 
     if payload.participant_id is None:
-        raise BadRequestError(
-            "Thiếu participant_id"
-        )
+        raise BadRequestError("Thiếu participant_id")
 
     return chat_service.get_or_create_direct_conversation(
         db,
@@ -296,9 +295,7 @@ async def send_voice_message(
         description="Thời lượng file ghi âm theo giây",
     ),
 ) -> MessageResponse:
-    content_type = (
-        audio.content_type or ""
-    ).lower()
+    content_type = (audio.content_type or "").lower()
 
     allowed_content_types = {
         "audio/webm",
@@ -314,30 +311,18 @@ async def send_voice_message(
         1,
     )[0]
 
-    if (
-        content_type not in allowed_content_types
-        and base_content_type
-        not in allowed_content_types
-    ):
-        raise BadRequestError(
-            "Chỉ chấp nhận file audio webm, m4a, mp3 hoặc ogg"
-        )
+    if content_type not in allowed_content_types and base_content_type not in allowed_content_types:
+        raise BadRequestError("Chỉ chấp nhận file audio webm, m4a, mp3 hoặc ogg")
 
-    audio_data = await audio.read(
-        MAX_VOICE_FILE_SIZE + 1
-    )
+    audio_data = await audio.read(MAX_VOICE_FILE_SIZE + 1)
 
     await audio.close()
 
     if not audio_data:
-        raise BadRequestError(
-            "File ghi âm không có dữ liệu"
-        )
+        raise BadRequestError("File ghi âm không có dữ liệu")
 
     if len(audio_data) > MAX_VOICE_FILE_SIZE:
-        raise BadRequestError(
-            "File ghi âm không được vượt quá 15 MB"
-        )
+        raise BadRequestError("File ghi âm không được vượt quá 15 MB")
 
     message = chat_service.create_voice_message(
         db,
@@ -354,6 +339,39 @@ async def send_voice_message(
     )
 
     return message
+
+
+@router.get(
+    "/messages/{message_id}/voice-insight",
+    response_model=VoiceMessageInsightResponse,
+    summary="Lấy transcript và tóm tắt của một tin nhắn voice",
+)
+def get_voice_insight(
+    message_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+) -> VoiceMessageInsightResponse:
+    return chat_service.get_voice_message_insight(db, user.id, message_id)
+
+
+@router.post(
+    "/messages/{message_id}/voice-insight",
+    response_model=VoiceMessageInsightResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Yêu cầu tóm tắt hoặc tóm tắt lại một tin nhắn voice",
+)
+def request_voice_insight(
+    message_id: uuid.UUID,
+    payload: VoiceInsightRequest,
+    db: DbSession,
+    user: CurrentUser,
+) -> VoiceMessageInsightResponse:
+    return chat_service.request_voice_message_insight(
+        db,
+        user.id,
+        message_id,
+        force=payload.force,
+    )
 
 
 @router.websocket("/ws")

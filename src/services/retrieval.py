@@ -18,7 +18,7 @@ from sqlalchemy import and_, or_, select, text
 from sqlalchemy.orm import Session
 
 from src.db.enums import FactSourceType
-from src.db.models import AudioJob, ConversationMember, Fact
+from src.db.models import AudioJob, ConversationMember, Fact, Message
 from src.services.embedding import embed_texts
 
 logger = logging.getLogger(__name__)
@@ -93,18 +93,32 @@ def dieu_kien_acl(
     `conversation_id` (job_id có mặt thì bỏ qua conversation_id).
     """
     if job_id is not None:
-        job_cua_toi = select(AudioJob.id).where(
-            AudioJob.user_id == user_id, AudioJob.id == job_id
+        job_trong_hoi_thoai = (
+            select(Message.audio_job_id)
+            .join(
+                ConversationMember,
+                ConversationMember.conversation_id == Message.conversation_id,
+            )
+            .where(
+                Message.audio_job_id == job_id,
+                Message.deleted_at.is_(None),
+                ConversationMember.user_id == user_id,
+            )
+        )
+        job_duoc_xem = select(AudioJob.id).where(
+            AudioJob.id == job_id,
+            or_(
+                AudioJob.user_id == user_id,
+                AudioJob.id.in_(job_trong_hoi_thoai),
+            ),
         )
         acl = and_(
             Fact.source_type == FactSourceType.AUDIO_JOB.value,
-            Fact.source_id.in_(job_cua_toi),
+            Fact.source_id.in_(job_duoc_xem),
         )
         return and_(acl, Fact.needs_review.is_(False))
 
-    hop_thanh_vien = select(ConversationMember.conversation_id).where(
-        ConversationMember.user_id == user_id
-    )
+    hop_thanh_vien = select(ConversationMember.conversation_id).where(ConversationMember.user_id == user_id)
     job_cua_toi = select(AudioJob.id).where(AudioJob.user_id == user_id)
     acl = or_(
         Fact.conversation_id.in_(hop_thanh_vien),
@@ -252,21 +266,25 @@ def _hybrid_postgres(
         LIMIT :k
         """
     )
-    rows = db.execute(
-        sql,
-        {
-            "uid": str(user_id),
-            "conv_id": str(conversation_id) if conversation_id else None,
-            "job_id": str(job_id) if job_id else None,
-            "qvec": vec_literal,
-            "has_vec": has_vec,
-            "q_or": _tsquery_hoac(query),
-            "cand": CANDIDATE_K,
-            "rrf": float(RRF_K),
-            "decay": DECAY_DAYS,
-            "k": limit,
-        },
-    ).mappings().all()
+    rows = (
+        db.execute(
+            sql,
+            {
+                "uid": str(user_id),
+                "conv_id": str(conversation_id) if conversation_id else None,
+                "job_id": str(job_id) if job_id else None,
+                "qvec": vec_literal,
+                "has_vec": has_vec,
+                "q_or": _tsquery_hoac(query),
+                "cand": CANDIDATE_K,
+                "rrf": float(RRF_K),
+                "decay": DECAY_DAYS,
+                "k": limit,
+            },
+        )
+        .mappings()
+        .all()
+    )
     return [_from_mapping(r) for r in rows]
 
 
@@ -318,14 +336,9 @@ def _fallback_like(
 
     for tu in tu_list:
         tu_escaped = _LIKE_META.sub(r"\\\1", tu)
-        dieu_kien_tu.append(
-            Fact.content.ilike(f"%{tu_escaped}%", escape="\\")
-        )
+        dieu_kien_tu.append(Fact.content.ilike(f"%{tu_escaped}%", escape="\\"))
     stmt = (
-        select(Fact)
-        .where(dieu_kien_acl(user_id, conversation_id, job_id))
-        .where(or_(*dieu_kien_tu))
-        .limit(CANDIDATE_K)
+        select(Fact).where(dieu_kien_acl(user_id, conversation_id, job_id)).where(or_(*dieu_kien_tu)).limit(CANDIDATE_K)
     )
     facts = list(db.scalars(stmt).all())
     now = datetime.now(UTC)

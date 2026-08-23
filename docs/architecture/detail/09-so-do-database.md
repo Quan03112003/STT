@@ -1,6 +1,6 @@
 # 09 — Sơ đồ Database (Phase 1)
 
-> Bản chốt schema Phase 1: **22 bảng** (17 nền tảng + 4 bộ nhớ AI + `meeting_messages`).
+> Bản chốt schema Phase 1: **19 bảng** (14 nền tảng + 4 bộ nhớ AI + `meeting_messages`).
 > Mỗi module có sơ đồ riêng để dễ đọc; sơ đồ toàn cảnh ở cuối.
 >
 > ⬅️ [08 — Chất lượng & Rủi ro](08-chat-luong-va-rui-ro.md) · [Về mục lục](../ARCHITECTURE.md) · ➡️ [10 — Phân tích Database](10-phan-tich-database.md)
@@ -16,12 +16,11 @@
 | **Auth** | `users`, `oauth_accounts`, `refresh_tokens` | ✅ có sẵn |
 | **Nhắn tin** | `conversations`, `conversation_members`, `messages`, `message_summaries` | ✅ có sẵn |
 | **Tóm tắt MP3** | `audio_jobs`, `transcript_segments`, `audio_highlights` | ✅ có sẵn · `transcript_segments` **đã thêm 2 cột** |
-| **Lập kế hoạch** | `plans`, `plan_items`, `plan_sources` | ✅ có sẵn |
 | **Meeting** | `meetings`, `meeting_participants`, `meeting_notes`, `meeting_messages` | 🔨 Quân đang làm — đã thêm `password_hash`, `is_muted`, `is_camera_off`, `meeting_messages` |
 | **Chi phí** | `usage_logs` | ✅ có sẵn |
 | **AI / Bộ nhớ** | `summary_items`, `citations`, `facts`, `user_profiles` | ✅ đã tạo — migration `c5d8f2b16e07` |
 
-**Trạng thái schema: xong.** Cả 22 bảng đã có ORM model + migration, `alembic check` sạch.
+**Trạng thái schema: xong.** Cả 19 bảng đã có ORM model + migration, `alembic check` sạch.
 
 ```bash
 alembic upgrade head
@@ -48,27 +47,23 @@ graph TB
     MEET["<b>MEETING</b><br/>meetings · meeting_participants<br/>meeting_notes"]
 
     MEM["<b>BỘ NHỚ AI</b> 🆕<br/>facts · citations<br/>user_profiles"]
-    PLAN["<b>LẬP KẾ HOẠCH</b><br/>plans · plan_items · plan_sources"]
     USAGE["<b>CHI PHÍ</b><br/>usage_logs"]
 
     AUTH --> CHAT
     AUTH --> AUDIO
     AUTH --> MEET
-    AUTH --> PLAN
 
     CHAT -->|"tin nhắn"| MEM
     AUDIO -->|"đoạn transcript"| MEM
     MEET -->|"note realtime"| MEM
-
-    MEM --> PLAN
 
     AUDIO -.-> USAGE
     CHAT -.-> USAGE
     MEET -.-> USAGE
 ```
 
-Ba nguồn nội dung (nhắn tin, tóm tắt MP3, meeting) đều đổ vào **Bộ nhớ AI**, và lập kế hoạch
-đọc ra từ đó. `usage_logs` đứng riêng, chỉ ghi log.
+Ba nguồn nội dung (nhắn tin, tóm tắt MP3, meeting) đều đổ vào **Bộ nhớ AI**.
+`usage_logs` đứng riêng, chỉ ghi log.
 
 ---
 
@@ -293,47 +288,6 @@ erDiagram
 
 ---
 
-## 7. Lập kế hoạch
-
-```mermaid
-erDiagram
-    users ||--o{ plans : "sở hữu"
-    plans ||--o{ plan_items : "đầu việc"
-    plans ||--o{ plan_sources : "nguồn dữ liệu"
-    audio_jobs }o..o{ plan_sources : "đa hình"
-    messages }o..o{ plan_sources : "đa hình"
-
-    plans {
-        uuid id PK
-        uuid user_id FK
-        varchar title
-        enum status "draft / approved"
-        timestamptz created_at
-        timestamptz updated_at
-    }
-
-    plan_items {
-        uuid id PK
-        uuid plan_id FK
-        varchar title
-        text description
-        int order_index
-        date due_date
-        bool is_done
-    }
-
-    plan_sources {
-        uuid id PK
-        uuid plan_id FK
-        enum source_type "audio_job / message"
-        uuid source_id "đa hình"
-    }
-```
-
-> AI luôn tạo ở `status=draft`; người dùng duyệt/sửa rồi mới thành `approved`.
-
----
-
 ## 8. Meeting ⚠️ *(schema tạm — chốt lại khi làm module 5.4)*
 
 ```mermaid
@@ -404,7 +358,6 @@ erDiagram
     users ||--o{ conversation_members : ""
     users ||--o{ messages : ""
     users ||--o{ audio_jobs : ""
-    users ||--o{ plans : ""
     users ||--o{ meetings : ""
     users ||--o{ meeting_participants : ""
     users ||--o{ facts : ""
@@ -421,9 +374,6 @@ erDiagram
     audio_jobs ||--o{ audio_highlights : ""
     audio_jobs ||--o{ summary_items : ""
 
-    plans ||--o{ plan_items : ""
-    plans ||--o{ plan_sources : ""
-
     meetings ||--o{ meeting_participants : ""
     meetings ||--o{ meeting_notes : ""
     meetings ||--o{ meeting_messages : ""
@@ -438,7 +388,7 @@ erDiagram
 
 ## 10. Ba quyết định thiết kế đáng chú ý
 
-**10.1 Quan hệ đa hình không dùng FK cứng.** `plan_sources`, `citations`, `facts` đều dùng cặp
+**10.1 Quan hệ đa hình không dùng FK cứng.** `citations`, `facts` đều dùng cặp
 `source_type` + `source_id`. Đánh đổi: mất ràng buộc toàn vẹn ở tầng DB, phải kiểm tra ở tầng
 service. Đổi lại: thêm loại nguồn mới không cần migration — và Phase 2 chắc chắn sẽ thêm
 (slide, tài liệu đính kèm).

@@ -8,8 +8,11 @@ Nguyên tắc:
 - Lỗi thì raise `AppError` trong `src/core/exceptions.py`.
 - Endpoint gọi service, service gọi agent/DB/API ngoài — không nhảy cóc.
 """
+
 import re
 import uuid
+from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime
 from io import BytesIO
 
@@ -20,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from src.agents.formatting import ms_to_mmss
 from src.agents.graph import agent
-from src.agents.nodes.query_rewriter import rewrite_query
+from src.agents.nodes.query_rewriter import rewrite_query, rewrite_query_compare
 from src.agents.nodes.rag_answer import KHONG_CO_FACT, KHONG_CO_FACT_FILE, generate_rag_answer
 from src.config import get_settings
 from src.core.exceptions import (
@@ -46,17 +49,22 @@ from src.db.models import (
     Conversation,
     ConversationMember,
     Message,
+    SummaryItem,
     TranscriptSegment,
     User,
 )
 from src.models.chat import (
     ChatResponse,
+    ChatTurnRequest,
     ConversationMembersResponse,
     ConversationParticipantResponse,
     ConversationSummaryResponse,
     FactHit,
     MessageResponse,
+    RewriteVariantResponse,
     SendMessageRequest,
+    VoiceMessageInsightResponse,
+    VoiceSummaryItem,
 )
 from src.models.voice import CitationItem
 from src.queue import get_queue
@@ -76,13 +84,19 @@ async def handle_chat(
     user_id: uuid.UUID | None = None,
     conversation_id: uuid.UUID | None = None,
     job_id: uuid.UUID | None = None,
+    history: list[ChatTurnRequest] | None = None,
 ) -> ChatResponse:
     """Chat RAG trên bảng `facts`. Không có db/user thì giữ agent stub (test cũ)."""
     logger.info("Xử lý chat, độ dài message=%d", len(message))
 
     if db is not None and user_id is not None:
         return await _handle_rag_chat(
-            db, user_id, message, conversation_id=conversation_id, job_id=job_id
+            db,
+            user_id,
+            message,
+            conversation_id=conversation_id,
+            job_id=job_id,
+            history=history,
         )
 
     try:
@@ -103,19 +117,43 @@ async def _handle_rag_chat(
     *,
     conversation_id: uuid.UUID | None,
     job_id: uuid.UUID | None = None,
+    history: list[ChatTurnRequest] | None = None,
 ) -> ChatResponse:
-    """`job_id` (chat theo file) loại trừ `conversation_id`: không lịch sử hội thoại để bơm
-    vào prompt (mỗi lần hỏi độc lập, đúng UX "chỉ hỏi file này" — không nhớ giữa các lần)."""
+    """`job_id` (chat theo file) loại trừ `conversation_id`: KHÔNG bơm nội dung hội thoại
+    vào prompt trả lời (đúng UX "chỉ hỏi file này").
+
+    `history` là các lượt của CHÍNH khung chat AI, do client gửi lên — panel AI không lưu
+    lượt của nó xuống DB nên server không có đường nào khác để biết. Nó chỉ đi vào
+    QueryRewriter để giải đại từ; KHÔNG vào prompt trả lời và KHÔNG nới ACL, nên "chỉ hỏi
+    file này" vẫn đúng nguyên.
+
+    Trước đây nhánh `job_id` để `history = ""` cứng. Hệ quả đo được: hỏi "Nó hoạt động như
+    thế nào" thì rewriter không có gì để giải "Nó" nên trả về nguyên văn, và retrieval đi
+    tìm bằng đúng chữ "nó" — vô dụng. Đó là lý do có tham số này.
+    """
+    lich_su_client = _lich_su_tu_client(history)
     if job_id is not None:
-        _get_audio_job_for_user(db, user_id, job_id)
-        history = ""
+        lay_audio_job_trong_hoi_thoai(db, user_id, job_id)
+        lich_su = lich_su_client
     elif conversation_id is not None:
         _get_conversation_for_user(db, user_id, conversation_id)
-        history = _lich_su_ngan(db, conversation_id)
+        # Lượt của chính panel AI sát ngữ cảnh hơn tin nhắn người-với-người, nên ưu tiên.
+        # Client không gửi gì → rơi về hành vi cũ, không phá test/luồng cũ.
+        lich_su = lich_su_client or _lich_su_ngan(db, conversation_id)
     else:
-        history = ""
+        lich_su = lich_su_client
+    history = lich_su
 
-    rewritten = await rewrite_query(message, history)
+    # Đường mặc định GIỮ NGUYÊN `rewrite_query` — vừa là hành vi production cũ, vừa là điểm
+    # monkeypatch mà cả loạt test đang dựa vào. Chỉ khi bật QUERY_REWRITER_COMPARE mới đi
+    # nhánh chạy hai backend song song; `rewritten` vẫn luôn là câu của backend chính, nên
+    # bật so sánh KHÔNG đổi kết quả truy hồi, chỉ thêm dữ liệu cho UI đối chiếu.
+    rewrite_variants: list[RewriteVariantResponse] = []
+    if get_settings().query_rewriter_compare:
+        rewritten, variants = await rewrite_query_compare(message, history)
+        rewrite_variants = [RewriteVariantResponse(**asdict(v)) for v in variants]
+    else:
+        rewritten = await rewrite_query(message, history)
     hits = retrieve_facts(
         db,
         user_id,
@@ -123,11 +161,12 @@ async def _handle_rag_chat(
         conversation_id=conversation_id if job_id is None else None,
         job_id=job_id,
     )
-    conversation_context = (
-        _noi_dung_hoi_thoai(db, conversation_id)
-        if conversation_id is not None and job_id is None
-        else ""
-    )
+    if job_id is not None:
+        conversation_context = _noi_dung_voice_theo_job(db, job_id)
+    elif conversation_id is not None:
+        conversation_context = _noi_dung_hoi_thoai(db, conversation_id)
+    else:
+        conversation_context = ""
 
     mocs = _moc_audio_theo_fact(db, [h.id for h in hits])
     citation_theo_fact = _lay_citation_theo_fact(db, [h.id for h in hits])
@@ -152,6 +191,8 @@ async def _handle_rag_chat(
             response=KHONG_CO_FACT_FILE if job_id is not None else KHONG_CO_FACT,
             analysis=analysis,
             citations=[],
+            rewrite_variants=rewrite_variants,
+            rewrite_history=history,
         )
 
     lines = []
@@ -170,7 +211,13 @@ async def _handle_rag_chat(
     except Exception as exc:
         raise ExternalServiceError(f"Agent xử lý thất bại: {exc}") from exc
 
-    return ChatResponse(response=response, analysis=analysis, citations=citations)
+    return ChatResponse(
+        response=response,
+        analysis=analysis,
+        citations=citations,
+        rewrite_variants=rewrite_variants,
+        rewrite_history=history,
+    )
 
 
 def _noi_dung_hoi_thoai(
@@ -220,6 +267,66 @@ def _noi_dung_hoi_thoai(
     return "\n".join(lines)
 
 
+def _noi_dung_voice_theo_job(
+    db: Session,
+    job_id: uuid.UUID,
+    *,
+    max_chars: int = 20_000,
+) -> str:
+    """Bằng chứng giới hạn từ đúng voice message; job độc lập không đi qua nhánh này."""
+    message = db.scalar(
+        select(Message).where(
+            Message.audio_job_id == job_id,
+            Message.type == MessageType.VOICE,
+            Message.deleted_at.is_(None),
+        )
+    )
+    if message is None:
+        return ""
+
+    job = db.get(AudioJob, job_id)
+    parts: list[str] = []
+    if job is not None and job.summary_text:
+        parts.append(f"Tóm tắt voice: {job.summary_text.strip()}")
+    if message.content:
+        parts.append(f"Phiên âm voice: {message.content.strip()}")
+    content = "\n".join(parts)
+    if len(content) > max_chars:
+        return content[:max_chars].rstrip() + "…"
+    return content
+
+
+MAX_LUOT_CLIENT = 6
+MAX_KY_TU_LICH_SU = 6000
+
+
+def _lich_su_tu_client(turns: list[ChatTurnRequest] | None) -> str:
+    """Dựng chuỗi lịch sử từ các lượt client gửi lên, ĐÚNG format của `_lich_su_ngan`.
+
+    Cùng một format cho cả hai nguồn là bắt buộc: QueryRewriter (nhất là Qwen Stage-1) được
+    huấn luyện trên nhãn `user:`/`ai:`, đổi nhãn là lệch khỏi phân bố lúc train.
+
+    Nhãn do SERVER dựng từ enum `role`, không lấy chuỗi client gửi — client không được tự
+    viết nhãn vào prompt. Cắt còn `MAX_LUOT_CLIENT` lượt cuối và chặn tổng độ dài để một
+    khung chat dài không đẩy prompt rewriter phình vô hạn.
+    """
+    if not turns:
+        return ""
+
+    lines = []
+    for turn in turns[-MAX_LUOT_CLIENT:]:
+        noi_dung = (turn.content or "").strip()
+        if not noi_dung:
+            continue
+        lines.append(f"{turn.role}: {noi_dung}")
+
+    text = "\n".join(lines)
+    if len(text) > MAX_KY_TU_LICH_SU:
+        # Cắt từ ĐẦU: lượt gần nhất mới là thứ chứa tiền tố cho đại từ ở câu hiện tại.
+        text = text[-MAX_KY_TU_LICH_SU:]
+    return text
+
+
 def _lich_su_ngan(db: Session, conversation_id: uuid.UUID, so_tin: int = 6) -> str:
     rows = db.scalars(
         select(Message)
@@ -251,21 +358,23 @@ def list_conversations_for_user(db: Session, user_id: uuid.UUID) -> list[Convers
         .where(ConversationMember.user_id == user_id, Conversation.deleted_at.is_(None))
         .distinct()
     )
-    conversation_ids.update(conversation_id for conversation_id in db.scalars(member_ids_stmt).all() if conversation_id is not None)
+    conversation_ids.update(
+        conversation_id for conversation_id in db.scalars(member_ids_stmt).all() if conversation_id is not None
+    )
 
     message_ids_stmt = (
-        select(Message.conversation_id)
-        .where(Message.sender_id == user_id, Message.deleted_at.is_(None))
-        .distinct()
+        select(Message.conversation_id).where(Message.sender_id == user_id, Message.deleted_at.is_(None)).distinct()
     )
-    conversation_ids.update(conversation_id for conversation_id in db.scalars(message_ids_stmt).all() if conversation_id is not None)
+    conversation_ids.update(
+        conversation_id for conversation_id in db.scalars(message_ids_stmt).all() if conversation_id is not None
+    )
 
     created_ids_stmt = (
-        select(Conversation.id)
-        .where(Conversation.created_by == user_id, Conversation.deleted_at.is_(None))
-        .distinct()
+        select(Conversation.id).where(Conversation.created_by == user_id, Conversation.deleted_at.is_(None)).distinct()
     )
-    conversation_ids.update(conversation_id for conversation_id in db.scalars(created_ids_stmt).all() if conversation_id is not None)
+    conversation_ids.update(
+        conversation_id for conversation_id in db.scalars(created_ids_stmt).all() if conversation_id is not None
+    )
 
     conversations = [db.get(Conversation, conversation_id) for conversation_id in conversation_ids]
     conversations = [conversation for conversation in conversations if conversation is not None]
@@ -275,7 +384,9 @@ def list_conversations_for_user(db: Session, user_id: uuid.UUID) -> list[Convers
     for conversation in conversations:
         participant_user = None
         if conversation.type == ConversationType.DIRECT:
-            other_member_id = next((member.user_id for member in conversation.members if member.user_id != user_id), None)
+            other_member_id = next(
+                (member.user_id for member in conversation.members if member.user_id != user_id), None
+            )
             participant_user = db.get(User, other_member_id) if other_member_id is not None else None
 
         last_message = (
@@ -290,7 +401,7 @@ def list_conversations_for_user(db: Session, user_id: uuid.UUID) -> list[Convers
         )
 
         latest_activity_at = max(
-            [conversation.created_at, *( [last_message.created_at] if last_message is not None else [] )],
+            [conversation.created_at, *([last_message.created_at] if last_message is not None else [])],
             default=conversation.created_at,
         )
 
@@ -304,15 +415,8 @@ def list_conversations_for_user(db: Session, user_id: uuid.UUID) -> list[Convers
                 partner=_to_participant(participant_user),
                 last_message=(
                     "🎤 Tin nhắn thoại"
-                    if (
-                        last_message is not None
-                        and last_message.type == MessageType.VOICE
-                    )
-                    else (
-                        last_message.content
-                        if last_message is not None
-                        else None
-                    )
+                    if (last_message is not None and last_message.type == MessageType.VOICE)
+                    else (last_message.content if last_message is not None else None)
                 ),
             )
         )
@@ -321,7 +425,9 @@ def list_conversations_for_user(db: Session, user_id: uuid.UUID) -> list[Convers
     return results
 
 
-def get_or_create_direct_conversation(db: Session, user_id: uuid.UUID, participant_id: uuid.UUID) -> ConversationSummaryResponse:
+def get_or_create_direct_conversation(
+    db: Session, user_id: uuid.UUID, participant_id: uuid.UUID
+) -> ConversationSummaryResponse:
     """Tạo hoặc lấy cuộc chat 1-1 giữa 2 user."""
     if user_id == participant_id:
         raise BadRequestError("Không thể bắt đầu chat với chính mình")
@@ -362,7 +468,9 @@ def get_or_create_direct_conversation(db: Session, user_id: uuid.UUID, participa
     )
 
 
-def create_group_conversation(db: Session, user_id: uuid.UUID, member_ids: list[uuid.UUID], name: str | None = None) -> ConversationSummaryResponse:
+def create_group_conversation(
+    db: Session, user_id: uuid.UUID, member_ids: list[uuid.UUID], name: str | None = None
+) -> ConversationSummaryResponse:
     """Tạo cuộc chat nhóm với danh sách thành viên."""
     if not member_ids or len(member_ids) < 2:
         raise BadRequestError("Chọn ít nhất 2 người để tạo nhóm chat")
@@ -410,7 +518,9 @@ def get_group_members(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUI
     return _to_members_response(db, conversation, user_id)
 
 
-def add_group_member(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID, member_id: uuid.UUID) -> ConversationMembersResponse:
+def add_group_member(
+    db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID, member_id: uuid.UUID
+) -> ConversationMembersResponse:
     conversation = _get_group_conversation_for_user(db, user_id, conversation_id)
     _ensure_can_manage_members(conversation, user_id)
 
@@ -443,14 +553,11 @@ def remove_group_member(db: Session, user_id: uuid.UUID, conversation_id: uuid.U
 def get_messages_for_conversation(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID) -> list[MessageResponse]:
     """Lấy lịch sử tin nhắn của 1 cuộc trò chuyện."""
     conversation = _get_conversation_for_user(db, user_id, conversation_id)
-    messages = (
-        db.scalars(
-            select(Message)
-            .where(Message.conversation_id == conversation.id, Message.deleted_at.is_(None))
-            .order_by(Message.created_at.asc())
-        )
-        .all()
-    )
+    messages = db.scalars(
+        select(Message)
+        .where(Message.conversation_id == conversation.id, Message.deleted_at.is_(None))
+        .order_by(Message.created_at.asc())
+    ).all()
 
     return [_to_message_response(db, message) for message in messages]
 
@@ -470,9 +577,7 @@ def create_message(
     )
 
     if payload.type.lower() != MessageType.TEXT.value:
-        raise BadRequestError(
-            "Endpoint này chỉ dùng để gửi tin nhắn văn bản"
-        )
+        raise BadRequestError("Endpoint này chỉ dùng để gửi tin nhắn văn bản")
 
     content = payload.content.strip()
 
@@ -492,6 +597,8 @@ def create_message(
     db.refresh(message)
 
     return _to_message_response(db, message)
+
+
 def _sanitize_voice_filename(name: str) -> str:
     """Làm sạch tên người dùng để dùng làm tên file trên R2."""
 
@@ -510,6 +617,8 @@ def _sanitize_voice_filename(name: str) -> str:
         return "user"
 
     return cleaned[:100]
+
+
 def create_voice_message(
     db: Session,
     user_id: uuid.UUID,
@@ -532,9 +641,7 @@ def create_voice_message(
     )
 
     if not audio_data:
-        raise BadRequestError(
-            "File ghi âm rỗng"
-        )
+        raise BadRequestError("File ghi âm rỗng")
 
     allowed_content_types = {
         "audio/webm": "webm",
@@ -545,42 +652,25 @@ def create_voice_message(
         "audio/ogg;codecs=opus": "ogg",
     }
 
-    normalized_content_type = (
-        content_type or ""
-    ).lower().strip()
+    normalized_content_type = (content_type or "").lower().strip()
 
-    extension = allowed_content_types.get(
-        normalized_content_type
-    )
+    extension = allowed_content_types.get(normalized_content_type)
 
     if extension is None:
-        base_content_type = (
-            normalized_content_type
-            .split(";", 1)[0]
-        )
+        base_content_type = normalized_content_type.split(";", 1)[0]
 
-        extension = allowed_content_types.get(
-            base_content_type
-        )
+        extension = allowed_content_types.get(base_content_type)
 
-        normalized_content_type = (
-            base_content_type
-        )
+        normalized_content_type = base_content_type
 
     if extension is None:
-        raise BadRequestError(
-            "Định dạng âm thanh không được hỗ trợ"
-        )
+        raise BadRequestError("Định dạng âm thanh không được hỗ trợ")
 
     if duration_sec < 1:
-        raise BadRequestError(
-            "Thời lượng ghi âm phải lớn hơn 0 giây"
-        )
+        raise BadRequestError("Thời lượng ghi âm phải lớn hơn 0 giây")
 
     if duration_sec > 300:
-        raise BadRequestError(
-            "Tin nhắn thoại không được dài quá 5 phút"
-        )
+        raise BadRequestError("Tin nhắn thoại không được dài quá 5 phút")
 
     # Lấy thông tin người gửi.
     sender = db.get(
@@ -589,33 +679,17 @@ def create_voice_message(
     )
 
     if sender is None:
-        raise NotFoundError(
-            "Không tìm thấy người gửi"
-        )
+        raise NotFoundError("Không tìm thấy người gửi")
 
-    sender_name = (
-        sender.full_name
-        or sender.email.split("@")[0]
-        or "user"
-    )
+    sender_name = sender.full_name or sender.email.split("@")[0] or "user"
 
-    safe_sender_name = (
-        _sanitize_voice_filename(
-            sender_name
-        )
-    )
+    safe_sender_name = _sanitize_voice_filename(sender_name)
 
     # Sinh trước message ID để dùng đồng thời
     # cho database và đường dẫn R2.
     message_id = uuid.uuid4()
 
-    object_key = (
-        f"mesvoice/"
-        f"{user_id}/"
-        f"{conversation.id}/"
-        f"{message_id}/"
-        f"{safe_sender_name}.{extension}"
-    )
+    object_key = f"mesvoice/{user_id}/{conversation.id}/{message_id}/{safe_sender_name}.{extension}"
 
     storage = get_storage_service()
 
@@ -623,14 +697,9 @@ def create_voice_message(
 
     try:
         storage.upload_file(
-            file_obj=BytesIO(
-                audio_data
-            ),
+            file_obj=BytesIO(audio_data),
             object_key=object_key,
-            content_type=(
-                normalized_content_type
-                or "application/octet-stream"
-            ),
+            content_type=(normalized_content_type or "application/octet-stream"),
         )
 
         uploaded = True
@@ -665,25 +734,18 @@ def create_voice_message(
     except StorageError as exc:
         db.rollback()
 
-        raise ExternalServiceError(
-            "Không thể upload file ghi âm "
-            "lên Cloudflare R2"
-        ) from exc
+        raise ExternalServiceError("Không thể upload file ghi âm lên Cloudflare R2") from exc
 
     except Exception:
         db.rollback()
 
         if uploaded:
             try:
-                storage.delete_file(
-                    object_key
-                )
+                storage.delete_file(object_key)
 
             except StorageError:
                 logger.exception(
-                    "Không thể xóa file R2 "
-                    "sau khi lưu database "
-                    "thất bại: %s",
+                    "Không thể xóa file R2 sau khi lưu database thất bại: %s",
                     object_key,
                 )
 
@@ -720,7 +782,11 @@ def _enqueue_voice_audio_job(db: Session, job: AudioJob) -> None:
     job.progress_stage = "đang chờ trong hàng đợi"
     job.error_message = None
     db.commit()
-def _find_direct_conversation_for_users(db: Session, user_id: uuid.UUID, participant_id: uuid.UUID) -> Conversation | None:
+
+
+def _find_direct_conversation_for_users(
+    db: Session, user_id: uuid.UUID, participant_id: uuid.UUID
+) -> Conversation | None:
     """Tìm cuộc chat 1-1 giữa 2 user, tránh tạo trùng khi người dùng đã có hội thoại với nhau."""
     matching_ids_stmt = (
         select(Conversation.id)
@@ -781,9 +847,7 @@ def _get_last_message(db: Session, conversation_id: uuid.UUID | None) -> Message
     )
 
 
-def _moc_audio_theo_fact(
-    db: Session, fact_ids: list[uuid.UUID]
-) -> dict[uuid.UUID, tuple[int | None, int | None]]:
+def _moc_audio_theo_fact(db: Session, fact_ids: list[uuid.UUID]) -> dict[uuid.UUID, tuple[int | None, int | None]]:
     """Mốc audio sớm nhất của mỗi fact — trích nguồn cho UI chat."""
     if not fact_ids:
         return {}
@@ -824,6 +888,177 @@ def _get_audio_job_for_user(db: Session, user_id: uuid.UUID, job_id: uuid.UUID) 
     return job
 
 
+def lay_audio_job_trong_hoi_thoai(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> AudioJob:
+    """Cho chủ job hoặc thành viên hội thoại chứa voice message xem; ngoài ra trả 404."""
+    job = db.get(AudioJob, job_id)
+    if job is None:
+        raise NotFoundError("Không tìm thấy file")
+    if job.user_id == user_id:
+        return job
+
+    linked_message = db.scalar(
+        select(Message.id)
+        .join(
+            ConversationMember,
+            ConversationMember.conversation_id == Message.conversation_id,
+        )
+        .where(
+            Message.audio_job_id == job_id,
+            Message.deleted_at.is_(None),
+            ConversationMember.user_id == user_id,
+        )
+        .limit(1)
+    )
+    if linked_message is None:
+        raise NotFoundError("Không tìm thấy file")
+    return job
+
+
+def _lay_voice_message(db: Session, message_id: uuid.UUID) -> Message:
+    message = db.get(Message, message_id)
+    if message is None:
+        raise NotFoundError("Không tìm thấy tin nhắn voice")
+    if message.type != MessageType.VOICE or message.audio_job_id is None:
+        raise BadRequestError("Tin nhắn này không phải tin nhắn voice đã xử lý")
+    return message
+
+
+def _voice_insight_response(
+    db: Session,
+    message: Message,
+    job: AudioJob,
+) -> VoiceMessageInsightResponse:
+    items = list(
+        db.scalars(select(SummaryItem).where(SummaryItem.job_id == job.id).order_by(SummaryItem.order_index)).all()
+    )
+    item_ids = [item.id for item in items]
+    citations_by_item: dict[uuid.UUID, list[CitationItem]] = {}
+    if item_ids:
+        citation_rows = list(
+            db.scalars(
+                select(Citation)
+                .where(
+                    Citation.claim_type == ClaimType.SUMMARY_ITEM,
+                    Citation.claim_id.in_(item_ids),
+                )
+                .order_by(Citation.created_at, Citation.id)
+            ).all()
+        )
+        segment_ids = {
+            row.source_id for row in citation_rows if row.source_type == CitationSourceType.TRANSCRIPT_SEGMENT
+        }
+        raw_by_segment = {
+            segment_id: text_raw
+            for segment_id, text_raw in db.execute(
+                select(TranscriptSegment.id, TranscriptSegment.text_raw).where(TranscriptSegment.id.in_(segment_ids))
+            ).all()
+        }
+        for row in citation_rows:
+            citations_by_item.setdefault(row.claim_id, []).append(
+                CitationItem(
+                    quote=row.quote,
+                    text_raw=raw_by_segment.get(row.source_id),
+                    start_ms=row.start_ms,
+                    end_ms=row.end_ms,
+                )
+            )
+
+    summary_items = [
+        VoiceSummaryItem(
+            order_index=item.order_index,
+            topic=item.topic,
+            content=item.content,
+            confidence=item.confidence,
+            citations=citations_by_item.get(item.id, []),
+        )
+        for item in items
+    ]
+    status_value = job.status.value if hasattr(job.status, "value") else str(job.status)
+    return VoiceMessageInsightResponse(
+        message_id=message.id,
+        audio_job_id=job.id,
+        status=status_value,
+        progress_stage=job.progress_stage,
+        transcript=message.content,
+        summary=job.summary_text,
+        summary_items=summary_items,
+        error=job.error_message,
+        can_ask=bool((message.content or "").strip() or (job.summary_text or "").strip()),
+    )
+
+
+def get_voice_message_insight(
+    db: Session,
+    user_id: uuid.UUID,
+    message_id: uuid.UUID,
+) -> VoiceMessageInsightResponse:
+    message = _lay_voice_message(db, message_id)
+    job = lay_audio_job_trong_hoi_thoai(db, user_id, message.audio_job_id)
+    return _voice_insight_response(db, message, job)
+
+
+def _enqueue_voice_insight_job(
+    db: Session,
+    job: AudioJob,
+    worker: Callable[[uuid.UUID], None],
+) -> None:
+    """Enqueue trước rồi mới ghi trạng thái để tránh job kẹt processing khi Redis lỗi."""
+    settings = get_settings()
+    try:
+        rq_job = get_queue().enqueue(
+            worker,
+            job.id,
+            retry=Retry(max=settings.rq_max_retry, interval=[30, 120]),
+        )
+    except RedisError as exc:
+        raise ExternalServiceError("Hàng đợi xử lý chưa sẵn sàng. Khởi động Redis rồi thử lại.") from exc
+
+    job.rq_job_id = rq_job.id
+    job.status = AudioJobStatus.PROCESSING
+    job.progress_stage = "đang chờ trong hàng đợi"
+    job.error_message = None
+    db.commit()
+
+
+def request_voice_message_insight(
+    db: Session,
+    user_id: uuid.UUID,
+    message_id: uuid.UUID,
+    *,
+    force: bool = False,
+) -> VoiceMessageInsightResponse:
+    message = _lay_voice_message(db, message_id)
+    job = lay_audio_job_trong_hoi_thoai(db, user_id, message.audio_job_id)
+
+    has_summary = (
+        job.summary_text is not None
+        or db.scalar(select(SummaryItem.id).where(SummaryItem.job_id == job.id).limit(1)) is not None
+    )
+    if has_summary and not force:
+        return _voice_insight_response(db, message, job)
+    if job.status == AudioJobStatus.PROCESSING:
+        return _voice_insight_response(db, message, job)
+
+    has_transcript = (
+        db.scalar(select(TranscriptSegment.id).where(TranscriptSegment.job_id == job.id).limit(1)) is not None
+    )
+    if has_transcript or force:
+        from src.services.audio_pipeline_service import summarize_job
+
+        worker = summarize_job
+    else:
+        from src.services.audio_pipeline_service import process_audio_job
+
+        worker = process_audio_job
+
+    _enqueue_voice_insight_job(db, job, worker)
+    return _voice_insight_response(db, message, job)
+
+
 def _lay_citation_theo_fact(db: Session, fact_ids: list[uuid.UUID]) -> dict[uuid.UUID, list[CitationItem]]:
     """Gom bằng chứng (quote + start_ms/end_ms để nghe lại audio gốc) của nhiều fact trong
     1 query — tránh N+1, giống hệt cách `voice_service.get_summary()` đã làm cho
@@ -838,19 +1073,13 @@ def _lay_citation_theo_fact(db: Session, fact_ids: list[uuid.UUID]) -> dict[uuid
         .order_by(Citation.start_ms)
     ).all()
 
-    id_doan = {
-        r.source_id
-        for r in rows
-        if r.source_type == CitationSourceType.TRANSCRIPT_SEGMENT and r.source_id
-    }
+    id_doan = {r.source_id for r in rows if r.source_type == CitationSourceType.TRANSCRIPT_SEGMENT and r.source_id}
     goc_theo_doan: dict[uuid.UUID, str | None] = {}
     if id_doan:
         goc_theo_doan = {
             sid: raw
             for sid, raw in db.execute(
-                select(TranscriptSegment.id, TranscriptSegment.text_raw).where(
-                    TranscriptSegment.id.in_(id_doan)
-                )
+                select(TranscriptSegment.id, TranscriptSegment.text_raw).where(TranscriptSegment.id.in_(id_doan))
             ).all()
         }
 
@@ -909,32 +1138,21 @@ def _to_message_response(
     db: Session,
     message: Message,
 ) -> MessageResponse:
-    sender_user = (
-        db.get(User, message.sender_id)
-        if message.sender_id is not None
-        else None
-    )
+    sender_user = db.get(User, message.sender_id) if message.sender_id is not None else None
 
     audio_url: str | None = None
 
-    if (
-        message.type == MessageType.VOICE
-        and message.audio_object_key
-    ):
+    if message.type == MessageType.VOICE and message.audio_object_key:
         try:
             storage = get_storage_service()
-            audio_url = storage.create_download_url(
-                message.audio_object_key
-            )
+            audio_url = storage.create_download_url(message.audio_object_key)
         except StorageError as exc:
             logger.exception(
                 "Không thể tạo presigned URL cho voice message %s",
                 message.id,
             )
 
-            raise ExternalServiceError(
-                "Không thể tạo đường dẫn phát file ghi âm"
-            ) from exc
+            raise ExternalServiceError("Không thể tạo đường dẫn phát file ghi âm") from exc
 
     audio_job = db.get(AudioJob, message.audio_job_id) if message.audio_job_id else None
 
@@ -952,9 +1170,5 @@ def _to_message_response(
         voice_summary=(audio_job.summary_text if audio_job is not None else None),
         voice_error=(audio_job.error_message if audio_job is not None else None),
         created_at=message.created_at,
-        sender_name=(
-            sender_user.full_name
-            if sender_user is not None
-            else None
-        ),
+        sender_name=(sender_user.full_name if sender_user is not None else None),
     )

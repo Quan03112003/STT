@@ -9,10 +9,26 @@ QUY ƯỚC:
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
 from src.models.voice import CitationItem
+
+
+class ChatTurnRequest(BaseModel):
+    """Một lượt trong khung chat AI ở phía client.
+
+    Panel AI (`AICompanion`, `FileJobChat`) KHÔNG lưu lượt hỏi/đáp của chính nó xuống DB —
+    chúng chỉ sống trong state React. Nên nếu không gửi kèm lên đây thì server không có cách
+    nào biết lượt trước nói gì, và QueryRewriter mất sạch ngữ cảnh để giải đại từ.
+
+    `role` là enum đóng chứ không phải chuỗi tự do: server tự dựng nhãn `user:`/`ai:`, client
+    không được tự viết nhãn vào prompt.
+    """
+
+    role: Literal["user", "ai"] = Field(..., description="user | ai")
+    content: str = Field(..., max_length=4000, description="Nội dung lượt nói")
 
 
 class ChatRequest(BaseModel):
@@ -21,6 +37,15 @@ class ChatRequest(BaseModel):
         min_length=1,
         max_length=5000,
         description="Tin nhắn từ user",
+    )
+    history: list[ChatTurnRequest] = Field(
+        default_factory=list,
+        max_length=20,
+        description=(
+            "Các lượt gần nhất của CHÍNH khung chat AI này, cũ trước mới sau. Chỉ dùng làm "
+            "ngữ cảnh cho QueryRewriter giải đại từ; không đưa vào prompt trả lời và không "
+            "nới quyền đọc fact. Trống = giữ hành vi cũ (lấy lịch sử từ DB nếu có)."
+        ),
     )
     conversation_id: uuid.UUID | None = Field(
         default=None,
@@ -53,12 +78,47 @@ class FactHit(BaseModel):
     )
 
 
+class RewriteVariantResponse(BaseModel):
+    """Câu viết lại của MỘT backend QueryRewriter.
+
+    Đúng một phần tử có `used=True`: câu thật sự đem đi retrieval.
+
+    Chỉ có nhiều hơn 1 phần tử ở hai trường hợp: bật `QUERY_REWRITER_COMPARE` (phần tử kia
+    chạy để đối chiếu, không đổi kết quả), hoặc backend chính lỗi và
+    `QUERY_REWRITER_FALLBACK` đã đỡ thay (khi đó `used` nằm ở backend dự phòng).
+
+    KHÔNG còn UI nào hiển thị field này — nó ở lại làm đầu ra máy đọc được cho chế độ so
+    sánh và để soi lỗi khi rewriter rơi dự phòng. Bỏ hẳn được, nhưng chỉ khi cũng bỏ chế độ
+    so sánh.
+    """
+
+    backend: str = Field(..., description="deepseek | modal")
+    model: str = Field(..., description="Tên model để hiển thị")
+    query: str = Field(..., description="Câu viết lại; backend lỗi thì đây là câu gốc")
+    latency_ms: int = Field(..., description="Thời gian gọi model, mili-giây")
+    ok: bool = Field(..., description="False = backend lỗi, `query` là câu gốc")
+    error: str | None = Field(default=None, description="Lý do lỗi nếu ok=False")
+    used: bool = Field(..., description="True = câu này được dùng để truy hồi fact")
+
+
 class ChatResponse(BaseModel):
     response: str = Field(..., description="Phản hồi từ agent")
     analysis: str = Field(default="", description="Phân tích nội bộ")
     citations: list[FactHit] = Field(
         default_factory=list,
         description="Fact dùng để trả lời, đúng thứ tự [F1], [F2], ...",
+    )
+    rewrite_variants: list[RewriteVariantResponse] = Field(
+        default_factory=list,
+        description="Các câu viết lại của từng backend QueryRewriter (chế độ so sánh)",
+    )
+    rewrite_history: str = Field(
+        default="",
+        description=(
+            "Đúng chuỗi lịch sử đã đưa vào QueryRewriter. Trống nghĩa là rewriter KHÔNG có "
+            "ngữ cảnh nào để giải đại từ — đây là lý do phổ biến nhất khiến câu follow-up "
+            "bị trả về nguyên văn."
+        ),
     )
 
 
@@ -140,10 +200,7 @@ class CreateConversationRequest(BaseModel):
     @model_validator(mode="after")
     def validate_payload(self) -> "CreateConversationRequest":
         if self.participant_id is None and not self.member_ids:
-            raise ValueError(
-                "Cần cung cấp participant_id cho chat riêng "
-                "hoặc member_ids để tạo nhóm"
-            )
+            raise ValueError("Cần cung cấp participant_id cho chat riêng hoặc member_ids để tạo nhóm")
 
         return self
 
@@ -216,4 +273,40 @@ class MessageResponse(BaseModel):
     sender_name: str | None = Field(
         default=None,
         description="Tên hiển thị người gửi",
+    )
+
+
+class VoiceInsightRequest(BaseModel):
+    force: bool = Field(
+        default=False,
+        description="Chạy lại phần tóm tắt dù kết quả cũ đã tồn tại",
+    )
+
+
+class VoiceSummaryItem(BaseModel):
+    order_index: int = Field(..., description="Thứ tự ý trong bản tóm tắt")
+    topic: str | None = Field(default=None, description="Chủ đề của ý tóm tắt")
+    content: str = Field(..., description="Nội dung ý tóm tắt")
+    confidence: float = Field(..., description="Độ tin cậy sau bước Critic")
+    citations: list[CitationItem] = Field(
+        default_factory=list,
+        description="Bằng chứng transcript của ý tóm tắt",
+    )
+
+
+class VoiceMessageInsightResponse(BaseModel):
+    message_id: uuid.UUID = Field(..., description="ID tin nhắn voice")
+    audio_job_id: uuid.UUID = Field(..., description="Audio job xử lý tin nhắn voice")
+    status: str = Field(..., description="pending | processing | done | error")
+    progress_stage: str | None = Field(default=None, description="Bước xử lý hiện tại")
+    transcript: str | None = Field(default=None, description="Bản ghi được lưu trong tin nhắn")
+    summary: str | None = Field(default=None, description="Tóm tắt tổng quan của voice")
+    summary_items: list[VoiceSummaryItem] = Field(
+        default_factory=list,
+        description="Các ý tóm tắt theo thứ tự",
+    )
+    error: str | None = Field(default=None, description="Lỗi xử lý nếu có")
+    can_ask: bool = Field(
+        ...,
+        description="Có transcript hoặc tóm tắt để hỏi đáp theo đúng voice này",
     )
