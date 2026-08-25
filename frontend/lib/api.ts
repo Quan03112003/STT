@@ -785,6 +785,21 @@ sendVoiceMessage: async (
   },
   listSpeakerRecordings: async (id: string) =>
     apiFetch<MeetingSpeakerRecording[]>(`/api/v1/meetings/${id}/speakers`),
+  /** Stage 7: Upload 1 segment ghi âm nhỏ trong lúc họp (chỉ host) — không giữ blob trong RAM. */
+  uploadRecordingSegment: async (id: string, blob: Blob, index: number) => {
+    const form = new FormData();
+    form.append("file", blob, `segment-${index}.webm`);
+    return apiFetch<{ status: string; index: number; total_segments: number }>(
+      `/api/v1/meetings/${id}/stream/recording-segment?index=${index}`,
+      { method: "POST", body: form },
+    );
+  },
+  /** Stage 7: Ghép các segment ghi âm thành MP3 cuối cùng (chỉ host, lúc End Meeting). */
+  finalizeRecordingSegments: async (id: string) =>
+    apiFetch<{ meeting_id: string; merged: boolean; segments: number; reason?: string }>(
+      `/api/v1/meetings/${id}/stream/recording-finalize`,
+      { method: "POST" },
+    ),
   getMeetingSummary: async (id: string) =>
     apiFetch<LiveMeetingSummary>(`/api/v1/meetings/${id}/summary`),
   runMeetingSummary: async (id: string) =>

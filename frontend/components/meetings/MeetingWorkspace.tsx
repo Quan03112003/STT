@@ -9,6 +9,8 @@ import { authStore } from "@/lib/authStore";
 import type { ContractTemplate } from "@/types/contract";
 import type { LiveMeetingSummary, MeetingDetail, MeetingSummary } from "@/types/meeting";
 import { useLiveKitRoom } from "./useLiveKitRoom";
+import { LiveTranscriptPanel } from "./LiveTranscriptPanel";
+import { useAudioWorkletCapture } from "@/hooks/useAudioWorkletCapture";
 
 function initials(name: string) {
   return name.split(" ").map((w) => w[0]).slice(-2).join("").toUpperCase();
@@ -90,6 +92,7 @@ export function MeetingWorkspace() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const [transcriptOpen, setTranscriptOpen] = useState(true);
   const [showMembers, setShowMembers] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [chatInput, setChatInput] = useState("");
@@ -122,6 +125,9 @@ export function MeetingWorkspace() {
   const mixConnectedRef = useRef<Set<string>>(new Set());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  /** Stage 7: incremental recording — index segment tiếp theo + timer flush định kỳ */
+  const recordingSegmentIndexRef = useRef<number>(0);
+  const recordingFlushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const summaryQueryHandledRef = useRef(false);
   /** Ghi riêng mic local → 1 file MP3 / người khi leave/end */
   const speakerRecorderRef = useRef<MediaRecorder | null>(null);
@@ -130,6 +136,13 @@ export function MeetingWorkspace() {
   const localStreamRef = useRef<MediaStream | null>(null);
   /** true sau khi user chủ động rời/kết thúc — chặn poll kéo lại vào phòng */
   const leftSessionRef = useRef(false);
+
+  useAudioWorkletCapture({
+    meetingId: meeting?.id ?? null,
+    audioTrack: localStream?.getAudioTracks()[0] ?? null,
+    isEnabled: phase === "meeting",
+    token: authStore.getToken(),
+  });
 
   const isHost = Boolean(user && meeting && meeting.host_id === user.id);
 
@@ -387,6 +400,10 @@ export function MeetingWorkspace() {
     void audioCtxRef.current?.close().catch(() => undefined);
     audioCtxRef.current = null;
     chunksRef.current = [];
+    if (recordingFlushTimerRef.current) {
+      clearInterval(recordingFlushTimerRef.current);
+      recordingFlushTimerRef.current = null;
+    }
   }
 
   function stopRecorderOnly() {
@@ -423,6 +440,7 @@ export function MeetingWorkspace() {
     const pipeline = ensureMixPipeline();
     if (!pipeline) return;
     chunksRef.current = [];
+    recordingSegmentIndexRef.current = 0;
     const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus"
       : MediaRecorder.isTypeSupported("audio/webm")
@@ -436,6 +454,48 @@ export function MeetingWorkspace() {
     };
     recorderRef.current = recorder;
     recorder.start(1000);
+
+    // Stage 7: cứ ~30 giây (≥ 15 chunk) upload 1 segment ghi âm lên server — không
+    // giữ toàn bộ cuộc họp trong RAM. Lỗi mạng → trả blob lại buffer, lần sau thử lại.
+    recordingFlushTimerRef.current = setInterval(() => {
+      if (recorderRef.current?.state !== "recording") return;
+      if (chunksRef.current.length < 15) return;
+      const pending = chunksRef.current;
+      chunksRef.current = [];
+      const blob = new Blob(pending, { type: "audio/webm" });
+      const meetingId = meeting?.id;
+      if (!meetingId) return;
+      void api.uploadRecordingSegment(meetingId, blob, recordingSegmentIndexRef.current)
+        .then(() => {
+          recordingSegmentIndexRef.current += 1;
+        })
+        .catch(() => {
+          chunksRef.current.unshift(blob);
+          if (chunksRef.current.length > 60) chunksRef.current = chunksRef.current.slice(-40);
+        });
+    }, 30000);
+  }
+
+  /** Stage 7: upload nốt buffer + blob cuối thành segment, trả về tổng segment đã gửi. */
+  async function flushRecordingSegments(meetingId: string, finalBlob: Blob | null): Promise<number> {
+    const pending = chunksRef.current;
+    chunksRef.current = [];
+    if (pending.length) {
+      const blob = new Blob(pending, { type: "audio/webm" });
+      try {
+        await api.uploadRecordingSegment(meetingId, blob, recordingSegmentIndexRef.current);
+        recordingSegmentIndexRef.current += 1;
+      } catch {
+        chunksRef.current.unshift(blob);
+      }
+    }
+    if (finalBlob && finalBlob.size > 200) {
+      try {
+        await api.uploadRecordingSegment(meetingId, finalBlob, recordingSegmentIndexRef.current);
+        recordingSegmentIndexRef.current += 1;
+      } catch { /* phần cuối mất — vẫn ghép được phần đã upload */ }
+    }
+    return recordingSegmentIndexRef.current;
   }
 
   async function stopHostAudioBlob(): Promise<Blob | null> {
@@ -875,7 +935,14 @@ export function MeetingWorkspace() {
       setWait("Đang nhận dạng giọng nói (PhoWhisper)...", 22);
       await uploadMySpeakerMp3(meetingId);
       setWait("Đang lưu bản ghi họp (MP3 host)...", 36);
-      await api.endMeeting(meetingId, mixBlob);
+      // Stage 7: đã upload segment trong lúc họp → gửi nốt phần cuối rồi ghép ở server
+      const segmentCount = await flushRecordingSegments(meetingId, mixBlob);
+      if (segmentCount > 0) {
+        await api.endMeeting(meetingId, null);
+        await api.finalizeRecordingSegments(meetingId);
+      } else {
+        await api.endMeeting(meetingId, mixBlob);
+      }
       stopRecorderOnly();
       void disconnectLiveKitRef.current();
       stopLocalMediaHard();
@@ -1563,6 +1630,12 @@ export function MeetingWorkspace() {
             </div>
           </aside>
         )}
+
+        {transcriptOpen && meeting && (
+          <aside className="w-80 h-full p-2 flex-shrink-0 z-10">
+            <LiveTranscriptPanel meetingId={meeting.id} token={authStore.getToken()} />
+          </aside>
+        )}
       </div>
 
       <div className="zoom-controls">
@@ -1611,6 +1684,10 @@ export function MeetingWorkspace() {
         <button type="button" className={`zoom-ctrl ${chatOpen ? "zoom-ctrl-blue" : ""}`} onClick={() => { setChatOpen((v) => !v); setShowMembers(false); }}>
           <span className="zoom-ctrl-pad"><Icon name="chat" size={18}/></span>
           <span>Chat</span>
+        </button>
+        <button type="button" className={`zoom-ctrl ${transcriptOpen ? "zoom-ctrl-blue" : ""}`} onClick={() => setTranscriptOpen((v) => !v)}>
+          <span className="zoom-ctrl-pad"><Icon name="files" size={18}/></span>
+          <span>Transcript</span>
         </button>
         <button type="button" className={`zoom-ctrl ${showMembers ? "zoom-ctrl-blue" : ""}`} onClick={() => setShowMembers((v) => !v)}>
           <span className="zoom-ctrl-pad"><Icon name="users" size={18}/></span>
