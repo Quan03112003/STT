@@ -77,6 +77,7 @@ export function MeetingWorkspace() {
   const searchParams = useSearchParams();
   const [phase, setPhase] = useState<"lobby" | "prejoin" | "meeting" | "summarizing" | "summary">("lobby");
   const [lastSummary, setLastSummary] = useState<LiveMeetingSummary | null>(null);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [endingHint, setEndingHint] = useState<string | null>(null);
   const [summaryPct, setSummaryPct] = useState(0);
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
@@ -575,10 +576,10 @@ export function MeetingWorkspace() {
   }, [meeting?.id, meeting?.status, reloadHistory, exitToLobby]);
 
   useEffect(() => {
-    if (!meeting || meeting.status !== "live") return;
+    if (!meeting || meeting.status !== "live" || ending) return;
     const t = setInterval(() => setElapsed((s) => s + 1), 1000);
     return () => clearInterval(t);
-  }, [meeting?.id, meeting?.status]);
+  }, [meeting?.id, meeting?.status, ending]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -862,20 +863,69 @@ export function MeetingWorkspace() {
     throw new Error("Tóm tắt quá lâu, thử lại từ lịch sử họp");
   }
 
-  /** Host kết thúc: MP3 từng người + mix, STT, ghép start_ms, rồi multi-agent. */
+  async function waitForEndedMeetingTranscript(meetingId: string) {
+    // STT file dài có thể mất nhiều phút. Giữ màn hình rõ ràng thay vì đưa người dùng
+    // về lobby rồi buộc họ tự đoán transcript đã sẵn sàng hay chưa.
+    for (let i = 0; i < 1_200; i += 1) {
+      try {
+        const transcript = await api.getMeetingTranscript(meetingId);
+        const pct = transcript.progress_pct ?? (transcript.status === "processing" ? 5 : 0);
+        setWait(transcript.progress_stage || "Đang chuẩn bị voice-to-text...", pct);
+
+        if (transcript.status === "done") {
+          setWait("Voice-to-text đã hoàn tất", 100);
+          const segmentCount = transcript.blocks.reduce((total, block) => total + block.segments.length, 0);
+          setToast(
+            segmentCount > 0
+              ? "Transcript đã sẵn sàng trong lịch sử cuộc họp."
+              : "Voice-to-text đã hoàn tất nhưng không nhận được lời nói. Hãy kiểm tra microphone và bản ghi.",
+          );
+          setIsTranscribing(false);
+          setPhase("lobby");
+          void reloadHistory();
+          return;
+        }
+
+        if (transcript.status === "empty" && transcript.progress_pct === null) {
+          setToast(transcript.progress_stage || "Voice-to-text chưa thể chạy. Bản ghi vẫn được giữ lại.");
+          setIsTranscribing(false);
+          setPhase("lobby");
+          void reloadHistory();
+          return;
+        }
+      } catch {
+        setWait("Đang kết nối lại để kiểm tra tiến độ voice-to-text...", 5);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
+
+    setToast("Bản ghi vẫn đang được xử lý. Bạn có thể kiểm tra lại trong lịch sử cuộc họp.");
+    setIsTranscribing(false);
+    setPhase("lobby");
+    void reloadHistory();
+  }
+
+  /** Host kết thúc: lưu mix và để worker chạy voice-to-text nền. */
   async function handleEndMeeting() {
     if (!meeting || !isHost || ending || leaving) return;
     const meetingId = meeting.id;
+    // Chốt đồng hồ ngay tại thao tác người dùng bấm End, không đợi upload WebM/RQ.
+    const startedAtMs = meeting.started_at ? new Date(meeting.started_at).getTime() : Date.now();
+    setElapsed(Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)));
     setEnding(true);
     leftSessionRef.current = true;
-    const mixBlob = await stopHostAudioBlob();
-    setWait("Đang lưu file MP3 từng người...", 8);
-    setPhase("summarizing");
     try {
-      setWait("Đang nhận dạng giọng nói (PhoWhisper)...", 22);
-      await uploadMySpeakerMp3(meetingId);
-      setWait("Đang lưu bản ghi họp (MP3 host)...", 36);
-      await api.endMeeting(meetingId, mixBlob);
+      const mixBlob = await stopHostAudioBlob();
+      // Một số browser có thể không flush được AudioContext mix khi dừng nhanh.
+      // Mic trực tiếp của host luôn được ghi song song, nên dùng nó làm bản ghi
+      // tối thiểu thay vì kết thúc cuộc họp với recording rỗng.
+      const recordingBlob = mixBlob?.size ? mixBlob : await stopSpeakerMicBlob();
+      if (!recordingBlob?.size) {
+        throw new Error("Không tạo được bản ghi âm. Hãy kiểm tra quyền microphone và thử lại.");
+      }
+      setWait("Đang lưu bản ghi cuộc họp...", 8);
+      setWait("Đang đưa bản ghi vào hàng đợi voice-to-text...", 36);
+      await api.endMeeting(meetingId, recordingBlob);
       stopRecorderOnly();
       void disconnectLiveKitRef.current();
       stopLocalMediaHard();
@@ -884,34 +934,22 @@ export function MeetingWorkspace() {
       setPendingMeeting(null);
       setElapsed(0);
       setInCallIds(new Set());
-      setWait("Đang chờ transcript các thành viên...", 45);
-      const count = await waitForTranscriptSegments(meetingId);
-      if (count <= 0) {
-        setToast("Đã kết thúc họp nhưng chưa có transcript để tóm tắt");
-        exitToLobby();
-        return;
-      }
-      const summary = await pollMeetingSummary(meetingId);
-      if (summary.status === "waiting_review") {
-        setLastSummary(summary);
-        return;
-      }
-      if (summary.status === "error") {
-        setToast(summary.pipeline_error || "Tóm tắt lỗi");
-      }
-      setLastSummary(summary);
-      setPhase("summary");
+      setIsTranscribing(true);
+      setPhase("summarizing");
+      setWait("Bản ghi đã lưu an toàn. Đang chờ worker voice-to-text...", 5);
+      void waitForEndedMeetingTranscript(meetingId);
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không kết thúc / tóm tắt được cuộc họp");
+      setToast(error instanceof ApiError ? error.message : "Không thể kết thúc cuộc họp hoặc xếp voice-to-text");
+      setIsTranscribing(false);
       exitToLobby();
     } finally {
       setEnding(false);
-      setEndingHint(null);
       void reloadHistory();
     }
   }
 
   async function openHistorySummary(meetingId: string) {
+    setIsTranscribing(false);
     setWait("Đang kiểm tra bản tóm tắt...", 10);
     setPhase("summarizing");
     setBusy(true);
@@ -998,21 +1036,22 @@ export function MeetingWorkspace() {
     const waitingReview = lastSummary?.status === "waiting_review";
     return (
       <div className="zoom-root">
-        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
         <div className="zoom-lobby">
-          <div className="zoom-card" style={{ maxWidth: 520, margin: "2rem auto" }}>
-            <div className="zoom-card-head">
-              <div className="emoji">
+          <div className={`zoom-card ${isTranscribing ? "zoom-transcription-card" : ""}`} style={{ maxWidth: isTranscribing ? 640 : 520, margin: "2rem auto" }}>
+            <div className={`zoom-card-head ${isTranscribing ? "zoom-transcription-head" : ""}`}>
+              <div className={`emoji ${isTranscribing ? "zoom-transcription-icon" : ""}`}>
                 <Icon name={waitingReview ? "files" : "loader"} size={36} className={waitingReview ? undefined : "zoom-spin"}/>
               </div>
-              <h1>{waitingReview ? "Transcript cần được duyệt" : "Đang xử lý cuộc họp"}</h1>
+              {isTranscribing && <span className="zoom-transcription-kicker">AI TRANSCRIPTION · MODAL GPU</span>}
+              <h1>{waitingReview ? "Transcript cần được duyệt" : isTranscribing ? "Đang chuyển giọng nói thành văn bản" : "Đang xử lý cuộc họp"}</h1>
               <p>
                 {waitingReview
                   ? "Tóm tắt chỉ chạy sau khi chủ phòng xác nhận transcript."
-                  : endingHint || "Đang xếp hàng tóm tắt..."}
+                  : endingHint || (isTranscribing ? "Đang xếp hàng voice-to-text..." : "Đang xếp hàng tóm tắt...")}
               </p>
             </div>
-            <div className="zoom-card-body">
+            <div className={`zoom-card-body ${isTranscribing ? "zoom-transcription-body" : ""}`}>
               {waitingReview ? (
                 lastSummary.is_host ? (
                   <button
@@ -1029,7 +1068,12 @@ export function MeetingWorkspace() {
                 )
               ) : (
                 <>
-                  <div className="zoom-progress-wrap">
+                  {isTranscribing && (
+                    <div className="zoom-transcription-live">
+                      <span /> PhoWhisper đang xử lý bản ghi
+                    </div>
+                  )}
+                  <div className={`zoom-progress-wrap ${isTranscribing ? "zoom-transcription-progress" : ""}`}>
                     <div className="zoom-progress-meta">
                       <span>Tiến trình</span>
                       <b>{Math.max(0, Math.min(100, summaryPct))}%</b>
@@ -1038,9 +1082,32 @@ export function MeetingWorkspace() {
                       <span className="zoom-progress-fill" style={{ width: `${Math.max(0, Math.min(100, summaryPct))}%` }} />
                     </div>
                   </div>
+                  {isTranscribing && (
+                    <div className="zoom-transcription-steps" aria-label="Các bước xử lý voice-to-text">
+                      <div className="is-done"><span>1</span><p><b>Bản ghi đã lưu</b><small>Âm thanh được bảo toàn an toàn</small></p></div>
+                      <div className={summaryPct >= 100 ? "is-done" : "is-active"}><span>2</span><p><b>PhoWhisper Modal</b><small>Nhận dạng giọng nói và tạo mốc thời gian</small></p></div>
+                      <div className={summaryPct >= 100 ? "is-done" : ""}><span>3</span><p><b>Transcript sẵn sàng</b><small>Hiển thị trong lịch sử cuộc họp</small></p></div>
+                    </div>
+                  )}
                   <p style={{ margin: "1rem 0 0", textAlign: "center", color: "var(--zoom-muted)" }}>
-                    Đang xử lý ghi âm và tóm tắt. Vui lòng không đóng trang.
+                    {isTranscribing
+                      ? "Bạn có thể rời trang — hệ thống vẫn tiếp tục xử lý bản ghi an toàn."
+                      : "Đang xử lý ghi âm và tóm tắt. Vui lòng không đóng trang."}
                   </p>
+                  {isTranscribing && (
+                    <button
+                      type="button"
+                      className="zoom-secondary"
+                      style={{ marginTop: "1rem", width: "100%" }}
+                      onClick={() => {
+                        setIsTranscribing(false);
+                        setPhase("lobby");
+                        void reloadHistory();
+                      }}
+                    >
+                      Về lịch sử cuộc họp
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -1053,7 +1120,7 @@ export function MeetingWorkspace() {
   if (phase === "summary" && lastSummary) {
     return (
       <div className="zoom-root">
-        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
         <div className="zoom-lobby">
           <div className="zoom-card" style={{ maxWidth: 720, margin: "2rem auto" }}>
             <div className="zoom-card-head">
@@ -1191,7 +1258,7 @@ export function MeetingWorkspace() {
   if (phase === "prejoin" && pendingMeeting) {
     return (
       <div className="zoom-root">
-        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
         <div className="zoom-prejoin">
           <div className="zoom-prejoin-card">
             <div className="zoom-prejoin-head">
@@ -1242,7 +1309,7 @@ export function MeetingWorkspace() {
   if (phase !== "meeting" || !meeting) {
     return (
       <div className="zoom-root">
-        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
         <div className="zoom-lobby">
           <div className="zoom-lobby-grid">
             <div className="zoom-card">
@@ -1394,7 +1461,7 @@ export function MeetingWorkspace() {
 
   return (
     <div className="zoom-root">
-      {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+      {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
       {(ending || leaving) && (
         <div className="zoom-ending-overlay">
           <Icon name="loader" size={28} className="zoom-spin"/>

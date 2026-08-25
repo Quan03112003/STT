@@ -8,8 +8,11 @@ from typing import Any
 
 from fastapi import APIRouter, File, Query, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import FileResponse
+from redis.exceptions import RedisError
+from rq import Retry
 
 from src.api.deps import CurrentUser, DbSession
+from src.config import get_settings
 from src.core.security import decode_access_token
 from src.db.enums import MeetingStatus
 from src.db.session import SessionLocal
@@ -29,7 +32,9 @@ from src.models.meeting import (
     SendMeetingMessageRequest,
     UpdateMeetingMediaRequest,
 )
+from src.queue import get_queue
 from src.services import livekit_service, meeting_service, meeting_speaker_service, meeting_transcript_service
+from src.services.meeting_end_transcription_service import transcribe_ended_meeting
 
 router = APIRouter(prefix="/meetings", tags=["Meetings"])
 
@@ -227,6 +232,25 @@ async def end_meeting(
         recording_bytes = await recording.read()
         filename = recording.filename
     result = meeting_service.end_meeting(db, user, meeting_id, recording_bytes, filename)
+    # Recording phải được commit trước khi enqueue: worker chỉ đọc file đã bền vững,
+    # và lỗi Redis không được làm mất thao tác kết thúc cuộc họp.
+    if result.recording_url:
+        try:
+            rq_job = get_queue().enqueue(
+                transcribe_ended_meeting,
+                meeting_id,
+                retry=Retry(max=get_settings().rq_max_retry, interval=[30, 120]),
+            )
+            meeting = meeting_service._load_meeting(db, meeting_id)
+            meeting.rq_job_id = rq_job.id
+            meeting.progress_stage = "Đang chờ voice-to-text trong hàng đợi"
+            meeting.progress_pct = 0
+            db.commit()
+        except RedisError:
+            meeting = meeting_service._load_meeting(db, meeting_id)
+            meeting.progress_stage = "Chưa xếp được voice-to-text; bản ghi vẫn an toàn"
+            meeting.progress_pct = None
+            db.commit()
     await signal_manager.broadcast(str(meeting_id), {"type": "meeting-ended"})
     return result
 
