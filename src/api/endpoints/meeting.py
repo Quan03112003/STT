@@ -227,6 +227,19 @@ async def end_meeting(
         recording_bytes = await recording.read()
         filename = recording.filename
     result = meeting_service.end_meeting(db, user, meeting_id, recording_bytes, filename)
+
+    # Streaming STT (PLAN A, Stage 8): nếu cuộc họp có stream audio thật thì chạy
+    # barrier async — drain nốt chunk còn lại, commit transcript, auto-trigger
+    # summary (Stage 10) / fallback batch STT (Stage 13). Không chặn response.
+    from src.services import meeting_stream_service
+
+    try:
+        if meeting_stream_service.meeting_has_stream_activity(db, meeting_id):
+            meeting_stream_service.finalize_meeting_stream_barrier_async(meeting_id)
+    except Exception:
+        # Streaming là tính năng phụ — lỗi ở đây không được làm hỏng luồng end cũ
+        pass
+
     await signal_manager.broadcast(str(meeting_id), {"type": "meeting-ended"})
     return result
 
