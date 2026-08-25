@@ -114,11 +114,16 @@ class Settings(BaseSettings):
     query_rewriter_fallback: Literal["deepseek", "modal", "none"] = "deepseek"
     modal_rewriter_app_name: str = "p034-query-rewriter"
     modal_rewriter_class_name: str = "QueryRewriter"
-    # Trần chờ MỖI backend. Ở chế độ so sánh hai backend chạy song song nên câu trả lời phải
-    # chờ cái chậm hơn — chính là trần này khi Modal nguội.
-    # 60s chứ không phải 30s: đo thật trên container nguội ra 26,5s và 30,1s (lần sau timeout
-    # đúng ở mốc 30s). Cold start ~20s trong tài liệu là cận dưới, không phải cận trên.
-    query_rewriter_timeout_sec: float = Field(default=60.0, gt=0, le=180)
+    # Trần chờ MỖI backend — thực chất là trần cho cold start của Modal, vì container ấm trả
+    # lời trong ~0,9s.
+    # 120s, đo ngày 2026-08-23 trên container nguội thật (đã chờ hết scaledown_window):
+    #   nạp 4 shard + lượng tử 4-bit   7-13s   (chênh 1,8 lần giữa các node)
+    #   tổng một lượt gọi nguội        27,9s
+    # Vậy 120s là ~4 lần mức điển hình. Để rộng vậy vì biến thiên giữa node rất lớn: production
+    # đã gặp lượt vượt 60s, mà cận trên thật thì chưa đo được. Trần này KHÔNG nằm trên đường
+    # bình thường — chỉ câu đầu của một phiên mới nguội, và container sống sót qua việc client
+    # bỏ cuộc nên câu kế tiếp vẫn ~1s.
+    query_rewriter_timeout_sec: float = Field(default=120.0, gt=0, le=300)
 
     # Diarization (sherpa-onnx) — tải bằng scripts/download_diarization_models.ps1
     diarization_segmentation_model: str = (
