@@ -14,9 +14,15 @@ env/
 
 # Environment variables
 .env
+.env.*
+!.env.example
 .env.local
 .env*.local
 .env.production
+.kaggle/
+kaggle.json
+access_token
+.kaggle-khiemss/
 
 # IDE
 .vscode/
@@ -34,6 +40,25 @@ data/
 *.db
 *.sqlite3
 *.safetensors
+*.whl
+
+# Curator private training/evaluation artifacts (keep source scripts trackable)
+/Curator-Final/
+/Finetune/Curator-Final/
+/curator_finetune/data/
+/curator_finetune/runs/
+/curator_finetune/checkpoints/
+/curator_finetune/artifacts/
+/Finetune/curator_finetune/data/
+/Finetune/curator_finetune/runs/
+/Finetune/curator_finetune/checkpoints/
+/Finetune/curator_finetune/artifacts/
+/Finetune/curator_finetune/kaggle_*/dataset/
+/Finetune/curator_finetune/kaggle_*/input/
+/Finetune/curator_finetune/kaggle_*/output/
+**/checkpoint-*/
+optimizer.pt
+scheduler.pt
 
 # TemplateParser V5: weights/checkpoints stay in Modal/local storage, never normal Git.
 /Finetune/templateparser_v5/artifacts/*

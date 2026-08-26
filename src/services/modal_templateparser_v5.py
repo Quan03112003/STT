@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from src.config import get_settings
+from src.core.logging import get_logger
 
 MODEL_LABEL = "Qwen3-4B-Instruct-2507 + TemplateParser V5 checkpoint-77"
 _class_cache: Any = None
+logger = get_logger(__name__)
 
 
 class TemplateCandidate(BaseModel):
@@ -22,18 +25,39 @@ class TemplateCandidate(BaseModel):
 
 
 class TemplatePrediction(BaseModel):
+    """Stable client schema.
+
+    Negative predictions may legitimately contain null semantic fields on the wire.  We
+    accept them and normalise after validating ``is_placeholder``.  Positive predictions
+    remain strict for the fields required by TemplateParser.
+    """
+
     model_config = ConfigDict(extra="forbid")
     is_placeholder: bool
-    field_key: str = ""
-    semantic_group: str = ""
-    field_type: Literal["text", "date", "currency", "number"] = "text"
-    person_role: str = ""
-    party_role: str = ""
+    field_key: str | None = None
+    label: str | None = None
+    semantic_group: str | None = None
+    field_type: Literal["text", "date", "currency", "number"] | None = None
+    person_role: str | None = None
+    party_role: str | None = None
     raw_person_role: str = ""
     normalized_person_role: str = ""
 
+    @model_validator(mode="after")
+    def validate_semantics(self) -> "TemplatePrediction":
+        if self.is_placeholder:
+            if not (self.field_key or "").strip():
+                raise ValueError("positive placeholder is missing field_key")
+            if self.field_type is None:
+                raise ValueError("positive placeholder is missing field_type")
+        return self
+
 
 class ModalTemplateParserError(RuntimeError):
+    pass
+
+
+class ModalTemplateParserTimeout(ModalTemplateParserError):
     pass
 
 
@@ -46,10 +70,34 @@ ROLE_ALIASES = {
 
 
 def normalize_prediction(value: TemplatePrediction) -> TemplatePrediction:
-    raw = value.person_role.strip().upper()
+    # A rejected candidate has no semantic payload.  Use stable local defaults so callers
+    # never fail just because the model returned JSON null for irrelevant fields.
+    if not value.is_placeholder:
+        return value.model_copy(
+            update={
+                "field_key": "",
+                "label": "",
+                "semantic_group": "",
+                "field_type": "text",
+                "person_role": "",
+                "party_role": "",
+                "raw_person_role": "",
+                "normalized_person_role": "",
+            }
+        )
+
+    raw = (value.person_role or "").strip().upper()
     normalized = ROLE_ALIASES.get(raw, raw)
     return value.model_copy(
-        update={"raw_person_role": raw, "normalized_person_role": normalized, "person_role": normalized}
+        update={
+            "field_key": (value.field_key or "").strip(),
+            "label": (value.label or "").strip(),
+            "semantic_group": (value.semantic_group or "").strip(),
+            "person_role": normalized,
+            "party_role": (value.party_role or "").strip(),
+            "raw_person_role": raw,
+            "normalized_person_role": normalized,
+        }
     )
 
 
@@ -73,17 +121,50 @@ async def predict_candidates(candidates: list[TemplateCandidate]) -> list[Templa
     s = get_settings()
     if not s.template_parser_qwen_v5_enabled:
         raise ModalTemplateParserError("TEMPLATE_PARSER_QWEN_V5_ENABLED=false")
+
     cls = await asyncio.to_thread(_modal_class)
+    started = time.perf_counter()
+    logger.info("[TP] modal_call_start candidates=%s", len(candidates))
     try:
         raw = await asyncio.wait_for(
             cls().predict_candidates.remote.aio([c.model_dump() for c in candidates]),
             timeout=s.template_parser_qwen_v5_timeout_seconds,
         )
+    except TimeoutError as exc:
+        elapsed = time.perf_counter() - started
+        logger.error(
+            "[TP] modal_timeout candidates=%s elapsed_s=%.3f timeout_s=%s",
+            len(candidates),
+            elapsed,
+            s.template_parser_qwen_v5_timeout_seconds,
+        )
+        raise ModalTemplateParserTimeout(
+            f"Qwen V5 Modal timed out after {elapsed:.1f}s "
+            f"for {len(candidates)} candidates"
+        ) from exc
+    except Exception as exc:
+        elapsed = time.perf_counter() - started
+        logger.exception(
+            "[TP] modal_error candidates=%s elapsed_s=%.3f", len(candidates), elapsed
+        )
+        raise ModalTemplateParserError(f"TemplateParser V5 Modal failed: {exc}") from exc
+
+    try:
         parsed = [normalize_prediction(TemplatePrediction.model_validate(v)) for v in raw]
     except Exception as exc:
-        raise ModalTemplateParserError(f"TemplateParser V5 Modal failed: {exc}") from exc
+        raise ModalTemplateParserError(f"TemplateParser V5 returned invalid response: {exc}") from exc
+
+    elapsed = time.perf_counter() - started
+    logger.info(
+        "[TP] modal_call_done candidates=%s predictions=%s elapsed_s=%.3f",
+        len(candidates),
+        len(parsed),
+        elapsed,
+    )
     if len(parsed) != len(candidates):
-        raise ModalTemplateParserError(f"Modal returned {len(parsed)} predictions for {len(candidates)} candidates")
+        raise ModalTemplateParserError(
+            f"Modal returned {len(parsed)} predictions for {len(candidates)} candidates"
+        )
     return parsed
 
 

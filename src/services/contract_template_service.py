@@ -345,7 +345,7 @@ def parse_template_job(template_id: uuid.UUID) -> None:
         template.error_message = None
         db.commit()
 
-    except Exception:
+    except Exception as exc:
         db.rollback()
         logger.exception("Parse contract_template %s thất bại", template_id)
 
@@ -359,9 +359,25 @@ def parse_template_job(template_id: uuid.UUID) -> None:
         template = db.get(ContractTemplate, template_id)
         if template is not None:
             template.status = ContractTemplateStatus.FAILED
-            template.error_message = (
-                "Không đọc được nội dung mẫu .docx. File có thể hỏng hoặc sai định dạng."
+            # Do not misreport Modal/infrastructure failures as corrupt DOCX files.
+            from src.services.modal_templateparser_v5 import (
+                ModalTemplateParserError,
+                ModalTemplateParserTimeout,
             )
+
+            if isinstance(exc, ModalTemplateParserTimeout):
+                template.error_message = (
+                    "Qwen V5 xử lý mẫu quá thời gian chờ. Vui lòng thử lại sau."
+                )
+            elif isinstance(exc, ModalTemplateParserError):
+                template.error_message = (
+                    "Qwen V5 không xử lý được mẫu do lỗi dịch vụ suy luận. "
+                    "Vui lòng thử lại sau."
+                )
+            else:
+                template.error_message = (
+                    "Không đọc được nội dung mẫu .docx. File có thể hỏng hoặc sai định dạng."
+                )
             db.commit()
     finally:
         db.close()

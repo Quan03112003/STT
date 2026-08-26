@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from io import BytesIO
+import time
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -172,7 +173,13 @@ class TemplateFieldParser:
             return await self._doan_nhan_va_kieu(bien_tho)
         if not get_settings().enable_heuristic_template_parse:
             return []
+        scanner_started = time.perf_counter()
         hits = PlaceholderScanner().quet(docx_bytes)
+        logger.info(
+            "[TP] scanner_done candidates=%s elapsed_ms=%.1f",
+            len(hits),
+            (time.perf_counter() - scanner_started) * 1000,
+        )
         return await self._classify_hits(hits)
 
     async def phan_tich_compare(
@@ -216,13 +223,22 @@ class TemplateFieldParser:
             )
             for h in hits
         ]
+        qwen_started = time.perf_counter()
+        logger.info("[TP] qwen_request_start candidates=%s", len(candidates))
         predictions = await predict_candidates(candidates)
+        logger.info(
+            "[TP] qwen_request_done candidates=%s elapsed_s=%.3f",
+            len(candidates),
+            time.perf_counter() - qwen_started,
+        )
         return [
             TruongSuyDoan(
                 index=i,
                 is_placeholder=p.is_placeholder,
                 field_key=p.field_key,
-                label=p.field_key,
+                # field_key remains the machine contract; Qwen supplies the user-facing
+                # Vietnamese label as presentation metadata.
+                label=(p.label or p.field_key),
                 field_type=p.field_type,
                 vai_goi_y=p.semantic_group,
             )
@@ -289,6 +305,7 @@ class TemplateFieldParser:
         return {
             "is_placeholder": True,
             "field_key": field.field_key,
+            "label": field.label,
             "field_type": field.field_type,
             "person_role": field.vai_goi_y or "",
         }

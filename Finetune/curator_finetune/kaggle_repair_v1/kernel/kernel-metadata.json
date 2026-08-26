@@ -1,0 +1,19 @@
+{
+  "id": "khiemkk/curator-stage1-it85-repair-v1-t4",
+  "title": "Curator Stage1 IT85 Repair V1 T4",
+  "code_file": "curator_stage1_it85_repair_v1.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "khiemkk/curator-stage1-it85-repair-v1",
+    "khiemkk/curator-smoke-deps"
+  ],
+  "model_sources": [
+    "qwen-lm/qwen2.5/transformers/7b-instruct/1"
+  ],
+  "competition_sources": []
+}
