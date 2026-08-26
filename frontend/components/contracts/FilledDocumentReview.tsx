@@ -11,13 +11,20 @@
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/Button";
+import { MinutesPreview } from "@/components/contracts/MinutesPreview";
+import { PdfPreview } from "@/components/contracts/PdfPreview";
+import { WordPreview } from "@/components/contracts/WordPreview";
 import { Icon } from "@/components/ui/Icon";
 import { useAudioSnippet } from "@/hooks/useAudioSnippet";
 import { api, ApiError } from "@/lib/api";
 import { countFieldsNeedingReview } from "@/lib/hitlUi";
 import { formatDuration } from "@/lib/utils";
 
-import type { FilledDocument, FilledDocumentField } from "@/types/contract";
+import type {
+  FilledDocument,
+  FilledDocumentField,
+  FilledDocumentPreview,
+} from "@/types/contract";
 
 type Props = {
   filledDocumentId: string;
@@ -38,6 +45,26 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
   const [loi, setLoi] = useState<string | null>(null);
   const [dangXuat, setDangXuat] = useState(false);
   const [urlTaiVe, setUrlTaiVe] = useState<string | null>(null);
+  const [xemTruoc, setXemTruoc] = useState<FilledDocumentPreview | null>(null);
+  const [loiXemTruoc, setLoiXemTruoc] = useState<string | null>(null);
+  const [tabNhap, setTabNhap] = useState<"sua" | "word" | "pdf">("sua");
+  /* Tab nào NGƯỜI DÙNG đã mở ít nhất một lần. Mở rồi thì giữ luôn trong DOM (ẩn bằng CSS)
+     thay vì unmount: unmount xong quay lại là tải file + render lại từ đầu, mà bản PDF còn
+     phải đi một vòng Modal. Không dựng sẵn cả ba từ đầu vì như thế là trả giá Modal cho người
+     chưa bao giờ bấm vào tab đó. */
+  const [tabDaMo, setTabDaMo] = useState<Set<string>>(() => new Set(["sua"]));
+  /* Ẩn cột trường để khung xem trước chiếm trọn bề ngang. Không chỉ để "cho to": trang A4
+     rộng 794px, ép vào nửa màn hình thì phải thu còn ~91%, và ở tỉ lệ lẻ nét chữ rơi vào giữa
+     hai điểm ảnh nên trông nhoè. Rộng ra là bớt phải thu, chữ nét lại. */
+  const [moRong, setMoRong] = useState(false);
+
+  function chonTab(tab: "sua" | "word" | "pdf") {
+    setTabNhap(tab);
+    setTabDaMo((truoc) => (truoc.has(tab) ? truoc : new Set(truoc).add(tab)));
+  }
+  /* Tăng mỗi lần một trường được lưu -> `WordPreview` render lại từ file mới. Bản Word
+     là CHỈ ĐỌC nên không tự cập nhật như `MinutesPreview` (vốn đọc thẳng `filled.fields`). */
+  const [lanSua, setLanSua] = useState(0);
 
   // Hook hiện phát URL của audio_job. Meeting dùng endpoint recording riêng nên tạm ẩn
   // "Nghe lại" thay vì gọi nhầm URL; việc duyệt/điền/xuất biên bản không phụ thuộc audio.
@@ -69,8 +96,40 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filled?.status]);
 
+  /** Giá trị RỖNG là một xác nhận hợp lệ: "đã xem, mục này không có nội dung". Cuộc họp không
+   * ra quyết định nào thì mục "Các quyết định" để trống là đúng nghiệp vụ thư ký — chặn nó
+   * khiến trường không bao giờ hết needs_review, kéo theo bản xuất vĩnh viễn là BẢN NHÁP. */
+  /* Bố cục bản nháp — tải MỘT LẦN. Giá trị từng ô vẫn đọc từ `filled.fields`, nên sửa xong
+     không phải tải lại; chỉ tải lại khi tài liệu đổi trạng thái. */
+  useEffect(() => {
+    let huy = false;
+    async function tai() {
+      try {
+        const kq = await api.getContractFillPreview(filledDocumentId);
+        if (huy) return;
+        setXemTruoc(kq);
+        setLoiXemTruoc(null);
+      } catch (err) {
+        // Không dựng được bản xem trước thì cột trái vẫn duyệt/xuất bình thường — KHÔNG chặn.
+        // Nhưng phải BÁO: nuốt im lặng thì khung nháp biến mất mà không ai biết vì sao (đo
+        // được 2026-08-26 — endpoint trả 404 vì backend chạy code cũ, giao diện chỉ đơn giản
+        // là không hiện gì).
+        if (huy) return;
+        setXemTruoc(null);
+        setLoiXemTruoc(
+          err instanceof ApiError ? err.message : "Không dựng được bản nháp xem trước",
+        );
+      }
+    }
+    if (filled && filled.status !== "processing") void tai();
+    return function huyTai() {
+      huy = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filledDocumentId, filled?.status]);
+
   async function xacNhanTruong(field: FilledDocumentField, giaTri: string) {
-    if (!filled || !giaTri.trim()) return;
+    if (!filled) return;
     try {
       const daCapNhat = await api.updateContractFillField(filled.id, field.id, {
         value: giaTri.trim(),
@@ -80,6 +139,9 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
         ...filled,
         fields: filled.fields.map((f) => (f.id === field.id ? daCapNhat : f)),
       });
+      // File đã xuất trước đó không còn khớp nội dung vừa sửa -> bỏ link cũ, buộc xuất lại.
+      setUrlTaiVe(null);
+      setLanSua((n) => n + 1);
     } catch (err) {
       setLoi(err instanceof ApiError ? err.message : "Không lưu được trường này");
     }
@@ -139,7 +201,8 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
 
       {loi ? <p className="form-error">{loi}</p> : null}
 
-      <div className="filled-document-fields">
+      <div className={`filled-document-body${moRong ? " is-expanded" : ""}`}>
+        <div className="filled-document-fields" hidden={moRong}>
         {filled.fields.map((field) => {
           const doan = filled.source_type === "audio_job" ? phamViNgheLai(field) : null;
           const dangPhat =
@@ -160,39 +223,128 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
               dangTaiAudio={dangTaiAudio}
             />
           );
-        })}
+          })}
+        </div>
+
+        {loiXemTruoc ? (
+          <div className="minutes-preview minutes-preview-loi">
+            <Icon name="bell" size={14} />
+            <span>
+              Không hiện được bản nháp xem trước: {loiXemTruoc}. Bạn vẫn duyệt và
+              xuất file bình thường ở cột bên trái.
+            </span>
+          </div>
+        ) : null}
+
+        {xemTruoc ? (
+          <div className="filled-document-preview-pane">
+            <div className="preview-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tabNhap === "sua"}
+                className={tabNhap === "sua" ? "is-active" : ""}
+                onClick={() => chonTab("sua")}
+              >
+                Sửa trực tiếp
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tabNhap === "word"}
+                className={tabNhap === "word" ? "is-active" : ""}
+                onClick={() => chonTab("word")}
+              >
+                Bản Word
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tabNhap === "pdf"}
+                className={tabNhap === "pdf" ? "is-active" : ""}
+                onClick={() => chonTab("pdf")}
+                title="Dàn trang thật bằng Word/LibreOffice — sát bản in nhất"
+              >
+                Bản in (PDF)
+              </button>
+
+              <button
+                type="button"
+                className="preview-expand-btn"
+                onClick={() => setMoRong((truoc) => !truoc)}
+                title={
+                  moRong
+                    ? "Hiện lại danh sách trường"
+                    : "Ẩn danh sách trường để xem văn bản rộng hơn (chữ nét hơn)"
+                }
+              >
+                {moRong ? "Thu gọn" : "Mở rộng"}
+              </button>
+            </div>
+
+            <div hidden={tabNhap !== "sua"}>
+              <MinutesPreview
+                blocks={xemTruoc.blocks}
+                fields={filled.fields}
+                biCat={xemTruoc.bi_cat}
+                onSua={(fieldId, giaTri) => {
+                  const field = filled.fields.find((f) => f.id === fieldId);
+                  if (field) void xacNhanTruong(field, giaTri);
+                }}
+              />
+            </div>
+
+            {tabDaMo.has("word") ? (
+              <div hidden={tabNhap !== "word"}>
+                <WordPreview
+                  filledDocumentId={filledDocumentId}
+                  khoaLamMoi={lanSua}
+                  dangHien={tabNhap === "word"}
+                />
+              </div>
+            ) : null}
+
+            {tabDaMo.has("pdf") ? (
+              <div hidden={tabNhap !== "pdf"}>
+                <PdfPreview
+                  filledDocumentId={filledDocumentId}
+                  khoaLamMoi={lanSua}
+                  onLuiVeWord={() => chonTab("word")}
+                />
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <footer className="filled-document-review-footer">
+        {/* Link tải KHÔNG thay thế nút xuất: xác nhận thêm trường rồi thì phải xuất lại được
+            bản chính thức, nếu không thì bản nháp đầu tiên là bản duy nhất tải về được. */}
         {urlTaiVe ? (
           <a href={urlTaiVe} target="_blank" rel="noreferrer" className="button button-primary">
             <Icon name="download" size={16} />
             Tải file đã xuất
           </a>
-        ) : (
-          <>
-            <Button
-              type="button"
-              disabled={conCanXemLai || dangXuat}
-              onClick={() => void xuatFile(false)}
-              title={conCanXemLai ? "Còn trường cần xác nhận" : undefined}
-            >
-              <Icon name="download" size={16} />
-              {dangXuat ? "Đang xuất..." : "Xuất .docx"}
-            </Button>
-            {conCanXemLai ? (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={dangXuat}
-                onClick={() => void xuatFile(true)}
-              >
-                Xuất bản nháp (còn {soTruongCanXemLai} trường
-                chưa xác nhận)
-              </Button>
-            ) : null}
-          </>
-        )}
+        ) : null}
+        <Button
+          type="button"
+          disabled={conCanXemLai || dangXuat}
+          onClick={() => void xuatFile(false)}
+          title={conCanXemLai ? "Còn trường cần xác nhận" : undefined}
+        >
+          <Icon name="download" size={16} />
+          {dangXuat ? "Đang xuất..." : urlTaiVe ? "Xuất lại .docx" : "Xuất .docx"}
+        </Button>
+        {conCanXemLai ? (
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={dangXuat}
+            onClick={() => void xuatFile(true)}
+          >
+            Xuất bản nháp (còn {soTruongCanXemLai} trường chưa xác nhận)
+          </Button>
+        ) : null}
       </footer>
     </section>
   );
@@ -256,11 +408,7 @@ function FieldRow({
             placeholder={field.value === null ? placeholderRong : ""}
             onChange={(e) => setGiaTri(e.target.value)}
             onBlur={() => {
-              if (
-                giaTri.trim()
-                && giaTri !== field.value
-                && (!field.needs_review || field.value === null)
-              ) onXacNhan(giaTri);
+              if (giaTri !== (field.value ?? "")) onXacNhan(giaTri);
             }}
           />
         ) : (
@@ -270,11 +418,7 @@ function FieldRow({
             placeholder={field.value === null ? placeholderRong : ""}
             onChange={(e) => setGiaTri(e.target.value)}
             onBlur={() => {
-              if (
-                giaTri.trim()
-                && giaTri !== field.value
-                && (!field.needs_review || field.value === null)
-              ) onXacNhan(giaTri);
+              if (giaTri !== (field.value ?? "")) onXacNhan(giaTri);
             }}
           />
         )}
@@ -292,14 +436,17 @@ function FieldRow({
         ) : null}
       </div>
 
-      {field.needs_review && field.value !== null ? (
+      {field.needs_review ? (
         <Button
           type="button"
           size="sm"
-          disabled={!giaTri.trim()}
           onClick={() => onXacNhan(giaTri)}
         >
-          {giaTri === field.value ? "Xác nhận" : "Lưu chỉnh sửa"}
+          {!giaTri.trim()
+            ? "Xác nhận để trống"
+            : giaTri === field.value
+              ? "Xác nhận"
+              : "Lưu chỉnh sửa"}
         </Button>
       ) : null}
 

@@ -110,3 +110,8 @@ docs/CODEX_PLAN.md
 .tmp/
 /tmp/templateparser_compare_*.json
 /tmp/templateparser_compare_*.csv
+
+# Repo git RIÊNG được clone vào trong dự án để tham khảo — không thuộc P-034.
+# Không ignore thì `git status` lúc nào cũng lẫn 439 file / 113MB của graft.
+andrej-karpathy-skills/
+graft/

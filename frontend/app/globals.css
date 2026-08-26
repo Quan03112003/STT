@@ -7196,3 +7196,323 @@
     margin-left: 0;
   }
 }
+
+
+/* ==========================================================================
+   Bản nháp biên bản sống (MinutesPreview) — cột phải màn HITL #2.
+   Cố ý mô phỏng trang giấy: người dùng đang duyệt một VĂN BẢN sắp trình sếp,
+   không phải một biểu mẫu. Nhìn ra dáng trang in thì họ soi được bố cục,
+   chỗ thừa chỗ thiếu — thứ mà danh sách trường phẳng không cho thấy.
+   ========================================================================== */
+
+.filled-document-body {
+  display: grid;
+  /* Nghiêng hẳn về cột phải: cột trái chỉ là danh sách ô nhập, co lại vẫn đọc được; cột phải
+     là trang A4 khổ cứng, hẹp đi là phải thu tỉ lệ lẻ và chữ nhoè. */
+  grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
+  gap: 1.25rem;
+  align-items: start;
+}
+
+/* Ẩn cột trường -> khung xem trước chiếm trọn bề ngang, thường đủ để khỏi phải thu. */
+.filled-document-body.is-expanded {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.preview-expand-btn {
+  margin-left: auto;
+  border: 1px solid var(--border, #e5e7eb);
+  background: transparent;
+  color: var(--text-muted, #6b7385);
+  padding: 0.35rem 0.8rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.preview-expand-btn:hover {
+  border-color: var(--primary, #6d5efc);
+  color: var(--primary, #6d5efc);
+}
+
+/* Dưới 1100px hai cột chen nhau đến mức không đọc được cột nào -> xếp dọc. */
+@media (max-width: 1100px) {
+  .filled-document-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.minutes-preview {
+  position: sticky;
+  top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.minutes-preview-head p {
+  margin: 0.15rem 0 0;
+  font-size: 0.82rem;
+  color: var(--text-muted, #6b7385);
+}
+
+.minutes-preview-page {
+  background: #fff;
+  color: #10171d;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  padding: 2.2rem 2.4rem;
+  max-height: 68vh;
+  overflow-y: auto;
+  font-family: "Times New Roman", Times, serif;
+  font-size: 0.95rem;
+  line-height: 1.65;
+  box-shadow: 0 1px 3px rgba(16, 23, 29, 0.08);
+}
+
+.minutes-preview-para {
+  margin: 0 0 0.55rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.minutes-preview-para.is-bold {
+  font-weight: 700;
+}
+
+.minutes-preview-empty-line {
+  margin: 0 0 0.55rem;
+  min-height: 0.6rem;
+}
+
+.minutes-preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 0.8rem;
+}
+
+.minutes-preview-table td {
+  border: 1px solid #d7dbe0;
+  padding: 0.35rem 0.5rem;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+
+/* Ô điền: nền vàng nhạt để nổi hẳn khỏi chữ cố định của mẫu. */
+.minutes-preview-field {
+  background: #fff6d8;
+  border-bottom: 1px solid #e0b93a;
+  border-radius: 2px;
+  padding: 0 2px;
+  white-space: pre-wrap;
+  outline: none;
+  cursor: text;
+}
+
+.minutes-preview-field:hover {
+  background: #ffeeb3;
+}
+
+.minutes-preview-field:focus {
+  background: #fffdf3;
+  box-shadow: 0 0 0 2px rgba(224, 185, 58, 0.55);
+}
+
+/* Trống PHẢI thấy được (doc 18 §2.4) — hiện tên mục thay vì một khoảng trắng vô hình. */
+.minutes-preview-field.is-empty::before {
+  content: attr(data-nhan);
+  color: #a1791b;
+  font-style: italic;
+  opacity: 0.75;
+}
+
+.minutes-preview-field.is-empty:focus::before {
+  content: "";
+}
+
+/* Đã có giá trị nhưng CHƯA ai xác nhận — gạch chân đứt để phân biệt với ô đã duyệt. */
+.minutes-preview-field.is-review:not(.is-empty) {
+  border-bottom-style: dashed;
+}
+
+.minutes-preview-cut {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--warning, #a6790a);
+}
+
+.minutes-preview-loi {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--warning, #a6790a);
+  border-radius: 8px;
+  background: rgba(166, 121, 10, 0.08);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+/* Tab khung phải: "Sửa trực tiếp" (dựng lại, sửa được) vs "Bản Word thật" (chỉ đọc, giống
+   hệt file tải về). Hai cái bù nhau nên đứng cạnh nhau, không thay thế nhau. */
+.filled-document-preview-pane {
+  position: sticky;
+  top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.filled-document-preview-pane .minutes-preview {
+  position: static;
+}
+
+.preview-tabs {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+}
+
+.preview-tabs button {
+  border: 0;
+  background: transparent;
+  padding: 0.35rem 0.8rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  color: var(--text-muted, #6b7385);
+  cursor: pointer;
+}
+
+.preview-tabs button.is-active {
+  background: var(--primary, #6d5efc);
+  color: #fff;
+}
+
+.word-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.word-preview-status {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted, #6b7385);
+}
+
+.word-preview-status.is-error {
+  color: var(--danger, #b23b24);
+}
+
+/* `docx-preview` dựng trang theo đúng khổ giấy trong file và ghi chiều rộng CỨNG vào
+   `section.docx`. Cột phải hẹp hơn thế, nên `WordPreview` tự tính `zoom` cho vừa khung —
+   CSS ở đây chỉ lo phần "trông ra dáng tập giấy": nền xám, trang trắng, đổ bóng. */
+.word-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.word-preview-zoom-btn {
+  border: 1px solid var(--border, #e5e7eb);
+  background: transparent;
+  color: var(--text-muted, #6b7385);
+  padding: 0.25rem 0.65rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.word-preview-zoom-btn:hover {
+  border-color: var(--primary, #6d5efc);
+  color: var(--primary, #6d5efc);
+}
+
+.word-preview-canvas {
+  max-height: 68vh;
+  overflow: auto;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  /* Xám hơi ngả lạnh — nền bàn làm việc, để trang trắng bật hẳn lên. */
+  background: #e8eaee;
+  padding: 1rem 0.75rem;
+}
+
+.word-preview-paper .docx-wrapper {
+  background: transparent;
+  padding: 0;
+  /* KHÔNG dùng flex + align-items:center để căn giữa: khi trang rộng hơn khung (chế độ "khổ
+     thật"), flex centering đẩy phần tràn ra NGOÀI vùng cuộn được — mép trái thành không bao
+     giờ cuộn tới. `width: max-content` + `margin auto` căn giữa mà vẫn cuộn được cả hai bên. */
+  display: block;
+  width: max-content;
+  margin: 0 auto;
+}
+
+/* Mỗi `section.docx` là MỘT TRANG giấy. Đổ bóng + viền mảnh để thấy rõ ranh giới trang —
+   biên bản 2 trang mà nhìn thành một dải liền thì không soi được chỗ ngắt trang. */
+.word-preview-paper .docx-wrapper > section.docx {
+  margin: 0 0 1rem;
+  background: #fff;
+  border: 1px solid #d3d7dd;
+  box-shadow: 0 2px 10px rgba(16, 23, 29, 0.14);
+}
+
+.word-preview-paper .docx-wrapper > section.docx:last-child {
+  margin-bottom: 0;
+}
+
+.pdf-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+/* Trình xem PDF sẵn có của trình duyệt — không nhúng thư viện nào, và nó vốn đã có sẵn thanh
+   cuộn, phóng to, in, tải về. */
+.pdf-preview-frame {
+  width: 100%;
+  height: 68vh;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  background: #eceef1;
+}
+
+.pdf-preview-loi {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--warning, #a6790a);
+  border-radius: 8px;
+  background: rgba(166, 121, 10, 0.08);
+  font-size: 0.85rem;
+  line-height: 1.55;
+}
+
+.pdf-preview-loi p {
+  margin: 0 0 0.6rem;
+}
+
+.pdf-preview-loi button {
+  border: 1px solid var(--border, #e5e7eb);
+  background: #fff;
+  border-radius: 6px;
+  padding: 0.35rem 0.75rem;
+  font-size: 0.82rem;
+  cursor: pointer;
+}
+
+/* Mở rộng thì tận dụng luôn chiều cao — không còn cột trái để liếc qua lại nữa. */
+.filled-document-body.is-expanded .word-preview-canvas,
+.filled-document-body.is-expanded .pdf-preview-frame,
+.filled-document-body.is-expanded .minutes-preview-page {
+  max-height: 78vh;
+}

@@ -111,6 +111,37 @@ export interface ExportFilledDocumentRequest {
   allow_draft: boolean;
 }
 
+/**
+ * Bản xem trước biên bản — dựng từ CHÍNH file .docx đã chuyển Jinja ở backend, nên bố cục
+ * không bao giờ lệch với file xuất ra. FE chỉ render, không tự dựng lại bố cục.
+ */
+export interface PreviewPart {
+  kind: "text" | "field";
+  text: string;
+  field_id: string | null;
+  field_key: string;
+  label: string;
+  field_type: TemplateFieldType;
+  value: string | null;
+  needs_review: boolean;
+}
+
+export interface PreviewBlock {
+  kind: "paragraph" | "table";
+  align: "left" | "center" | "right" | "justify" | null;
+  dam: boolean;
+  parts: PreviewPart[];
+  /** Chỉ có ở kind="table": rows[hàng][ô][mảnh]. */
+  rows: PreviewPart[][][];
+}
+
+export interface FilledDocumentPreview {
+  filled_document_id: string;
+  blocks: PreviewBlock[];
+  /** True khi mẫu dài hơn ngưỡng và phần cuối bị cắt khỏi bản xem trước. */
+  bi_cat: boolean;
+}
+
 export interface FilledDocumentDownload {
   url: string;
   expires_in: number;
