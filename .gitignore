@@ -116,3 +116,6 @@ docs/CODEX_PLAN.md
 # Không ignore thì `git status` lúc nào cũng lẫn 439 file / 113MB của graft.
 andrej-karpathy-skills/
 graft/
+
+# Ban sao luu tay — git da giu lich su roi, khong can file .bak canh ban chinh
+*.bak
