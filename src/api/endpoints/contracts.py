@@ -28,9 +28,7 @@ from src.services.minutes_template_builder import MinutesTemplateBuilder
 
 router = APIRouter(prefix="/contracts", tags=["Contracts"])
 
-_DOCX_MEDIA_TYPE = (
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-)
+_DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 @router.post(
@@ -81,9 +79,7 @@ async def create_template(
 def list_templates(
     db: DbSession,
     user: CurrentUser,
-    document_type: DocumentType | None = Query(
-        default=None, description="Lọc theo loại — bỏ trống thì trả cả hai"
-    ),
+    document_type: DocumentType | None = Query(default=None, description="Lọc theo loại — bỏ trống thì trả cả hai"),
 ) -> list[ContractTemplateResponse]:
     return ContractTemplateService(db).danh_sach_cua_toi(user.id, document_type=document_type)
 
@@ -117,6 +113,35 @@ def download_starter_template(
             "Content-Disposition": 'attachment; filename="mau_bien_ban_chuan.docx"',
         },
     )
+
+
+@router.post(
+    "/templates/compare",
+    summary="Diagnostic: quét một DOCX một lần và so sánh DeepSeek với Qwen V5",
+)
+async def compare_template_parsers(
+    user: CurrentUser,
+    file: UploadFile = File(..., description="DOCX chỉ dùng để phân loại; không Fill/ghi DB"),
+) -> dict:
+    """Compare is read-only and never invokes the downstream FillService."""
+    from src.agents.nodes.template_parser import TemplateFieldParser
+
+    filename = file.filename or "template.docx"
+    docx_bytes = await file.read()
+    await file.close()
+    _fields, report = await TemplateFieldParser().phan_tich_compare(docx_bytes, source_file=filename)
+    if report is None:
+        return {
+            "source_file": filename,
+            "summary": {"scanner_candidates": 0},
+            "candidates": [],
+        }
+    return {
+        "source_file": report.source_file,
+        "active_backend": report.active_backend,
+        "summary": report.summary,
+        "candidates": report.candidates,
+    }
 
 
 @router.get(

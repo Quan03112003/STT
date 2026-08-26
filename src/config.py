@@ -182,6 +182,13 @@ class Settings(BaseSettings):
     contract_field_confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
     # Parser V2 còn phải đo trên mẫu thật trước khi bật production (TASK-008 §4B).
     enable_heuristic_template_parse: bool = False
+    template_parser_backend: Literal["deepseek", "qwen_v5"] = "deepseek"
+    template_parser_compare: bool = False
+    template_parser_qwen_v5_enabled: bool = False
+    template_parser_qwen_v5_timeout_seconds: float = Field(default=120.0, gt=0, le=300)
+    template_parser_fallback_deepseek: bool = True
+    modal_templateparser_v5_app_name: str = "p034-templateparser-v5"
+    modal_templateparser_v5_class_name: str = "TemplateParserV5"
 
     # Database
     database_url: str = "sqlite:///./data/app.db"

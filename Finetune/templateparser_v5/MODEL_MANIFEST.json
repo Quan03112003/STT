@@ -1,0 +1,10 @@
+{
+  "model": "TemplateParser Qwen V5",
+  "selected_checkpoint": 77,
+  "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+  "adapter_type": "LoRA",
+  "sha256_adapter_model": "d18ebf311f6b7f25fb0cbef40bba85dbdfef11318dedd30a8c1fbc7acb728c4f",
+  "sha256_adapter_config": "12dadb18a47397f2170ff34b973b882fb6d2ac9e68584c0855035d802500eb7f",
+  "production_status": "CANARY",
+  "notes": "Selected by DEV before final Golden evaluation"
+}

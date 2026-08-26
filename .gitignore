@@ -33,6 +33,11 @@ Thumbs.db
 data/
 *.db
 *.sqlite3
+*.safetensors
+
+# TemplateParser V5: weights/checkpoints stay in Modal/local storage, never normal Git.
+/Finetune/templateparser_v5/artifacts/*
+/Finetune/templateparser_v5/training_artifacts/*
 
 # Diarization / ONNX models (download via scripts) — anchored: bare "models/" also matched
 # src/db/models/ and src/models/ anywhere in the tree, silently untracking real source files
@@ -78,3 +83,5 @@ docs/CODEX_PLAN.md
 
 .agents/skills/
 .tmp/
+/tmp/templateparser_compare_*.json
+/tmp/templateparser_compare_*.csv

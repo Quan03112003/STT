@@ -11,8 +11,9 @@ trúc dữ liệu — đó là lý do tách hẳn hai bước, không để LLM 
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from io import BytesIO
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -103,6 +104,14 @@ class DanhSachTruongSuyDoan(BaseModel):
     fields: list[TruongSuyDoan]
 
 
+@dataclass(frozen=True)
+class TemplateComparison:
+    source_file: str
+    active_backend: str
+    summary: dict[str, int]
+    candidates: list[dict[str, Any]]
+
+
 class ParsedField:
     """Kết quả 1 biến đã parse — value object trả cho `ContractTemplateService` ghi DB."""
 
@@ -148,7 +157,7 @@ class TemplateFieldParser:
     """
 
     def __init__(self) -> None:
-        pass
+        self.last_comparison: TemplateComparison | None = None
 
     async def phan_tich(self, docx_bytes: bytes) -> list[ParsedField]:
         """Điểm vào chính — gọi từ `parse_template_job` (RQ).
@@ -164,7 +173,139 @@ class TemplateFieldParser:
         if not get_settings().enable_heuristic_template_parse:
             return []
         hits = PlaceholderScanner().quet(docx_bytes)
+        return await self._classify_hits(hits)
+
+    async def phan_tich_compare(
+        self, docx_bytes: bytes, *, source_file: str = ""
+    ) -> tuple[list[ParsedField], TemplateComparison | None]:
+        """Diagnostic entrypoint; scanner runs exactly once and Fill is never invoked."""
+        fields = await self.phan_tich(docx_bytes)
+        if self.last_comparison is not None and source_file:
+            self.last_comparison = TemplateComparison(
+                source_file=source_file,
+                active_backend=self.last_comparison.active_backend,
+                summary=self.last_comparison.summary,
+                candidates=self.last_comparison.candidates,
+            )
+        return fields, self.last_comparison
+
+    async def _classify_hits(self, hits: list[PlaceholderHit]) -> list[ParsedField]:
+        settings = get_settings()
+        if not hits:
+            return []
+        if getattr(settings, "template_parser_compare", False):
+            return await self._compare_hits(hits)
+        if getattr(settings, "template_parser_backend", "deepseek") == "qwen_v5":
+            try:
+                return self._doi_chieu_voi_hit(hits, await self._qwen_predictions(hits))
+            except Exception as exc:
+                if not getattr(settings, "template_parser_fallback_deepseek", True):
+                    raise
+                logger.warning("TemplateParser Qwen V5 lỗi (%s) — fallback DeepSeek", exc)
         return await self._suy_ten_tu_hit(hits)
+
+    async def _qwen_predictions(self, hits: list[PlaceholderHit]) -> list[TruongSuyDoan]:
+        from src.services.modal_templateparser_v5 import TemplateCandidate, predict_candidates
+
+        candidates = [
+            TemplateCandidate(
+                raw=h.raw,
+                context_before=h.context_truoc,
+                previous_line=h.context_dong_truoc,
+                context_after=h.context_sau,
+            )
+            for h in hits
+        ]
+        predictions = await predict_candidates(candidates)
+        return [
+            TruongSuyDoan(
+                index=i,
+                is_placeholder=p.is_placeholder,
+                field_key=p.field_key,
+                label=p.field_key,
+                field_type=p.field_type,
+                vai_goi_y=p.semantic_group,
+            )
+            for i, p in enumerate(predictions)
+        ]
+
+    async def _compare_hits(self, hits: list[PlaceholderHit]) -> list[ParsedField]:
+        import asyncio
+
+        settings = get_settings()
+        deep_task, qwen_task = await asyncio.gather(
+            self._suy_ten_tu_hit(hits), self._qwen_predictions(hits), return_exceptions=True
+        )
+        deep_fields = [] if isinstance(deep_task, BaseException) else deep_task
+        qwen_raw = [] if isinstance(qwen_task, BaseException) else qwen_task
+        qwen_fields = self._doi_chieu_voi_hit(hits, qwen_raw)
+        deep_by = {f.hit_index: f for f in deep_fields}
+        qwen_by = {f.hit_index: f for f in qwen_fields}
+        rows: list[dict[str, Any]] = []
+        summary = {
+            "scanner_candidates": len(hits),
+            "same_decision": 0,
+            "different_is_placeholder": 0,
+            "different_field_key": 0,
+            "different_role": 0,
+        }
+        for i, hit in enumerate(hits):
+            d, q = deep_by.get(i), qwen_by.get(i)
+            decision_diff = (d is None) != (q is None)
+            key_diff = bool(d and q and d.field_key != q.field_key)
+            summary["different_is_placeholder" if decision_diff else "same_decision"] += 1
+            summary["different_field_key"] += int(key_diff)
+            rows.append(
+                {
+                    "candidate_index": i,
+                    "input": {
+                        "raw": hit.raw,
+                        "context_before": hit.context_truoc,
+                        "previous_line": hit.context_dong_truoc,
+                        "context_after": hit.context_sau,
+                    },
+                    "deepseek": self._field_dict(d),
+                    "qwen_v5": self._field_dict(q),
+                    "diff": {
+                        "is_placeholder_changed": decision_diff,
+                        "field_key_changed": key_diff,
+                        "role_changed": False,
+                    },
+                }
+            )
+        self.last_comparison = TemplateComparison("", settings.template_parser_backend, summary, rows)
+        self._log_comparison(self.last_comparison)
+        active = qwen_fields if settings.template_parser_backend == "qwen_v5" else deep_fields
+        if settings.template_parser_backend == "qwen_v5" and isinstance(qwen_task, BaseException):
+            if settings.template_parser_fallback_deepseek:
+                return deep_fields
+            raise qwen_task
+        return active
+
+    @staticmethod
+    def _field_dict(field: ParsedField | None) -> dict[str, Any]:
+        if field is None:
+            return {"is_placeholder": False}
+        return {
+            "is_placeholder": True,
+            "field_key": field.field_key,
+            "field_type": field.field_type,
+            "person_role": field.vai_goi_y or "",
+        }
+
+    @staticmethod
+    def _log_comparison(report: TemplateComparison) -> None:
+        logger.info("TemplateParser compare | active=%s | summary=%s", report.active_backend, report.summary)
+        for row in report.candidates:
+            if any(row["diff"].values()):
+                logger.info(
+                    "TemplateParser compare | #%s raw=%r | DeepSeek=%s | QwenV5=%s | DIFF=%s",
+                    row["candidate_index"],
+                    row["input"]["raw"],
+                    row["deepseek"],
+                    row["qwen_v5"],
+                    [k for k, v in row["diff"].items() if v],
+                )
 
     def _lay_bien_jinja(self, docx_bytes: bytes) -> set[str]:
         """Liệt kê CHÍNH XÁC biến `{{...}}` thật trong file — API thật của docxtpl, không
@@ -180,9 +321,7 @@ class TemplateFieldParser:
         try:
             llm = get_structured_llm(DanhSachTruongDuDoan, temperature=0.0)
             prompt = _NHAN_PROMPT.format(ten_bien=", ".join(danh_sach_thu_tu))
-            ket_qua: DanhSachTruongDuDoan = await ainvoke_ket_qua(
-                llm, prompt, ten="TemplateFieldParser"
-            )
+            ket_qua: DanhSachTruongDuDoan = await ainvoke_ket_qua(llm, prompt, ten="TemplateFieldParser")
         except Exception as exc:
             logger.warning(
                 "TemplateFieldParser: LLM đặt nhãn thất bại (%s) — dùng field_key thô làm nhãn",
@@ -192,15 +331,11 @@ class TemplateFieldParser:
 
         return self._doi_chieu_voi_bien_that(danh_sach_thu_tu, ket_qua.fields)
 
-    def _doi_chieu_voi_bien_that(
-        self, danh_sach_thu_tu: list[str], du_doan: list[TruongDuDoan]
-    ) -> list[ParsedField]:
+    def _doi_chieu_voi_bien_that(self, danh_sach_thu_tu: list[str], du_doan: list[TruongDuDoan]) -> list[ParsedField]:
         """Chỉ tin field_key nào THẬT SỰ có trong mẫu — bỏ biến LLM tự bịa thêm, và bù nhãn
         thô cho biến LLM bỏ sót (KHÔNG được mất 1 biến thật nào, dù LLM có làm tốt hay không).
         """
-        nhan_theo_key = {
-            d.field_key: d for d in du_doan if d.field_key in danh_sach_thu_tu
-        }
+        nhan_theo_key = {d.field_key: d for d in du_doan if d.field_key in danh_sach_thu_tu}
         return [
             ParsedField(
                 field_key=key,
@@ -212,9 +347,7 @@ class TemplateFieldParser:
             for i, key in enumerate(danh_sach_thu_tu)
         ]
 
-    def _quyet_dinh_field_type(
-        self, field_key: str, du_doan: TruongDuDoan | TruongSuyDoan | None
-    ) -> str:
+    def _quyet_dinh_field_type(self, field_key: str, du_doan: TruongDuDoan | TruongSuyDoan | None) -> str:
         """`list` là TẤT ĐỊNH khi `field_key` khớp bộ từ khoá dành riêng của biên bản (xem
         `minutes_field_resolver`) — ĐÈ LÊN dự đoán của LLM, không hỏi ý kiến nó. LLM không
         biết `MinutesFieldResolver` sẽ nối nhiều dòng vào giá trị này, nên không có cơ sở nào
@@ -275,11 +408,7 @@ class TemplateFieldParser:
         """Chỉ giữ index thật được xác nhận, chuẩn hóa và khử trùng field key."""
         theo_index: dict[int, TruongSuyDoan] = {}
         for item in du_doan:
-            if (
-                item.is_placeholder
-                and 0 <= item.index < len(hits)
-                and item.index not in theo_index
-            ):
+            if item.is_placeholder and 0 <= item.index < len(hits) and item.index not in theo_index:
                 theo_index[item.index] = item
 
         used_keys: set[str] = set()
