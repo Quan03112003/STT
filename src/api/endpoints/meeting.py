@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import Any
 
 from fastapi import APIRouter, File, Query, UploadFile, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import FileResponse
+from redis.exceptions import RedisError
+from rq import Retry
 
 from src.api.deps import CurrentUser, DbSession
+from src.config import get_settings
 from src.core.security import decode_access_token
 from src.db.enums import MeetingStatus
 from src.db.session import SessionLocal
@@ -29,7 +33,15 @@ from src.models.meeting import (
     SendMeetingMessageRequest,
     UpdateMeetingMediaRequest,
 )
+from src.queue import get_queue
 from src.services import livekit_service, meeting_service, meeting_speaker_service, meeting_transcript_service
+from src.services.meeting_end_transcription_service import transcribe_ended_meeting
+from src.services.meeting_live_transcription_service import (
+    has_live_transcript,
+    persist_live_pcm_window,
+    transcribe_pcm_audio_window,
+    validate_live_transcription_upload,
+)
 
 router = APIRouter(prefix="/meetings", tags=["Meetings"])
 
@@ -228,18 +240,48 @@ async def end_meeting(
         filename = recording.filename
     result = meeting_service.end_meeting(db, user, meeting_id, recording_bytes, filename)
 
-    # Streaming STT (PLAN A, Stage 8): nếu cuộc họp có stream audio thật thì chạy
-    # barrier async — drain nốt chunk còn lại, commit transcript, auto-trigger
-    # summary (Stage 10) / fallback batch STT (Stage 13). Không chặn response.
-    from src.services import meeting_stream_service
-
+    # Streaming STT (PLAN A, Stage 8): nếu cuộc họp có stream audio thật thì để
+    # meeting_stream_service drain nốt chunk, commit transcript và tự xử lý fallback.
+    # Quan trọng: khi nhánh này đã nhận trách nhiệm finalize thì KHÔNG enqueue thêm
+    # batch transcription bên dưới, tránh chạy STT hai lần do barrier chạy async.
+    stream_finalize_started = False
     try:
+        from src.services import meeting_stream_service
+
         if meeting_stream_service.meeting_has_stream_activity(db, meeting_id):
             meeting_stream_service.finalize_meeting_stream_barrier_async(meeting_id)
+            stream_finalize_started = True
     except Exception:
-        # Streaming là tính năng phụ — lỗi ở đây không được làm hỏng luồng end cũ
-        pass
+        # Streaming là tính năng phụ — nếu kiểm tra/finalize lỗi thì vẫn cho luồng
+        # batch/live-transcript hiện tại tiếp quản để không làm hỏng end_meeting.
+        stream_finalize_started = False
 
+    # Recording phải được commit trước khi enqueue: worker chỉ đọc file đã bền vững,
+    # và lỗi Redis không được làm mất thao tác kết thúc cuộc họp.
+    # Transcript live đã chốt theo từng cửa sổ trong cuộc họp: không chạy lại toàn bộ file.
+    if result.recording_url and not stream_finalize_started:
+        if not has_live_transcript(db, meeting_id):
+            try:
+                rq_job = get_queue().enqueue(
+                    transcribe_ended_meeting,
+                    meeting_id,
+                    retry=Retry(max=get_settings().rq_max_retry, interval=[30, 120]),
+                )
+                meeting = meeting_service._load_meeting(db, meeting_id)
+                meeting.rq_job_id = rq_job.id
+                meeting.progress_stage = "Đang chờ voice-to-text trong hàng đợi"
+                meeting.progress_pct = 0
+                db.commit()
+            except RedisError:
+                meeting = meeting_service._load_meeting(db, meeting_id)
+                meeting.progress_stage = "Chưa xếp được voice-to-text; bản ghi vẫn an toàn"
+                meeting.progress_pct = None
+                db.commit()
+        else:
+            meeting = meeting_service._load_meeting(db, meeting_id)
+            meeting.progress_stage = "Transcript live đã hoàn tất"
+            meeting.progress_pct = 100
+            db.commit()
     await signal_manager.broadcast(str(meeting_id), {"type": "meeting-ended"})
     return result
 
@@ -298,6 +340,39 @@ async def upload_speaker_transcript_audio(
         filename=audio.filename,
         offset_ms=offset_ms,
     )
+
+
+@router.post(
+    "/{meeting_id}/transcript/live-pcm",
+    response_model=MeetingTranscriptResponse,
+    summary="Gửi một cửa sổ PCM để PhoWhisper Modal nhận dạng trực tiếp",
+)
+async def upload_live_pcm(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    audio: UploadFile = File(..., description="float32 mono PCM"),
+    sequence: int = Query(..., ge=0),
+    start_ms: int = Query(..., ge=0),
+    sample_rate: int = Query(..., ge=8000, le=96000),
+) -> MeetingTranscriptResponse:
+    raw = await audio.read()
+    # Modal blocking client phải chạy ngoài async event loop. DB session chỉ dùng ở request thread.
+    validate_live_transcription_upload(db, user, meeting_id)
+    segments = await asyncio.to_thread(
+        transcribe_pcm_audio_window,
+        sample_rate=sample_rate,
+        pcm_bytes=raw,
+    )
+    persist_live_pcm_window(
+        db,
+        user,
+        meeting_id,
+        sequence=sequence,
+        start_ms=start_ms,
+        segments=segments,
+    )
+    return meeting_transcript_service.get_meeting_transcript(db, user, meeting_id)
 
 
 @router.post(

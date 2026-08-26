@@ -99,6 +99,8 @@ export type MeetingTranscript = {
   title: string;
   total_duration_sec: number;
   status: string;
+  progress_stage: string | null;
+  progress_pct: number | null;
   speakers: MeetingTranscriptSpeaker[];
   blocks: MeetingTranscriptBlock[];
 };
