@@ -105,6 +105,9 @@ class Settings(BaseSettings):
     pdf_backend: Literal["auto", "modal", "local", "off"] = "auto"
     modal_pdf_app_name: str = "p034-libreoffice"
     modal_pdf_function_name: str = "chuyen_docx_sang_pdf"
+    # Cùng app `p034-libreoffice` — chỉ thêm một hàm, không dựng app thứ hai: hai app nghĩa là
+    # hai image 561 MB phải build và giữ ấm riêng cho cùng một bản LibreOffice.
+    modal_doc_convert_function_name: str = "chuyen_doc_sang_docx"
 
     # Embedding `facts.content`: local | modal (app CPU riêng, lab Hùng)
     embedding_backend: Literal["local", "modal"] = "local"

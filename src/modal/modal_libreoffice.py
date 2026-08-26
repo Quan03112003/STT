@@ -98,6 +98,54 @@ def chuyen_docx_sang_pdf(docx_bytes: bytes) -> bytes:
         return ra.read_bytes()
 
 
+@app.function(
+    cpu=1,
+    memory=1024,
+    # Ngắn hơn nhánh PDF (300s): chuyển `.doc` chỉ xảy ra ĐÚNG MỘT LẦN lúc upload một mẫu,
+    # không có chuyện xem đi xem lại như bản in, nên giữ container ấm lâu là trả tiền cho một
+    # lần dùng thứ hai gần như không bao giờ tới.
+    scaledown_window=60,
+    timeout=120,
+)
+def chuyen_doc_sang_docx(doc_bytes: bytes) -> bytes:
+    """`.doc` (Word 97-2003, nhị phân OLE2) -> `.docx`. Ném lỗi nếu không sinh ra file.
+
+    Ném chứ không trả `None`: người gọi coi upload là THẤT BẠI và báo lỗi cho người dùng, khác
+    hẳn nhánh PDF nơi hụt chỉ làm mất một tab xem trước.
+    """
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as thu_muc:
+        goc = Path(thu_muc) / "vao.doc"
+        goc.write_bytes(doc_bytes)
+
+        subprocess.run(
+            [
+                "soffice",
+                "--headless",
+                "--norestore",
+                f"-env:UserInstallation=file://{thu_muc}/profile",
+                "--convert-to",
+                # Chỉ RÕ bộ lọc đầu ra. Để trống thì LibreOffice tự chọn, và với nguồn `.doc`
+                # nó có thể ra biến thể mà `python-docx` đọc thiếu phần.
+                "docx:MS Word 2007 XML",
+                "--outdir",
+                thu_muc,
+                str(goc),
+            ],
+            check=True,
+            capture_output=True,
+            timeout=100,
+        )
+
+        ra = Path(thu_muc) / "vao.docx"
+        if not ra.is_file():
+            raise RuntimeError("LibreOffice chạy xong nhưng không sinh ra file .docx")
+        return ra.read_bytes()
+
+
 @app.local_entrypoint()
 def thu(duong_dan: str = ""):
     """Chạy thử một file thật: `modal run src/modal/modal_libreoffice.py --duong-dan D:/...`"""

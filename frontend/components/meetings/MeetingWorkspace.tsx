@@ -1354,7 +1354,7 @@ export function MeetingWorkspace() {
                   <Icon name="files" size={18} />
                   <div>
                     <h4>Tạo biên bản từ cuộc họp này</h4>
-                    <p>Chọn mẫu đã có hoặc tải format `.docx` mới, rồi hệ thống tự điền từ kết quả vừa tóm tắt.</p>
+                    <p>Chọn mẫu đã có hoặc tải format Word mới (.docx hoặc .doc), rồi hệ thống tự điền từ kết quả vừa tóm tắt.</p>
                   </div>
                 </div>
 
@@ -1385,7 +1385,7 @@ export function MeetingWorkspace() {
                   <label className="voice-contract-upload">
                     <input
                       type="file"
-                      accept=".docx"
+                      accept=".docx,.doc"
                       hidden
                       disabled={minutesTemplateUploading || minutesFillBusy}
                       onChange={(event) => {
@@ -1395,7 +1395,7 @@ export function MeetingWorkspace() {
                       }}
                     />
                     <Icon name="upload" size={16} />
-                    {minutesTemplateUploading ? "Đang tải mẫu..." : "Tải format .docx mới"}
+                    {minutesTemplateUploading ? "Đang tải mẫu..." : "Tải format Word mới"}
                   </label>
                 </div>
 
