@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import Any
@@ -35,6 +36,12 @@ from src.models.meeting import (
 from src.queue import get_queue
 from src.services import livekit_service, meeting_service, meeting_speaker_service, meeting_transcript_service
 from src.services.meeting_end_transcription_service import transcribe_ended_meeting
+from src.services.meeting_live_transcription_service import (
+    has_live_transcript,
+    persist_live_pcm_window,
+    transcribe_pcm_audio_window,
+    validate_live_transcription_upload,
+)
 
 router = APIRouter(prefix="/meetings", tags=["Meetings"])
 
@@ -234,7 +241,8 @@ async def end_meeting(
     result = meeting_service.end_meeting(db, user, meeting_id, recording_bytes, filename)
     # Recording phải được commit trước khi enqueue: worker chỉ đọc file đã bền vững,
     # và lỗi Redis không được làm mất thao tác kết thúc cuộc họp.
-    if result.recording_url:
+    # Transcript live đã chốt theo từng cửa sổ trong cuộc họp: không chạy lại toàn bộ file.
+    if result.recording_url and not has_live_transcript(db, meeting_id):
         try:
             rq_job = get_queue().enqueue(
                 transcribe_ended_meeting,
@@ -251,6 +259,11 @@ async def end_meeting(
             meeting.progress_stage = "Chưa xếp được voice-to-text; bản ghi vẫn an toàn"
             meeting.progress_pct = None
             db.commit()
+    elif result.recording_url:
+        meeting = meeting_service._load_meeting(db, meeting_id)
+        meeting.progress_stage = "Transcript live đã hoàn tất"
+        meeting.progress_pct = 100
+        db.commit()
     await signal_manager.broadcast(str(meeting_id), {"type": "meeting-ended"})
     return result
 
@@ -309,6 +322,39 @@ async def upload_speaker_transcript_audio(
         filename=audio.filename,
         offset_ms=offset_ms,
     )
+
+
+@router.post(
+    "/{meeting_id}/transcript/live-pcm",
+    response_model=MeetingTranscriptResponse,
+    summary="Gửi một cửa sổ PCM để PhoWhisper Modal nhận dạng trực tiếp",
+)
+async def upload_live_pcm(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    audio: UploadFile = File(..., description="float32 mono PCM"),
+    sequence: int = Query(..., ge=0),
+    start_ms: int = Query(..., ge=0),
+    sample_rate: int = Query(..., ge=8000, le=96000),
+) -> MeetingTranscriptResponse:
+    raw = await audio.read()
+    # Modal blocking client phải chạy ngoài async event loop. DB session chỉ dùng ở request thread.
+    validate_live_transcription_upload(db, user, meeting_id)
+    segments = await asyncio.to_thread(
+        transcribe_pcm_audio_window,
+        sample_rate=sample_rate,
+        pcm_bytes=raw,
+    )
+    persist_live_pcm_window(
+        db,
+        user,
+        meeting_id,
+        sequence=sequence,
+        start_ms=start_ms,
+        segments=segments,
+    )
+    return meeting_transcript_service.get_meeting_transcript(db, user, meeting_id)
 
 
 @router.post(

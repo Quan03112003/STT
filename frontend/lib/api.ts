@@ -756,6 +756,24 @@ sendVoiceMessage: async (
     apiFetch<LiveKitToken>(`/api/v1/meetings/${id}/livekit-token`),
   getMeetingTranscript: async (id: string) =>
     apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript`),
+  /** Gửi PCM mix theo cửa sổ ngắn để transcript xuất hiện ngay khi đang họp. */
+  uploadLiveMeetingPcm: async (
+    id: string,
+    audio: Blob,
+    params: { sequence: number; startMs: number; sampleRate: number },
+  ) => {
+    const form = new FormData();
+    form.append("audio", audio, `live-${params.sequence}.f32`);
+    const query = new URLSearchParams({
+      sequence: String(params.sequence),
+      start_ms: String(params.startMs),
+      sample_rate: String(params.sampleRate),
+    });
+    return apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript/live-pcm?${query}`, {
+      method: "POST",
+      body: form,
+    });
+  },
   /** Chạy lại STT theo từng track mic — giữ nguyên `speaker_user_id`. Chỉ host gọi được. */
   retranscribeMeeting: async (id: string) =>
     apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript/retranscribe`, {

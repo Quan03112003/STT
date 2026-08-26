@@ -155,6 +155,8 @@ def transcribe_file_modal(
     audio_path: str | Path,
     on_progress: Callable[[int], None] | None = None,
     hotwords: str | None = None,
+    *,
+    skip_context_probe: bool = False,
 ) -> tuple[list[TimedWord], str, float, dict]:
     """STT thuần trên Modal (không diarize)."""
     settings = get_settings()
@@ -163,9 +165,14 @@ def transcribe_file_modal(
     worker = lop_gpu()
     t0 = time.perf_counter()
     probe_t0 = time.perf_counter()
-    resolved_hotwords, probe_language, probe = _detect_audio_hotwords(
-        worker, du_lieu, hotwords
-    )
+    if skip_context_probe:
+        # Cửa sổ live rất ngắn và chạy liên tục; probe từng cửa sổ chỉ làm tăng latency.
+        # Vẫn dùng tiếng Việt và hotword đã cấu hình giống production meeting.
+        resolved_hotwords, probe_language, probe = sanitize_hotwords(hotwords), "vi", {}
+    else:
+        resolved_hotwords, probe_language, probe = _detect_audio_hotwords(
+            worker, du_lieu, hotwords
+        )
     context_probe_s = time.perf_counter() - probe_t0
 
     kq = None
