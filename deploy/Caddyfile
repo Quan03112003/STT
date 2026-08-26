@@ -1,0 +1,42 @@
+# Caddy lo HTTPS: tự xin chứng chỉ Let's Encrypt lần đầu, tự gia hạn về sau. Không có bước
+# cấu hình TLS nào phải làm tay.
+#
+# === VÌ SAO TÁCH `api.` THÀNH TÊN MIỀN CON, KHÔNG PHẢI ĐƯỜNG DẪN /api ===
+#
+# `domain.com` và `api.domain.com` được trình duyệt coi là CÙNG một "site" (site tính theo
+# eTLD+1, tức `domain.com`). Nhờ vậy cookie refresh token đi qua lại bình thường.
+#
+# Nếu để frontend và backend ở hai tên miền GỐC khác nhau thì thành khác site, cookie bắt
+# buộc `SameSite=None; Secure`, và Safari cùng chế độ chặn cookie bên thứ ba của Chrome sẽ
+# chặn nó — người dùng đăng nhập xong F5 là mất phiên. Đã gặp đúng lỗi này ở môi trường dev
+# (2026-08-26), ở production thì khó chẩn đoán hơn nhiều.
+#
+# === BIẾN MÔI TRƯỜNG ===
+#
+# `{$DOMAIN}` và `{$API_DOMAIN}` được thay lúc Caddy khởi động, lấy từ .env qua compose.
+# Nhờ vậy file này không ghi cứng tên miền và commit lên git được.
+
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy frontend:3000
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+
+	# Upload mẫu `.docx`/`.doc` và file ghi âm đi qua đây. Mặc định Caddy chỉ đệm 1 MB thân
+	# request rồi stream phần còn lại, nên không cần nới `max_request_body` cho tới khi
+	# vượt giới hạn của chính ứng dụng (mẫu 20 MB, audio 100 MB).
+	reverse_proxy backend:8000 {
+		# Backend đọc các header này để dựng URL tuyệt đối (redirect OAuth2 Google) và để
+		# ghi log đúng IP thật thay vì IP nội bộ của Caddy.
+		header_up X-Real-IP {remote_host}
+
+		# STT một file dài chạy ở worker, nhưng vài endpoint (xuất PDF qua Modal) vẫn chờ
+		# đồng bộ tới vài chục giây. Mặc định của Caddy là không giới hạn, khai rõ ở đây để
+		# người đọc sau biết đây là chủ ý chứ không phải bỏ sót.
+		transport http {
+			read_timeout 300s
+		}
+	}
+}

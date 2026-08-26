@@ -1,0 +1,129 @@
+# Bản triển khai cho VPS (BKNS 2 vCPU / 4 GB / Ubuntu 22.04).
+#
+# === VÌ SAO KHÔNG CÓ `build:` Ở ĐÂY ===
+#
+# Đo thật 2026-08-26: `next build` ngốn đỉnh ~1,7 GB RAM. Cộng với các dịch vụ đang chạy
+# (~1 GB) là ~2,7 GB trên máy 4 GB — vẫn lọt, nhưng gặp đúng lúc có job xuất PDF chen vào
+# là OOM killer giết ngang giữa lúc build, để lại container nửa vời.
+#
+# Nên VPS chỉ KÉO image đã dựng sẵn trên GitHub Actions về chạy. Đổi lại, mọi thay đổi code
+# đều phải đi qua CI — không sửa thẳng trên máy chủ được nữa, và đó là điều tốt.
+#
+# === CÁCH DÙNG ===
+#
+#   cp .env.vps.example .env          # rồi điền giá trị thật
+#   docker compose -f docker-compose.vps.yml pull
+#   docker compose -f docker-compose.vps.yml up -d
+#
+# Xem log:  docker compose -f docker-compose.vps.yml logs -f backend worker
+
+name: p034
+
+services:
+  # ---------------------------------------------------------------- Caddy (HTTPS)
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+      # QUIC/HTTP3 — Caddy bật sẵn, thiếu cổng này thì trình duyệt tự lùi về HTTP/2,
+      # không hỏng gì nhưng mất một phần tốc độ.
+      - "443:443/udp"
+    environment:
+      # Caddyfile đọc hai biến này — xem ghi chú trong deploy/Caddyfile.
+      DOMAIN: ${DOMAIN:?Thiếu DOMAIN trong .env}
+      API_DOMAIN: ${API_DOMAIN:?Thiếu API_DOMAIN trong .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Chứng chỉ Let's Encrypt nằm trong đây. MẤT volume này nghĩa là xin lại chứng chỉ
+      # từ đầu — Let's Encrypt giới hạn 5 lần/tuần cho cùng một bộ tên miền, chạm trần thì
+      # site nằm không HTTPS suốt phần còn lại của tuần.
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - frontend
+      - backend
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- Redis
+  redis:
+    image: redis:7-alpine
+    # KHÔNG publish cổng ra host, khác `docker-compose.yml` của máy dev: ở đây chỉ backend
+    # và worker cần tới, mà Redis không có mật khẩu. Mở 6379 ra Internet là mời người lạ
+    # đọc/xoá toàn bộ hàng đợi.
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 3s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  # ---------------------------------------------------------------- Backend (web)
+  backend:
+    image: ${BACKEND_IMAGE:-ghcr.io/ai20k-build-phase-cohort-3/p-034:vps}
+    env_file: [.env]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      # Web KHÔNG chạy worker: có service `worker` riêng bên dưới. Bật cái này thì hai nơi
+      # cùng nhận một job — chính là kiểu lỗi mà việc tách worker sinh ra để tránh.
+      RUN_WORKER_IN_PROCESS: "false"
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          # Đo thật: backend đứng yên chiếm 166 MB. 1 GB chừa chỗ cho lúc nhiều request
+          # cùng lúc + LibreOffice bung ra 225 MB khi xuất PDF.
+          memory: 1G
+
+  # ---------------------------------------------------------------- RQ worker
+  worker:
+    # CÙNG image với backend, chỉ khác lệnh chạy — không dựng image thứ hai cho cùng một
+    # bộ code.
+    image: ${BACKEND_IMAGE:-ghcr.io/ai20k-build-phase-cohort-3/p-034:vps}
+    command: ["python", "scripts/rq_worker.py"]
+    env_file: [.env]
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          # Worker chạy không chiếm 68 MB, nhưng nó là nơi mở file `.docx` và gọi
+          # LibreOffice nên đỉnh cao hơn hẳn lúc rảnh.
+          memory: 1G
+
+  # ---------------------------------------------------------------- Frontend
+  frontend:
+    image: ${FRONTEND_IMAGE:-ghcr.io/ai20k-build-phase-cohort-3/p-034-frontend:vps}
+    # KHÔNG truyền NEXT_PUBLIC_API_URL ở đây: Next.js nhúng cứng biến `NEXT_PUBLIC_*` vào
+    # bundle JS NGAY LÚC BUILD. Đặt lúc chạy container là vô tác dụng — phải truyền qua
+    # `--build-arg` trong workflow, xem .github/workflows/deploy-vps.yml.
+    restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          # `output: standalone` chạy nhẹ hơn hẳn dev server (645 MB đo được ở chế độ dev).
+          memory: 512M
+
+volumes:
+  redis-data:
+  caddy-data:
+  caddy-config:
