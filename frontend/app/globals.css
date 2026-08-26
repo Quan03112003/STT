@@ -7160,9 +7160,33 @@
 
 .filled-document-body {
   display: grid;
-  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  /* Nghiêng hẳn về cột phải: cột trái chỉ là danh sách ô nhập, co lại vẫn đọc được; cột phải
+     là trang A4 khổ cứng, hẹp đi là phải thu tỉ lệ lẻ và chữ nhoè. */
+  grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
   gap: 1.25rem;
   align-items: start;
+}
+
+/* Ẩn cột trường -> khung xem trước chiếm trọn bề ngang, thường đủ để khỏi phải thu. */
+.filled-document-body.is-expanded {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.preview-expand-btn {
+  margin-left: auto;
+  border: 1px solid var(--border, #e5e7eb);
+  background: transparent;
+  color: var(--text-muted, #6b7385);
+  padding: 0.35rem 0.8rem;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.preview-expand-btn:hover {
+  border-color: var(--primary, #6d5efc);
+  color: var(--primary, #6d5efc);
 }
 
 /* Dưới 1100px hai cột chen nhau đến mức không đọc được cột nào -> xếp dọc. */
@@ -7300,12 +7324,12 @@
 }
 
 .preview-tabs {
-  display: inline-flex;
+  display: flex;
+  align-items: center;
   gap: 0.25rem;
   padding: 0.2rem;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 8px;
-  align-self: flex-start;
 }
 
 .preview-tabs button {
@@ -7340,24 +7364,64 @@
   color: var(--danger, #b23b24);
 }
 
-/* `docx-preview` tự sinh khung trang khổ A4 với đơn vị pt — bọc lại để nó không tràn cột. */
+/* `docx-preview` dựng trang theo đúng khổ giấy trong file và ghi chiều rộng CỨNG vào
+   `section.docx`. Cột phải hẹp hơn thế, nên `WordPreview` tự tính `zoom` cho vừa khung —
+   CSS ở đây chỉ lo phần "trông ra dáng tập giấy": nền xám, trang trắng, đổ bóng. */
+.word-preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.word-preview-zoom-btn {
+  border: 1px solid var(--border, #e5e7eb);
+  background: transparent;
+  color: var(--text-muted, #6b7385);
+  padding: 0.25rem 0.65rem;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.word-preview-zoom-btn:hover {
+  border-color: var(--primary, #6d5efc);
+  color: var(--primary, #6d5efc);
+}
+
 .word-preview-canvas {
   max-height: 68vh;
   overflow: auto;
   border: 1px solid var(--border, #e5e7eb);
   border-radius: 10px;
-  background: #eceef1;
-  padding: 0.75rem;
+  /* Xám hơi ngả lạnh — nền bàn làm việc, để trang trắng bật hẳn lên. */
+  background: #e8eaee;
+  padding: 1rem 0.75rem;
 }
 
-.word-preview-canvas .docx-wrapper {
+.word-preview-paper .docx-wrapper {
   background: transparent;
   padding: 0;
+  /* KHÔNG dùng flex + align-items:center để căn giữa: khi trang rộng hơn khung (chế độ "khổ
+     thật"), flex centering đẩy phần tràn ra NGOÀI vùng cuộn được — mép trái thành không bao
+     giờ cuộn tới. `width: max-content` + `margin auto` căn giữa mà vẫn cuộn được cả hai bên. */
+  display: block;
+  width: max-content;
+  margin: 0 auto;
 }
 
-.word-preview-canvas .docx-wrapper > section.docx {
-  margin: 0 auto 0.75rem;
-  box-shadow: 0 1px 4px rgba(16, 23, 29, 0.18);
+/* Mỗi `section.docx` là MỘT TRANG giấy. Đổ bóng + viền mảnh để thấy rõ ranh giới trang —
+   biên bản 2 trang mà nhìn thành một dải liền thì không soi được chỗ ngắt trang. */
+.word-preview-paper .docx-wrapper > section.docx {
+  margin: 0 0 1rem;
+  background: #fff;
+  border: 1px solid #d3d7dd;
+  box-shadow: 0 2px 10px rgba(16, 23, 29, 0.14);
+}
+
+.word-preview-paper .docx-wrapper > section.docx:last-child {
+  margin-bottom: 0;
 }
 
 .pdf-preview {
@@ -7397,4 +7461,11 @@
   padding: 0.35rem 0.75rem;
   font-size: 0.82rem;
   cursor: pointer;
+}
+
+/* Mở rộng thì tận dụng luôn chiều cao — không còn cột trái để liếc qua lại nữa. */
+.filled-document-body.is-expanded .word-preview-canvas,
+.filled-document-body.is-expanded .pdf-preview-frame,
+.filled-document-body.is-expanded .minutes-preview-page {
+  max-height: 78vh;
 }

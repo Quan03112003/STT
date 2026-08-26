@@ -8,6 +8,7 @@ raise `AppError` cho lỗi nghiệp vụ, nhận `Session` từ ngoài truyền 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import uuid
 from dataclasses import dataclass
@@ -358,6 +359,22 @@ class ContractFillService:
             )
 
         template = self._db.get(ContractTemplate, filled.template_id)
+
+        # Nội dung y nguyên so với lần xuất trước -> KHÔNG chạy lại gì cả, chỉ ký lại URL.
+        # Chặn ở ĐÂY (trước khi tải mẫu về) chứ không chặn ở bước upload: phần đắt nhất là
+        # tải mẫu từ R2 + render `docxtpl`, chặn muộn thì vẫn tốn đúng chỗ đó.
+        dau_hien_tai = _dau_noi_dung(filled, allow_draft)
+        if (
+            filled.status == "exported"
+            and filled.exported_object_key
+            and _dau_da_xuat.get(filled.id) == dau_hien_tai
+        ):
+            logger.info(
+                "Xuất lại filled_document %s: nội dung không đổi — dùng lại file cũ",
+                filled.id,
+            )
+            return self._url_tai_ve(filled)
+
         storage = get_storage_service()
         docx_bytes = self._render_docx(
             filled, template, storage, danh_dau_o_trong=allow_draft
@@ -382,6 +399,7 @@ class ContractFillService:
         filled.exported_at = datetime.now(UTC)
         self._db.commit()
 
+        _ghi_dau_da_xuat(filled.id, dau_hien_tai)
         return self._url_tai_ve(filled)
 
     def lay_url_tai_ve(
@@ -830,6 +848,47 @@ def _lay_citation_rows_theo_fact(
     for row in rows:
         ket_qua.setdefault(row.claim_id, []).append(row)
     return ket_qua
+
+
+# Dấu nội dung của lần xuất gần nhất, theo `filled_document_id`.
+#
+# Trong TIẾN TRÌNH, cố ý — cùng lựa chọn với `docx_to_pdf._dem_pdf`. Đây là bộ nhớ đệm thuần
+# tối ưu: mất nó (restart, hoặc Render chạy nhiều tiến trình) chỉ khiến một lần xuất chạy lại
+# như cũ, không sai kết quả bao giờ. Đưa lên DB thì phải thêm cột + migration cho một thứ mà
+# hỏng cũng không hại gì.
+_dau_da_xuat: dict[uuid.UUID, str] = {}
+_SO_DAU_GIU = 64
+
+
+def _khoa_truong(field) -> str:
+    """Key sắp xếp tách riêng thành hàm (ràng buộc OOP của dự án: không dùng `lambda`)."""
+    return str(field.template_field_id)
+
+
+def _dau_noi_dung(filled: FilledDocument, allow_draft: bool) -> str:
+    """Vân tay của thứ sẽ được render, tính từ GIÁ TRỊ các trường chứ không phải từ file.
+
+    Không băm file `.docx` đã render: muốn có nó thì phải render xong rồi, tức đã tốn đúng
+    phần đắt nhất. Băm giá trị thì rẻ và đủ chính xác — mẫu không đổi (`template_id`), giá trị
+    không đổi thì file render ra chắc chắn giống hệt.
+
+    `allow_draft` nằm trong vân tay vì nó đổi NỘI DUNG: ô trống hiện "[CẦN ĐIỀN]" thay vì để
+    trắng. `needs_review` cũng vậy — nó quyết định có đóng dấu "BẢN NHÁP" lên đầu file không.
+    """
+    phan = [str(filled.template_id), "nhap" if allow_draft else "chinh"]
+    for field in sorted(filled.fields, key=_khoa_truong):
+        phan.append(
+            f"{field.template_field_id}\x1f{field.value or ''}\x1f{int(field.needs_review)}"
+        )
+    return hashlib.sha256("\x1e".join(phan).encode("utf-8")).hexdigest()
+
+
+def _ghi_dau_da_xuat(filled_id: uuid.UUID, dau: str) -> None:
+    if filled_id not in _dau_da_xuat and len(_dau_da_xuat) >= _SO_DAU_GIU:
+        # Bỏ bản CŨ NHẤT (dict giữ thứ tự chèn) — tài liệu vừa xuất mới là cái người dùng đang
+        # bấm đi bấm lại.
+        _dau_da_xuat.pop(next(iter(_dau_da_xuat)))
+    _dau_da_xuat[filled_id] = dau
 
 
 # ---------------------------------------------------------------------------

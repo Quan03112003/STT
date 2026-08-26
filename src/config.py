@@ -18,7 +18,10 @@ class Settings(BaseSettings):
     app_port: int = Field(default=8000, ge=1, le=65535)
     app_host: str = "0.0.0.0"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
-    cors_origins: str = "http://localhost:3000"
+    # Cả hai tên loopback: người dùng mở trang bằng tên nào thì trình duyệt gửi Origin tên đó.
+    # Thiếu một cái thì cross-origin bị chặn ở bước preflight, mà thông báo lỗi CORS không hề
+    # gợi ý là do thiếu origin trong danh sách.
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     frontend_url: str = "http://localhost:3000"
 
     # SMTP — dùng để gửi thư mời họp.

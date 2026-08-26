@@ -45,7 +45,42 @@ import type {
   MeetingTranscript,
 } from "@/types/meeting";
 
-export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+/** Tên host loopback — khác tên nhau nhưng cùng trỏ về máy này. */
+const _HOST_NOI_BO = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/**
+ * Ép host của API trùng với host của trang đang mở, KHI CẢ HAI đều là loopback.
+ *
+ * Với cookie, `localhost` và `127.0.0.1` là HAI SITE KHÁC NHAU (port không tính, tên host thì
+ * có). Mở trang ở `localhost:3000` mà gọi API ở `127.0.0.1:8000` là cross-site, nên
+ * `SameSite=Lax` chặn cookie `refresh_token` -> `/auth/refresh` trả 401 "Thiếu refresh token"
+ * -> F5 phát nào là đá về màn đăng nhập phát đó. Đo được 2026-08-26; triệu chứng không hề trỏ
+ * về nguyên nhân vì đăng nhập vẫn chạy bình thường, chỉ khôi phục phiên là hỏng.
+ *
+ * Chỉ đụng vào khi CẢ HAI đầu đều là loopback — địa chỉ production không bao giờ bị viết lại.
+ */
+function _dongBoHostLoopback(base: string): string {
+  if (typeof window === "undefined") return base;
+  try {
+    const dich = new URL(base);
+    const hienTai = window.location.hostname;
+    if (
+      _HOST_NOI_BO.has(dich.hostname)
+      && _HOST_NOI_BO.has(hienTai)
+      && dich.hostname !== hienTai
+    ) {
+      dich.hostname = hienTai;
+      return dich.toString().replace(/\/$/, "");
+    }
+  } catch {
+    // URL không hợp lệ -> để nguyên, lỗi sẽ lộ ra ở lần fetch đầu tiên chứ không nuốt ở đây.
+  }
+  return base;
+}
+
+export const API_BASE_URL = _dongBoHostLoopback(
+  (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, ""),
+);
 
 /**
  * Cờ mock dùng cho các màn đang chưa có backend thật.

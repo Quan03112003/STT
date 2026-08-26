@@ -48,6 +48,20 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
   const [xemTruoc, setXemTruoc] = useState<FilledDocumentPreview | null>(null);
   const [loiXemTruoc, setLoiXemTruoc] = useState<string | null>(null);
   const [tabNhap, setTabNhap] = useState<"sua" | "word" | "pdf">("sua");
+  /* Tab nào NGƯỜI DÙNG đã mở ít nhất một lần. Mở rồi thì giữ luôn trong DOM (ẩn bằng CSS)
+     thay vì unmount: unmount xong quay lại là tải file + render lại từ đầu, mà bản PDF còn
+     phải đi một vòng Modal. Không dựng sẵn cả ba từ đầu vì như thế là trả giá Modal cho người
+     chưa bao giờ bấm vào tab đó. */
+  const [tabDaMo, setTabDaMo] = useState<Set<string>>(() => new Set(["sua"]));
+  /* Ẩn cột trường để khung xem trước chiếm trọn bề ngang. Không chỉ để "cho to": trang A4
+     rộng 794px, ép vào nửa màn hình thì phải thu còn ~91%, và ở tỉ lệ lẻ nét chữ rơi vào giữa
+     hai điểm ảnh nên trông nhoè. Rộng ra là bớt phải thu, chữ nét lại. */
+  const [moRong, setMoRong] = useState(false);
+
+  function chonTab(tab: "sua" | "word" | "pdf") {
+    setTabNhap(tab);
+    setTabDaMo((truoc) => (truoc.has(tab) ? truoc : new Set(truoc).add(tab)));
+  }
   /* Tăng mỗi lần một trường được lưu -> `WordPreview` render lại từ file mới. Bản Word
      là CHỈ ĐỌC nên không tự cập nhật như `MinutesPreview` (vốn đọc thẳng `filled.fields`). */
   const [lanSua, setLanSua] = useState(0);
@@ -187,8 +201,8 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
 
       {loi ? <p className="form-error">{loi}</p> : null}
 
-      <div className="filled-document-body">
-        <div className="filled-document-fields">
+      <div className={`filled-document-body${moRong ? " is-expanded" : ""}`}>
+        <div className="filled-document-fields" hidden={moRong}>
         {filled.fields.map((field) => {
           const doan = filled.source_type === "audio_job" ? phamViNgheLai(field) : null;
           const dangPhat =
@@ -230,7 +244,7 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
                 role="tab"
                 aria-selected={tabNhap === "sua"}
                 className={tabNhap === "sua" ? "is-active" : ""}
-                onClick={() => setTabNhap("sua")}
+                onClick={() => chonTab("sua")}
               >
                 Sửa trực tiếp
               </button>
@@ -239,7 +253,7 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
                 role="tab"
                 aria-selected={tabNhap === "word"}
                 className={tabNhap === "word" ? "is-active" : ""}
-                onClick={() => setTabNhap("word")}
+                onClick={() => chonTab("word")}
               >
                 Bản Word
               </button>
@@ -248,14 +262,27 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
                 role="tab"
                 aria-selected={tabNhap === "pdf"}
                 className={tabNhap === "pdf" ? "is-active" : ""}
-                onClick={() => setTabNhap("pdf")}
+                onClick={() => chonTab("pdf")}
                 title="Dàn trang thật bằng Word/LibreOffice — sát bản in nhất"
               >
                 Bản in (PDF)
               </button>
+
+              <button
+                type="button"
+                className="preview-expand-btn"
+                onClick={() => setMoRong((truoc) => !truoc)}
+                title={
+                  moRong
+                    ? "Hiện lại danh sách trường"
+                    : "Ẩn danh sách trường để xem văn bản rộng hơn (chữ nét hơn)"
+                }
+              >
+                {moRong ? "Thu gọn" : "Mở rộng"}
+              </button>
             </div>
 
-            {tabNhap === "sua" ? (
+            <div hidden={tabNhap !== "sua"}>
               <MinutesPreview
                 blocks={xemTruoc.blocks}
                 fields={filled.fields}
@@ -265,18 +292,27 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
                   if (field) void xacNhanTruong(field, giaTri);
                 }}
               />
-            ) : tabNhap === "word" ? (
-              <WordPreview
-                filledDocumentId={filledDocumentId}
-                khoaLamMoi={lanSua}
-              />
-            ) : (
-              <PdfPreview
-                filledDocumentId={filledDocumentId}
-                khoaLamMoi={lanSua}
-                onLuiVeWord={() => setTabNhap("word")}
-              />
-            )}
+            </div>
+
+            {tabDaMo.has("word") ? (
+              <div hidden={tabNhap !== "word"}>
+                <WordPreview
+                  filledDocumentId={filledDocumentId}
+                  khoaLamMoi={lanSua}
+                  dangHien={tabNhap === "word"}
+                />
+              </div>
+            ) : null}
+
+            {tabDaMo.has("pdf") ? (
+              <div hidden={tabNhap !== "pdf"}>
+                <PdfPreview
+                  filledDocumentId={filledDocumentId}
+                  khoaLamMoi={lanSua}
+                  onLuiVeWord={() => chonTab("word")}
+                />
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

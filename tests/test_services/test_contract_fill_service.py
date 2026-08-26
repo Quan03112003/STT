@@ -1031,3 +1031,102 @@ def test_xem_truoc_dang_dien_thi_bao_loi_ro_rang(db_session, monkeypatch):
 
     with pytest.raises(BadRequestError):
         ContractFillService(db_session).xem_truoc(user.id, filled.id)
+
+
+def _dem_lan_render(service, monkeypatch) -> dict:
+    """Đếm số lần `_render_docx` thật sự chạy — thước đo trực tiếp của "có gọi lại luồng không"."""
+    dem = {"n": 0}
+    that = service._render_docx
+
+    def dem_render(*args, **kwargs):
+        dem["n"] += 1
+        return that(*args, **kwargs)
+
+    monkeypatch.setattr(service, "_render_docx", dem_render)
+    return dem
+
+
+def test_xuat_lai_khi_noi_dung_khong_doi_thi_khong_render_lai(db_session, monkeypatch):
+    """Bấm "Xuất lại" mà chưa sửa gì -> dùng lại file cũ, KHÔNG tải mẫu về và render lần nữa.
+
+    Chặn ở đầu luồng chứ không ở bước upload: phần đắt nhất là tải mẫu từ R2 + render
+    `docxtpl`, chặn muộn thì vẫn tốn đúng chỗ đó.
+    """
+    kho, _ = _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "ten_ben_a")
+    kho.da_upload[template.storage_object_key] = _docx_bytes("{{ ten_ben_a }}")
+    filled = _filled_voi_field(
+        db_session, user, job, template, tf, value="Công ty ABC", needs_review=False
+    )
+
+    service = ContractFillService(db_session)
+    dem = _dem_lan_render(service, monkeypatch)
+
+    dau = service.xuat_ban(user.id, filled.id)
+    assert dem["n"] == 1
+    sau = service.xuat_ban(user.id, filled.id)
+
+    assert dem["n"] == 1, "lần 2 không được render lại"
+    assert sau.url == dau.url
+
+
+def test_sua_truong_xong_thi_xuat_lai_phai_render_moi(db_session, monkeypatch):
+    """Hồi quy cho chính bộ đệm ở trên: đệm sai chỗ này nghĩa là người dùng sửa xong tải về
+    vẫn ra file CŨ — tệ hơn hẳn việc render thừa một lần."""
+    kho, _ = _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "ten_ben_a")
+    kho.da_upload[template.storage_object_key] = _docx_bytes("{{ ten_ben_a }}")
+    filled = _filled_voi_field(
+        db_session, user, job, template, tf, value="Công ty ABC", needs_review=False
+    )
+    field_id = filled.fields[0].id
+
+    service = ContractFillService(db_session)
+    dem = _dem_lan_render(service, monkeypatch)
+
+    service.xuat_ban(user.id, filled.id)
+    service.cap_nhat_truong(user.id, filled.id, field_id, value="Công ty XYZ")
+    service.xuat_ban(user.id, filled.id)
+
+    assert dem["n"] == 2
+    doc = Document(BytesIO(kho.da_upload[filled.exported_object_key]))
+    assert doc.paragraphs[0].text == "Công ty XYZ"
+
+
+def test_ban_nhap_va_ban_chinh_thuc_khong_dung_chung_bo_dem(db_session, monkeypatch):
+    """`allow_draft` đổi NỘI DUNG file (ô trống hiện "[CẦN ĐIỀN]", có dấu "BẢN NHÁP"), nên nó
+    phải nằm trong vân tay — nếu không, xuất nháp rồi xuất chính thức sẽ trả lại bản nháp."""
+    kho, _ = _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "ten_ben_a")
+    kho.da_upload[template.storage_object_key] = _docx_bytes("{{ ten_ben_a }}")
+    filled = _filled_voi_field(
+        db_session, user, job, template, tf, value=None, needs_review=True
+    )
+    field_id = filled.fields[0].id
+
+    service = ContractFillService(db_session)
+    dem = _dem_lan_render(service, monkeypatch)
+
+    service.xuat_ban(user.id, filled.id, allow_draft=True)
+    assert dem["n"] == 1
+    service.xuat_ban(user.id, filled.id, allow_draft=True)
+    assert dem["n"] == 1, "cùng chế độ nháp, nội dung y nguyên -> dùng lại"
+
+    # Xác nhận trường rồi xuất bản CHÍNH THỨC: nội dung khác hẳn, phải render mới.
+    service.cap_nhat_truong(user.id, filled.id, field_id, value="Công ty ABC")
+    service.xuat_ban(user.id, filled.id, allow_draft=False)
+    assert dem["n"] == 2
+
+    doc = Document(BytesIO(kho.da_upload[filled.exported_object_key]))
+    van_ban = chr(10).join(p.text for p in doc.paragraphs)
+    assert "BẢN NHÁP" not in van_ban
+    assert "Công ty ABC" in van_ban
