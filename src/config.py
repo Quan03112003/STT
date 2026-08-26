@@ -91,6 +91,18 @@ class Settings(BaseSettings):
     # Environment trên dashboard: https://modal.com/apps/hung-ai-labs/main
     modal_environment: str = "main"
 
+    # Chuyển `.docx` -> PDF cho tab "Bản in" ở màn duyệt biên bản:
+    #   auto  — Modal nếu bật được, không thì LibreOffice/Word cục bộ (mặc định)
+    #   modal — bắt buộc qua Modal; máy dev Windows cũng đi Modal cho giống production
+    #   local — chỉ dùng soffice/Word trên máy, KHÔNG gọi Modal
+    #   off   — tắt hẳn tab PDF
+    # Đo được (python:3.11-slim, 2026-08-26): LibreOffice +427 MB image, 225 MB RAM/lần chuyển.
+    # Render free tier chỉ 512 MB và web+worker chạy chung tiến trình, nên production nên đi
+    # Modal thay vì nhét vào image — xem docs/guide/tu-dong-dien-bien-ban.md §8.
+    pdf_backend: Literal["auto", "modal", "local", "off"] = "auto"
+    modal_pdf_app_name: str = "p034-libreoffice"
+    modal_pdf_function_name: str = "chuyen_docx_sang_pdf"
+
     # Embedding `facts.content`: local | modal (app CPU riêng, lab Hùng)
     embedding_backend: Literal["local", "modal"] = "local"
     modal_embed_app_name: str = "p034-embed"

@@ -16,15 +16,21 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from src.agents.nodes.placeholder_scanner import PlaceholderHit, PlaceholderScanner
+from src.agents.nodes.placeholder_scanner import (
+    PlaceholderHit,
+    PlaceholderPosition,
+    PlaceholderScanner,
+)
 from src.config import get_settings
 from src.core.logging import get_logger
 from src.services.llm import ainvoke_ket_qua, get_structured_llm
 from src.services.minutes_field_resolver import (
+    KHOA_CHINH_TAC_THEO_VAI,
     chuan_hoa_field_key,
     la_truong_danh_sach,
     vai_goi_y_hop_le,
 )
+from src.services.minutes_section_scanner import MinutesSectionScanner, MucNhanDien
 
 logger = get_logger(__name__)
 
@@ -55,8 +61,10 @@ Với mỗi mục:
 - `label`: nhãn tiếng Việt ngắn gọn.
 - `field_type`: một trong text | date | currency | number.
 - `vai_goi_y`: chọn đúng một vai trong tập đóng: `tieu_de`, `ngay_hop`, `thoi_luong`,
-  `nguoi_tham_du`, `quyet_dinh`, `viec_can_lam`, `van_de_ton_dong`,
+  `nguoi_tham_du`, `quyet_dinh`, `ket_luan`, `viec_can_lam`, `van_de_ton_dong`,
   `noi_dung_thao_luan`, `muc_dich`; nếu không chắc thì để chuỗi rỗng. Không tự tạo vai mới.
+  Phân biệt `quyet_dinh` với `ket_luan`: `quyet_dinh` chỉ dùng cho mục liệt kê những điều đã
+  được CHỐT ("Các quyết định", "Nghị quyết"); mục "Kết luận cuộc họp" dùng `ket_luan`.
 
 Ví dụ âm tính bắt buộc:
 1. `và các nội dung khác …………` là dấu chấm lửng trong câu văn -> is_placeholder=false.
@@ -114,6 +122,7 @@ class ParsedField:
         "detected_by",
         "vai_goi_y",
         "hit_index",
+        "vi_tri",
     )
 
     def __init__(
@@ -126,6 +135,7 @@ class ParsedField:
         detected_by: Literal["jinja", "heuristic"],
         vai_goi_y: str | None = None,
         hit_index: int | None = None,
+        vi_tri: PlaceholderPosition | None = None,
     ) -> None:
         self.field_key = field_key
         self.label = label
@@ -138,6 +148,10 @@ class ParsedField:
         # (`template_jinja_converter`), vì nếu không có nó thì giá trị điền được sẽ không
         # có đường nào ghi ngược vào file `.docx`.
         self.hit_index = hit_index
+        # Chỉ có ở nhánh quét-mục (`MinutesSectionScanner`): vị trí ghi TRỰC TIẾP. Nhánh đó
+        # không đi tìm dấu chấm nên không có `hit_index` nào để tham chiếu. Cũng KHÔNG ghi
+        # xuống DB, cùng lý do như `hit_index`.
+        self.vi_tri = vi_tri
 
 
 class TemplateFieldParser:
@@ -161,10 +175,53 @@ class TemplateFieldParser:
         bien_tho = self._lay_bien_jinja(docx_bytes)
         if bien_tho:
             return await self._doan_nhan_va_kieu(bien_tho)
+
+        # Nhánh quét-mục đứng TRƯỚC nhánh heuristic và KHÔNG khoá sau cờ cấu hình: nó tất định
+        # (khớp nhãn tiếng Việt với bộ từ khoá `_VAI_THEO_KEY`), không gọi LLM nên không có
+        # khả năng bịa — thứ mà `enable_heuristic_template_parse` sinh ra để đề phòng.
+        # Mẫu biên bản đời thật không có biến Jinja nào; trước nhánh này chúng rơi thẳng xuống
+        # `return []`, tức người dùng upload mẫu rồi thấy "0 trường".
+        muc = MinutesSectionScanner().quet(docx_bytes)
+        if muc:
+            return self._tu_muc_nhan_dien(muc)
+
         if not get_settings().enable_heuristic_template_parse:
             return []
         hits = PlaceholderScanner().quet(docx_bytes)
         return await self._suy_ten_tu_hit(hits)
+
+    def _tu_muc_nhan_dien(self, muc: list[MucNhanDien]) -> list[ParsedField]:
+        """Mục đã nhận ra -> `ParsedField`, không qua LLM.
+
+        `field_key` dùng khoá CHÍNH TẮC của vai (`ds_quyet_dinh`, `noi_dung_thao_luan`...) chứ
+        không phải nhãn trong mẫu: khoá chính tắc ổn định giữa hai lần parse và khớp thẳng
+        `_VAI_THEO_KEY`, nên `MinutesFieldResolver` nhận ra ngay mà không cần `vai_goi_y`.
+        `vai_goi_y` vẫn được ghi để `vai_cua_template_field` còn đường lùi nếu bộ alias đổi.
+
+        `detected_by="heuristic"` (không phải một giá trị mới): cột có CHECK constraint
+        `IN ('jinja','heuristic')`, và `_luu_ban_jinja` lọc theo đúng giá trị này để dựng bản
+        Jinja. Thêm giá trị thứ ba đòi một migration mà không đổi được hành vi nào.
+        """
+        ket_qua: list[ParsedField] = []
+        for i, m in enumerate(muc):
+            # `vai is None` -> mục NHẬN RA được nhưng hệ thống không có dữ liệu cho nó
+            # (`_NHAN_NHAP_TAY`: "Giữ chức vụ", "Tại ..."). Vẫn phải tạo trường, nếu không màn
+            # HITL #2 không có ô nào để người dùng gõ và mục đó vĩnh viễn trống.
+            field_key = KHOA_CHINH_TAC_THEO_VAI[m.vai] if m.vai is not None else m.khoa
+            if not field_key:
+                continue
+            ket_qua.append(
+                ParsedField(
+                    field_key=field_key,
+                    label=m.nhan,
+                    field_type="list" if la_truong_danh_sach(field_key) else "text",
+                    order_index=i,
+                    detected_by="heuristic",
+                    vai_goi_y=m.vai.value if m.vai is not None else None,
+                    vi_tri=m.vi_tri,
+                )
+            )
+        return ket_qua
 
     def _lay_bien_jinja(self, docx_bytes: bytes) -> set[str]:
         """Liệt kê CHÍNH XÁC biến `{{...}}` thật trong file — API thật của docxtpl, không

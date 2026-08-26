@@ -26,6 +26,7 @@ import type {
 import type { DashboardOverview } from "@/types/dashboard";
 import type {
   ContractTemplate,
+  FilledDocumentPreview,
   CreateFillRequest,
   DocumentType,
   ExportFilledDocumentRequest,
@@ -97,6 +98,25 @@ async function apiFetch<T>(path: string, init?: RequestInit, allowRetry = true):
   if (!response.ok) throw await toError(response);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+/**
+ * Như `apiFetch` nhưng trả về `Blob` — cho endpoint sinh file (.docx).
+ *
+ * Phải đi qua đúng đường 401 -> refresh -> thử lại của `apiFetch`: bản xem trước Word được
+ * tải lại mỗi lần người dùng sửa một trường, tức rất dễ rơi trúng lúc access token vừa hết
+ * hạn. Gọi `rawFetch` thẳng (như `downloadStarterMinutesTemplate` làm) sẽ ném lỗi ngay ở lần
+ * đầu thay vì tự làm mới phiên.
+ */
+async function apiFetchBlob(path: string, init?: RequestInit, allowRetry = true): Promise<Blob> {
+  let response = await rawFetch(path, init);
+  if (response.status === 401 && allowRetry) {
+    const renewed = await refreshSession();
+    if (!renewed) throw await toError(response);
+    response = await rawFetch(path, init);
+  }
+  if (!response.ok) throw await toError(response);
+  return response.blob();
 }
 
 /**
@@ -371,6 +391,29 @@ export const api = {
     apiFetch<FilledDocument["fields"][number]>(
       `/api/v1/contracts/fill/${filledDocumentId}/fields/${fieldId}`,
       { method: "PATCH", body: JSON.stringify(payload) },
+    ),
+
+  /** Blob `.docx` render tại chỗ — dùng cho `WordPreview`. Không phải link tải file:
+   *  endpoint này KHÔNG upload R2 và không đánh dấu tài liệu đã xuất. */
+  getContractFillPreviewDocx: async function getContractFillPreviewDocx(
+    filledDocumentId: string,
+  ): Promise<Blob> {
+    return apiFetchBlob(
+      `/api/v1/contracts/fill/${filledDocumentId}/preview.docx`,
+    );
+  },
+
+  /** Blob PDF dàn trang thật. Ném ApiError khi máy chủ chưa có bộ chuyển — giao diện
+   *  hiện lý do rồi mời dùng tab 'Bản Word'. */
+  getContractFillPreviewPdf: async function getContractFillPreviewPdf(
+    filledDocumentId: string,
+  ): Promise<Blob> {
+    return apiFetchBlob(`/api/v1/contracts/fill/${filledDocumentId}/preview.pdf`);
+  },
+
+  getContractFillPreview: async (filledDocumentId: string) =>
+    apiFetch<FilledDocumentPreview>(
+      `/api/v1/contracts/fill/${filledDocumentId}/preview`,
     ),
 
   exportContractFill: async (filledDocumentId: string, payload: ExportFilledDocumentRequest) =>

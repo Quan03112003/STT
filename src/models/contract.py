@@ -144,10 +144,57 @@ class UpdateFilledFieldRequest(BaseModel):
     mirror hệt `PATCH /facts/{id}` (`FactUpdateRequest`).
     """
 
-    value: str = Field(..., min_length=1, max_length=5000)
+    value: str = Field(
+        ...,
+        max_length=5000,
+        description=(
+            "Chuỗi RỖNG là hợp lệ và có nghĩa: 'tôi đã xem, mục này không có nội dung'. "
+            "Cuộc họp không ra quyết định nào thì mục 'Các quyết định' để trống là ĐÚNG, "
+            "không phải chưa làm — chặn giá trị rỗng khiến trường đó không bao giờ hết "
+            "needs_review, kéo theo bản xuất vĩnh viễn đóng dấu BẢN NHÁP."
+        ),
+    )
     needs_review: Literal[False] = Field(
         default=False,
         description="Luôn False — gửi giá trị khác sẽ bị từ chối. Endpoint này chỉ dùng để xác nhận.",
+    )
+
+
+class PreviewPart(BaseModel):
+    """Một mảnh của đoạn văn: chữ cố định của mẫu, HOẶC một ô điền được."""
+
+    kind: Literal["text", "field"]
+    text: str = Field(default="", description="Chữ nguyên văn của mẫu (kind=text)")
+    field_id: uuid.UUID | None = Field(
+        default=None, description="`filled_document_fields.id` để PATCH thẳng (kind=field)"
+    )
+    field_key: str = ""
+    label: str = ""
+    field_type: str = "text"
+    value: str | None = None
+    needs_review: bool = False
+
+
+class PreviewBlock(BaseModel):
+    """Một đoạn văn của mẫu, giữ căn lề và độ đậm để bản xem trước ra dáng văn bản thật."""
+
+    kind: Literal["paragraph", "table"] = "paragraph"
+    align: Literal["left", "center", "right", "justify"] | None = None
+    dam: bool = False
+    parts: list[PreviewPart] = Field(default_factory=list)
+    # Chỉ có ở `kind="table"`: mỗi ô là một danh sách `PreviewPart`.
+    rows: list[list[list[PreviewPart]]] = Field(default_factory=list)
+
+
+class FilledDocumentPreviewResponse(BaseModel):
+    """Payload của `GET /contracts/fill/{id}/preview` — dựng từ chính bản `.docx` đã chuyển
+    Jinja, nên bản xem trước KHÔNG bao giờ lệch bố cục với file xuất ra."""
+
+    filled_document_id: uuid.UUID
+    blocks: list[PreviewBlock]
+    bi_cat: bool = Field(
+        default=False,
+        description="True khi mẫu dài hơn ngưỡng và phần cuối bị cắt khỏi bản xem trước",
     )
 
 
