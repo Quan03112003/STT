@@ -9,6 +9,8 @@ import { authStore } from "@/lib/authStore";
 import type { ContractTemplate } from "@/types/contract";
 import type { LiveMeetingSummary, MeetingDetail, MeetingSummary } from "@/types/meeting";
 import { useLiveKitRoom } from "./useLiveKitRoom";
+import { LiveTranscriptPanel } from "./LiveTranscriptPanel";
+import { useAudioWorkletCapture } from "@/hooks/useAudioWorkletCapture";
 
 function initials(name: string) {
   return name.split(" ").map((w) => w[0]).slice(-2).join("").toUpperCase();
@@ -29,6 +31,8 @@ function formatDuration(sec: number) {
   if (m) return `${m}p ${s}s`;
   return `${s}s`;
 }
+
+const LIVE_STT_WINDOW_SECONDS = 10;
 
 /** Luôn giữ <video> khi có stream — tắt cam chỉ ẩn hình, KHÔNG unmount (tránh mất mic). */
 function RemoteMedia({ stream, camOff }: { stream?: MediaStream; camOff: boolean }) {
@@ -77,6 +81,7 @@ export function MeetingWorkspace() {
   const searchParams = useSearchParams();
   const [phase, setPhase] = useState<"lobby" | "prejoin" | "meeting" | "summarizing" | "summary">("lobby");
   const [lastSummary, setLastSummary] = useState<LiveMeetingSummary | null>(null);
+  const [isTranscribing, setIsTranscribing] = useState(false);
   const [endingHint, setEndingHint] = useState<string | null>(null);
   const [summaryPct, setSummaryPct] = useState(0);
   const [meeting, setMeeting] = useState<MeetingDetail | null>(null);
@@ -90,6 +95,7 @@ export function MeetingWorkspace() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
+  const [transcriptOpen, setTranscriptOpen] = useState(true);
   const [showMembers, setShowMembers] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [chatInput, setChatInput] = useState("");
@@ -122,6 +128,20 @@ export function MeetingWorkspace() {
   const mixConnectedRef = useRef<Set<string>>(new Set());
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  /** Stage 7: incremental recording — index segment tiếp theo + timer flush định kỳ */
+  const recordingSegmentIndexRef = useRef<number>(0);
+  const recordingFlushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const livePcmSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
+  const livePcmProcessorRef = useRef<ScriptProcessorNode | null>(null);
+  const livePcmSinkRef = useRef<GainNode | null>(null);
+  const livePcmFramesRef = useRef<Float32Array[]>([]);
+  const livePcmSamplesRef = useRef(0);
+  const livePcmSequenceRef = useRef(0);
+  const livePcmOffsetMsRef = useRef(0);
+  const livePcmMeetingIdRef = useRef<string | null>(null);
+  const livePcmQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const finalizationStartedAtRef = useRef<number | null>(null);
+  const meetingDurationAtEndRef = useRef(0);
   const summaryQueryHandledRef = useRef(false);
   /** Ghi riêng mic local → 1 file MP3 / người khi leave/end */
   const speakerRecorderRef = useRef<MediaRecorder | null>(null);
@@ -130,6 +150,13 @@ export function MeetingWorkspace() {
   const localStreamRef = useRef<MediaStream | null>(null);
   /** true sau khi user chủ động rời/kết thúc — chặn poll kéo lại vào phòng */
   const leftSessionRef = useRef(false);
+
+  useAudioWorkletCapture({
+    meetingId: meeting?.id ?? null,
+    audioTrack: localStream?.getAudioTracks()[0] ?? null,
+    isEnabled: phase === "meeting",
+    token: authStore.getToken(),
+  });
 
   const isHost = Boolean(user && meeting && meeting.host_id === user.id);
 
@@ -378,6 +405,7 @@ export function MeetingWorkspace() {
   }
 
   function teardownMix() {
+    stopLivePcmCapture();
     try {
       recorderRef.current?.state !== "inactive" && recorderRef.current?.stop();
     } catch { /* ignore */ }
@@ -387,6 +415,93 @@ export function MeetingWorkspace() {
     void audioCtxRef.current?.close().catch(() => undefined);
     audioCtxRef.current = null;
     chunksRef.current = [];
+    if (recordingFlushTimerRef.current) {
+      clearInterval(recordingFlushTimerRef.current);
+      recordingFlushTimerRef.current = null;
+    }
+  }
+
+  function queueLivePcm(pcm: Float32Array, sampleRate: number) {
+    const meetingId = livePcmMeetingIdRef.current;
+    if (!meetingId || pcm.length < sampleRate) return;
+    const sequence = livePcmSequenceRef.current++;
+    const startMs = livePcmOffsetMsRef.current;
+    livePcmOffsetMsRef.current += Math.round((pcm.length / sampleRate) * 1000);
+    const bytes = pcm.slice().buffer;
+    livePcmQueueRef.current = livePcmQueueRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        await api.uploadLiveMeetingPcm(
+          meetingId,
+          new Blob([bytes], { type: "application/octet-stream" }),
+          { sequence, startMs, sampleRate },
+        );
+      })
+      .catch((error) => {
+        // Không làm gián đoạn cuộc họp nếu một cửa sổ mạng/Modal lỗi; cửa sổ sau vẫn tiếp tục.
+        console.warn("Live STT window failed", error);
+      });
+  }
+
+  function flushLivePcm(sampleRate?: number) {
+    const frames = livePcmFramesRef.current;
+    const total = livePcmSamplesRef.current;
+    livePcmFramesRef.current = [];
+    livePcmSamplesRef.current = 0;
+    if (!sampleRate || !total) return;
+    const pcm = new Float32Array(total);
+    let offset = 0;
+    frames.forEach((frame) => {
+      pcm.set(frame, offset);
+      offset += frame.length;
+    });
+    queueLivePcm(pcm, sampleRate);
+  }
+
+  function stopLivePcmCapture() {
+    const processor = livePcmProcessorRef.current;
+    const sampleRate = audioCtxRef.current?.sampleRate;
+    try { processor?.disconnect(); } catch { /* ignore */ }
+    try { livePcmSourceRef.current?.disconnect(); } catch { /* ignore */ }
+    try { livePcmSinkRef.current?.disconnect(); } catch { /* ignore */ }
+    livePcmProcessorRef.current = null;
+    livePcmSourceRef.current = null;
+    livePcmSinkRef.current = null;
+    flushLivePcm(sampleRate);
+  }
+
+  function startLivePcmCapture() {
+    if (!isHost || livePcmProcessorRef.current) return;
+    const pipeline = ensureMixPipeline();
+    const meetingId = meeting?.id;
+    if (!pipeline || !meetingId || !pipeline.dest.stream.getAudioTracks().length) return;
+    try {
+      livePcmMeetingIdRef.current = meetingId;
+      livePcmFramesRef.current = [];
+      livePcmSamplesRef.current = 0;
+      livePcmSequenceRef.current = 0;
+      livePcmOffsetMsRef.current = elapsed * 1000;
+      const source = pipeline.ctx.createMediaStreamSource(pipeline.dest.stream);
+      const processor = pipeline.ctx.createScriptProcessor(4096, 1, 1);
+      const sink = pipeline.ctx.createGain();
+      sink.gain.value = 0;
+      processor.onaudioprocess = (event) => {
+        const frame = new Float32Array(event.inputBuffer.getChannelData(0));
+        livePcmFramesRef.current.push(frame);
+        livePcmSamplesRef.current += frame.length;
+        if (livePcmSamplesRef.current >= pipeline.ctx.sampleRate * LIVE_STT_WINDOW_SECONDS) {
+          flushLivePcm(pipeline.ctx.sampleRate);
+        }
+      };
+      source.connect(processor);
+      processor.connect(sink);
+      sink.connect(pipeline.ctx.destination);
+      livePcmSourceRef.current = source;
+      livePcmProcessorRef.current = processor;
+      livePcmSinkRef.current = sink;
+    } catch (error) {
+      console.warn("Live STT capture unavailable", error);
+    }
   }
 
   function stopRecorderOnly() {
@@ -423,6 +538,7 @@ export function MeetingWorkspace() {
     const pipeline = ensureMixPipeline();
     if (!pipeline) return;
     chunksRef.current = [];
+    recordingSegmentIndexRef.current = 0;
     const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus"
       : MediaRecorder.isTypeSupported("audio/webm")
@@ -436,6 +552,48 @@ export function MeetingWorkspace() {
     };
     recorderRef.current = recorder;
     recorder.start(1000);
+
+    // Stage 7: cứ ~30 giây (≥ 15 chunk) upload 1 segment ghi âm lên server — không
+    // giữ toàn bộ cuộc họp trong RAM. Lỗi mạng → trả blob lại buffer, lần sau thử lại.
+    recordingFlushTimerRef.current = setInterval(() => {
+      if (recorderRef.current?.state !== "recording") return;
+      if (chunksRef.current.length < 15) return;
+      const pending = chunksRef.current;
+      chunksRef.current = [];
+      const blob = new Blob(pending, { type: "audio/webm" });
+      const meetingId = meeting?.id;
+      if (!meetingId) return;
+      void api.uploadRecordingSegment(meetingId, blob, recordingSegmentIndexRef.current)
+        .then(() => {
+          recordingSegmentIndexRef.current += 1;
+        })
+        .catch(() => {
+          chunksRef.current.unshift(blob);
+          if (chunksRef.current.length > 60) chunksRef.current = chunksRef.current.slice(-40);
+        });
+    }, 30000);
+  }
+
+  /** Stage 7: upload nốt buffer + blob cuối thành segment, trả về tổng segment đã gửi. */
+  async function flushRecordingSegments(meetingId: string, finalBlob: Blob | null): Promise<number> {
+    const pending = chunksRef.current;
+    chunksRef.current = [];
+    if (pending.length) {
+      const blob = new Blob(pending, { type: "audio/webm" });
+      try {
+        await api.uploadRecordingSegment(meetingId, blob, recordingSegmentIndexRef.current);
+        recordingSegmentIndexRef.current += 1;
+      } catch {
+        chunksRef.current.unshift(blob);
+      }
+    }
+    if (finalBlob && finalBlob.size > 200) {
+      try {
+        await api.uploadRecordingSegment(meetingId, finalBlob, recordingSegmentIndexRef.current);
+        recordingSegmentIndexRef.current += 1;
+      } catch { /* phần cuối mất — vẫn ghép được phần đã upload */ }
+    }
+    return recordingSegmentIndexRef.current;
   }
 
   async function stopHostAudioBlob(): Promise<Blob | null> {
@@ -522,8 +680,10 @@ export function MeetingWorkspace() {
   }
 
   /** Upload mic → server lưu MP3 + JSON start_ms/end_ms */
-  async function uploadMySpeakerMp3(meetingId: string) {
-    const blob = await stopSpeakerMicBlob();
+  async function uploadMySpeakerMp3(meetingId: string, captured?: Blob | null) {
+    // `captured` cho phép chỗ gọi tự dừng recorder trước (vd. End Meeting cần blob này
+    // làm bản ghi dự phòng) — `stopSpeakerMicBlob` chỉ trả dữ liệu được một lần.
+    const blob = captured !== undefined ? captured : await stopSpeakerMicBlob();
     if (!blob || blob.size < 100) return false;
     try {
       await api.uploadSpeakerMp3(meetingId, blob);
@@ -575,10 +735,10 @@ export function MeetingWorkspace() {
   }, [meeting?.id, meeting?.status, reloadHistory, exitToLobby]);
 
   useEffect(() => {
-    if (!meeting || meeting.status !== "live") return;
+    if (!meeting || meeting.status !== "live" || ending) return;
     const t = setInterval(() => setElapsed((s) => s + 1), 1000);
     return () => clearInterval(t);
-  }, [meeting?.id, meeting?.status]);
+  }, [meeting?.id, meeting?.status, ending]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -602,6 +762,7 @@ export function MeetingWorkspace() {
     if (localStream && isHost) {
       connectStreamToMix("local", localStream);
       if (!recorderRef.current) startHostAudioRecorder();
+      startLivePcmCapture();
     }
     // Mỗi người ghi mic riêng → 1 MP3 / user khi leave/end
     if (localStream) startSpeakerMicRecorder(localStream);
@@ -862,20 +1023,93 @@ export function MeetingWorkspace() {
     throw new Error("Tóm tắt quá lâu, thử lại từ lịch sử họp");
   }
 
-  /** Host kết thúc: MP3 từng người + mix, STT, ghép start_ms, rồi multi-agent. */
+  async function waitForEndedMeetingTranscript(meetingId: string) {
+    // STT file dài có thể mất nhiều phút. Giữ màn hình rõ ràng thay vì đưa người dùng
+    // về lobby rồi buộc họ tự đoán transcript đã sẵn sàng hay chưa.
+    for (let i = 0; i < 1_200; i += 1) {
+      try {
+        const transcript = await api.getMeetingTranscript(meetingId);
+        const pct = transcript.progress_pct ?? (transcript.status === "processing" ? 5 : 0);
+        setWait(transcript.progress_stage || "Đang chuẩn bị voice-to-text...", pct);
+
+        if (transcript.status === "done") {
+          setWait("Voice-to-text đã hoàn tất", 100);
+          const segmentCount = transcript.blocks.reduce((total, block) => total + block.segments.length, 0);
+          const completedAfterSec = finalizationStartedAtRef.current === null
+            ? 0
+            : Math.max(0, Math.round((performance.now() - finalizationStartedAtRef.current) / 1000));
+          setToast(
+            segmentCount > 0
+              ? `Transcript đã sẵn sàng · Cuộc họp ${formatDuration(meetingDurationAtEndRef.current)} · chuyển text sau ${formatDuration(completedAfterSec)}.`
+              : "Voice-to-text đã hoàn tất nhưng không nhận được lời nói. Hãy kiểm tra microphone và bản ghi.",
+          );
+          setIsTranscribing(false);
+          setPhase("lobby");
+          void reloadHistory();
+          return;
+        }
+
+        if (transcript.status === "empty" && transcript.progress_pct === null) {
+          setToast(transcript.progress_stage || "Voice-to-text chưa thể chạy. Bản ghi vẫn được giữ lại.");
+          setIsTranscribing(false);
+          setPhase("lobby");
+          void reloadHistory();
+          return;
+        }
+      } catch {
+        setWait("Đang kết nối lại để kiểm tra tiến độ voice-to-text...", 5);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2_000));
+    }
+
+    setToast("Bản ghi vẫn đang được xử lý. Bạn có thể kiểm tra lại trong lịch sử cuộc họp.");
+    setIsTranscribing(false);
+    setPhase("lobby");
+    void reloadHistory();
+  }
+
+  /** Host kết thúc: lưu mix và để worker chạy voice-to-text nền. */
   async function handleEndMeeting() {
     if (!meeting || !isHost || ending || leaving) return;
     const meetingId = meeting.id;
+    // Chốt đồng hồ ngay tại thao tác người dùng bấm End, không đợi upload WebM/RQ.
+    const startedAtMs = meeting.started_at ? new Date(meeting.started_at).getTime() : Date.now();
+    const capturedDurationSec = Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000));
+    setElapsed(capturedDurationSec);
+    meetingDurationAtEndRef.current = capturedDurationSec;
+    finalizationStartedAtRef.current = performance.now();
     setEnding(true);
     leftSessionRef.current = true;
-    const mixBlob = await stopHostAudioBlob();
-    setWait("Đang lưu file MP3 từng người...", 8);
-    setPhase("summarizing");
     try {
-      setWait("Đang nhận dạng giọng nói (PhoWhisper)...", 22);
-      await uploadMySpeakerMp3(meetingId);
-      setWait("Đang lưu bản ghi họp (MP3 host)...", 36);
-      await api.endMeeting(meetingId, mixBlob);
+      // Dừng capture trước để chốt chính xác phần nói cuối, rồi chờ các cửa sổ Modal gửi tuần tự.
+      stopLivePcmCapture();
+      setWait("Đang nhận dạng đoạn nói cuối cùng...", 68);
+      await livePcmQueueRef.current;
+
+      // MP3 mic riêng của host — nguồn để gán speaker cho transcript. Giữ lại blob vì
+      // `stopSpeakerMicBlob` chỉ đọc được MỘT lần, mà nhánh dự phòng bên dưới còn cần nó.
+      setWait("Đang lưu MP3 mic của bạn...", 74);
+      const speakerBlob = await stopSpeakerMicBlob();
+      await uploadMySpeakerMp3(meetingId, speakerBlob);
+
+      setWait("Đang lưu bản ghi cuộc họp...", 80);
+      const mixBlob = await stopHostAudioBlob();
+      // Stage 7 đã upload từng segment trong lúc họp và timer đã rút cạn `chunksRef`, nên
+      // `mixBlob` chỉ còn phần đuôi — gửi nốt rồi để server ghép, KHÔNG upload lại cả file.
+      const segmentCount = await flushRecordingSegments(meetingId, mixBlob);
+      setWait("Đang chốt transcript trực tiếp...", 88);
+      if (segmentCount > 0) {
+        await api.endMeeting(meetingId, null);
+        await api.finalizeRecordingSegments(meetingId);
+      } else {
+        // Không segment nào lên được (họp quá ngắn / upload hỏng hết) → quay về đường cũ.
+        // Một số browser không flush được AudioContext mix, khi đó dùng mic host thay thế.
+        const recordingBlob = mixBlob?.size ? mixBlob : speakerBlob;
+        if (!recordingBlob?.size) {
+          throw new Error("Không tạo được bản ghi âm. Hãy kiểm tra quyền microphone và thử lại.");
+        }
+        await api.endMeeting(meetingId, recordingBlob);
+      }
       stopRecorderOnly();
       void disconnectLiveKitRef.current();
       stopLocalMediaHard();
@@ -884,34 +1118,22 @@ export function MeetingWorkspace() {
       setPendingMeeting(null);
       setElapsed(0);
       setInCallIds(new Set());
-      setWait("Đang chờ transcript các thành viên...", 45);
-      const count = await waitForTranscriptSegments(meetingId);
-      if (count <= 0) {
-        setToast("Đã kết thúc họp nhưng chưa có transcript để tóm tắt");
-        exitToLobby();
-        return;
-      }
-      const summary = await pollMeetingSummary(meetingId);
-      if (summary.status === "waiting_review") {
-        setLastSummary(summary);
-        return;
-      }
-      if (summary.status === "error") {
-        setToast(summary.pipeline_error || "Tóm tắt lỗi");
-      }
-      setLastSummary(summary);
-      setPhase("summary");
+      setIsTranscribing(true);
+      setPhase("summarizing");
+      setWait("Transcript trực tiếp đã lưu. Đang hoàn tất cuộc họp...", 92);
+      void waitForEndedMeetingTranscript(meetingId);
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không kết thúc / tóm tắt được cuộc họp");
+      setToast(error instanceof ApiError ? error.message : "Không thể kết thúc cuộc họp hoặc xếp voice-to-text");
+      setIsTranscribing(false);
       exitToLobby();
     } finally {
       setEnding(false);
-      setEndingHint(null);
       void reloadHistory();
     }
   }
 
   async function openHistorySummary(meetingId: string) {
+    setIsTranscribing(false);
     setWait("Đang kiểm tra bản tóm tắt...", 10);
     setPhase("summarizing");
     setBusy(true);
@@ -998,21 +1220,24 @@ export function MeetingWorkspace() {
     const waitingReview = lastSummary?.status === "waiting_review";
     return (
       <div className="zoom-root">
-        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
         <div className="zoom-lobby">
-          <div className="zoom-card" style={{ maxWidth: 520, margin: "2rem auto" }}>
-            <div className="zoom-card-head">
-              <div className="emoji">
-                <Icon name={waitingReview ? "files" : "loader"} size={36} className={waitingReview ? undefined : "zoom-spin"}/>
+          <div className={`zoom-card ${isTranscribing ? "zoom-transcription-card" : ""}`} style={{ maxWidth: isTranscribing ? 640 : 520, margin: "2rem auto" }}>
+            <div className={`zoom-card-head ${isTranscribing ? "zoom-transcription-head" : ""}`}>
+              <div className={`emoji ${isTranscribing ? "zoom-transcription-icon" : ""}`}>
+                {waitingReview ? <Icon name="files" size={36}/> : isTranscribing ? (
+                  <span className="zoom-transcription-wave" aria-label="Đang xử lý voice-to-text"><i/><i/><i/><i/></span>
+                ) : <Icon name="loader" size={36} className="zoom-spin"/>}
               </div>
-              <h1>{waitingReview ? "Transcript cần được duyệt" : "Đang xử lý cuộc họp"}</h1>
+              {isTranscribing && <span className="zoom-transcription-kicker">AI TRANSCRIPTION · MODAL GPU</span>}
+              <h1>{waitingReview ? "Transcript cần được duyệt" : isTranscribing ? "Đang chuyển giọng nói thành văn bản" : "Đang xử lý cuộc họp"}</h1>
               <p>
                 {waitingReview
                   ? "Tóm tắt chỉ chạy sau khi chủ phòng xác nhận transcript."
-                  : endingHint || "Đang xếp hàng tóm tắt..."}
+                  : endingHint || (isTranscribing ? "Đang xếp hàng voice-to-text..." : "Đang xếp hàng tóm tắt...")}
               </p>
             </div>
-            <div className="zoom-card-body">
+            <div className={`zoom-card-body ${isTranscribing ? "zoom-transcription-body" : ""}`}>
               {waitingReview ? (
                 lastSummary.is_host ? (
                   <button
@@ -1029,7 +1254,12 @@ export function MeetingWorkspace() {
                 )
               ) : (
                 <>
-                  <div className="zoom-progress-wrap">
+                  {isTranscribing && (
+                    <div className="zoom-transcription-live">
+                      <span /> PhoWhisper đang xử lý bản ghi
+                    </div>
+                  )}
+                  <div className={`zoom-progress-wrap ${isTranscribing ? "zoom-transcription-progress" : ""}`}>
                     <div className="zoom-progress-meta">
                       <span>Tiến trình</span>
                       <b>{Math.max(0, Math.min(100, summaryPct))}%</b>
@@ -1038,9 +1268,32 @@ export function MeetingWorkspace() {
                       <span className="zoom-progress-fill" style={{ width: `${Math.max(0, Math.min(100, summaryPct))}%` }} />
                     </div>
                   </div>
+                  {isTranscribing && (
+                    <div className="zoom-transcription-steps" aria-label="Các bước xử lý voice-to-text">
+                      <div className="is-done"><span>1</span><p><b>Bản ghi đã lưu</b><small>Âm thanh được bảo toàn an toàn</small></p></div>
+                      <div className={summaryPct >= 100 ? "is-done" : "is-active"}><span>2</span><p><b>PhoWhisper Modal</b><small>Nhận dạng giọng nói và tạo mốc thời gian</small></p></div>
+                      <div className={summaryPct >= 100 ? "is-done" : ""}><span>3</span><p><b>Transcript sẵn sàng</b><small>Hiển thị trong lịch sử cuộc họp</small></p></div>
+                    </div>
+                  )}
                   <p style={{ margin: "1rem 0 0", textAlign: "center", color: "var(--zoom-muted)" }}>
-                    Đang xử lý ghi âm và tóm tắt. Vui lòng không đóng trang.
+                    {isTranscribing
+                      ? "Bạn có thể rời trang — hệ thống vẫn tiếp tục xử lý bản ghi an toàn."
+                      : "Đang xử lý ghi âm và tóm tắt. Vui lòng không đóng trang."}
                   </p>
+                  {isTranscribing && (
+                    <button
+                      type="button"
+                      className="zoom-secondary"
+                      style={{ marginTop: "1rem", width: "100%" }}
+                      onClick={() => {
+                        setIsTranscribing(false);
+                        setPhase("lobby");
+                        void reloadHistory();
+                      }}
+                    >
+                      Về lịch sử cuộc họp
+                    </button>
+                  )}
                 </>
               )}
             </div>
@@ -1053,7 +1306,7 @@ export function MeetingWorkspace() {
   if (phase === "summary" && lastSummary) {
     return (
       <div className="zoom-root">
-        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
         <div className="zoom-lobby">
           <div className="zoom-card" style={{ maxWidth: 720, margin: "2rem auto" }}>
             <div className="zoom-card-head">
@@ -1191,7 +1444,7 @@ export function MeetingWorkspace() {
   if (phase === "prejoin" && pendingMeeting) {
     return (
       <div className="zoom-root">
-        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
         <div className="zoom-prejoin">
           <div className="zoom-prejoin-card">
             <div className="zoom-prejoin-head">
@@ -1242,7 +1495,7 @@ export function MeetingWorkspace() {
   if (phase !== "meeting" || !meeting) {
     return (
       <div className="zoom-root">
-        {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
         <div className="zoom-lobby">
           <div className="zoom-lobby-grid">
             <div className="zoom-card">
@@ -1394,7 +1647,7 @@ export function MeetingWorkspace() {
 
   return (
     <div className="zoom-root">
-      {toast && <div className="zoom-toast"><Icon name="close" size={16}/>{toast}</div>}
+      {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
       {(ending || leaving) && (
         <div className="zoom-ending-overlay">
           <Icon name="loader" size={28} className="zoom-spin"/>
@@ -1563,6 +1816,12 @@ export function MeetingWorkspace() {
             </div>
           </aside>
         )}
+
+        {transcriptOpen && meeting && (
+          <aside className="w-80 h-full p-2 flex-shrink-0 z-10">
+            <LiveTranscriptPanel meetingId={meeting.id} token={authStore.getToken()} />
+          </aside>
+        )}
       </div>
 
       <div className="zoom-controls">
@@ -1611,6 +1870,10 @@ export function MeetingWorkspace() {
         <button type="button" className={`zoom-ctrl ${chatOpen ? "zoom-ctrl-blue" : ""}`} onClick={() => { setChatOpen((v) => !v); setShowMembers(false); }}>
           <span className="zoom-ctrl-pad"><Icon name="chat" size={18}/></span>
           <span>Chat</span>
+        </button>
+        <button type="button" className={`zoom-ctrl ${transcriptOpen ? "zoom-ctrl-blue" : ""}`} onClick={() => setTranscriptOpen((v) => !v)}>
+          <span className="zoom-ctrl-pad"><Icon name="files" size={18}/></span>
+          <span>Transcript</span>
         </button>
         <button type="button" className={`zoom-ctrl ${showMembers ? "zoom-ctrl-blue" : ""}`} onClick={() => setShowMembers((v) => !v)}>
           <span className="zoom-ctrl-pad"><Icon name="users" size={18}/></span>

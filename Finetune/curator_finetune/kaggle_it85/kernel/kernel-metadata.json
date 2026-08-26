@@ -1,0 +1,19 @@
+{
+  "id": "khiemkk/curator-stage1-it85-final-t4",
+  "title": "Curator Stage1 IT85 Final T4",
+  "code_file": "curator_stage1_it85_final.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "khiemkk/curator-stage1-it85-v2",
+    "khiemkk/curator-it85-offline-deps"
+  ],
+  "model_sources": [
+    "qwen-lm/qwen2.5/transformers/7b-instruct/1"
+  ],
+  "competition_sources": []
+}

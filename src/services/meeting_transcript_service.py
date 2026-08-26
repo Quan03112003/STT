@@ -97,6 +97,13 @@ def _group_blocks(
     if not rows:
         return []
 
+    def finalize(block: MeetingTranscriptBlock) -> MeetingTranscriptBlock:
+        """Block cuối phải dừng ở segment cuối, không hiển thị cửa sổ 7:30 giả."""
+        actual_end = max((segment.end_ms for segment in block.segments), default=block.start_ms)
+        block.end_ms = max(block.start_ms, actual_end)
+        block.header = f"{block.block_id} [{_ms_clock(block.start_ms)} - {_ms_clock(block.end_ms)}]"
+        return block
+
     blocks: list[MeetingTranscriptBlock] = []
     current: MeetingTranscriptBlock | None = None
     seg_n = 0
@@ -107,7 +114,7 @@ def _group_blocks(
         block_end = block_start + block_ms
         if current is None or current.start_ms != block_start:
             if current is not None:
-                blocks.append(current)
+                blocks.append(finalize(current))
             n = len(blocks) + 1
             current = MeetingTranscriptBlock(
                 block_id=f"B{n}",
@@ -135,7 +142,7 @@ def _group_blocks(
         )
 
     if current is not None:
-        blocks.append(current)
+        blocks.append(finalize(current))
     return blocks
 
 
@@ -148,7 +155,13 @@ def get_meeting_transcript(db: Session, user: User, meeting_id: uuid.UUID) -> Me
     rows = _load_segments(db, meeting_id)
     blocks = _group_blocks(rows, label_by_user=label_by_user)
 
-    if not rows:
+    if meeting.progress_pct == 100:
+        # Modal đã trả kết quả, kể cả trường hợp recording im lặng nên không sinh segment.
+        # Đây vẫn là terminal state; client không được poll vô hạn ở 100%.
+        status = "done"
+    elif not rows and meeting.rq_job_id and meeting.progress_pct is not None and meeting.progress_pct < 100:
+        status = "processing"
+    elif not rows:
         status = "empty"
     else:
         status = "done"
@@ -162,6 +175,8 @@ def get_meeting_transcript(db: Session, user: User, meeting_id: uuid.UUID) -> Me
         title=meeting.title,
         total_duration_sec=duration,
         status=status,
+        progress_stage=meeting.progress_stage,
+        progress_pct=meeting.progress_pct,
         speakers=speakers,
         blocks=blocks,
     )

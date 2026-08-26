@@ -50,6 +50,45 @@ def embed_texts(texts: list[str]) -> list[list[float]] | None:
     return _embed_local(texts)
 
 
+def embed_query(text: str) -> list[float] | None:
+    """Vector cho CÂU TRUY VẤN, hoặc None nếu chưa sẵn sàng.
+
+    Khác `embed_texts` ở đúng một điểm, và điểm đó là lý do hàm này tồn tại: nó KHÔNG BAO
+    GIỜ nạp model local lần đầu. Model đã nằm sẵn trong RAM thì dùng, chưa có thì trả None.
+
+    VÌ SAO: hàm này chạy trong TIẾN TRÌNH WEB, trên đường `POST /api/v1/chat`. Nạp
+    `SentenceTransformer` ở đó nghĩa là tải ~1GB rồi giữ trong RAM của dyno — Render free
+    có 512MB, nên kernel giết tiến trình. Và OOM kill KHÔNG phải exception Python: `try/except`
+    trong `_tai_model()` không bắt được, không log được gì, web chết câm và Render trả 502 cho
+    MỌI request đang bay (đúng triệu chứng "CORS" giả — trang lỗi 502 không có header CORS).
+
+    Bỏ embedding chỉ làm truy hồi kém đi: `_hybrid_postgres` tự chạy nhánh full-text. Đánh
+    đổi giữa "truy hồi kém hơn" và "sập cả service" thì không có gì để cân nhắc.
+
+    Đường INDEX (`gan_embedding_facts`) vẫn dùng `embed_texts` như cũ — nó chạy ở RQ worker,
+    nơi nạp model là hợp lệ.
+    """
+    if not text.strip():
+        return None
+    settings = get_settings()
+    if settings.embedding_backend == "modal":
+        try:
+            vecs = _embed_modal([text])
+        except Exception as exc:
+            logger.warning("Modal embedding lỗi, truy hồi chạy full-text: %s", exc)
+            return None
+        return vecs[0] if vecs else None
+
+    if _model is None or _model is _THAT_BAI:
+        logger.info(
+            "Chưa có model embedding trong RAM — truy hồi chạy full-text. "
+            "Muốn có vector search trên web thì đặt EMBEDDING_BACKEND=modal."
+        )
+        return None
+    vecs = _embed_local([text])
+    return vecs[0] if vecs else None
+
+
 def gan_embedding_facts(db: Session, facts: list[Fact]) -> None:
     """Gán vector vào các dòng Fact đã flush (có id). Lỗi → log, không raise."""
     hop_le = [f for f in facts if f.content.strip()]

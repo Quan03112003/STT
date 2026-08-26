@@ -834,6 +834,24 @@ sendVoiceMessage: async (
     apiFetch<LiveKitToken>(`/api/v1/meetings/${id}/livekit-token`),
   getMeetingTranscript: async (id: string) =>
     apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript`),
+  /** Gửi PCM mix theo cửa sổ ngắn để transcript xuất hiện ngay khi đang họp. */
+  uploadLiveMeetingPcm: async (
+    id: string,
+    audio: Blob,
+    params: { sequence: number; startMs: number; sampleRate: number },
+  ) => {
+    const form = new FormData();
+    form.append("audio", audio, `live-${params.sequence}.f32`);
+    const query = new URLSearchParams({
+      sequence: String(params.sequence),
+      start_ms: String(params.startMs),
+      sample_rate: String(params.sampleRate),
+    });
+    return apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript/live-pcm?${query}`, {
+      method: "POST",
+      body: form,
+    });
+  },
   /** Chạy lại STT theo từng track mic — giữ nguyên `speaker_user_id`. Chỉ host gọi được. */
   retranscribeMeeting: async (id: string) =>
     apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript/retranscribe`, {
@@ -863,6 +881,21 @@ sendVoiceMessage: async (
   },
   listSpeakerRecordings: async (id: string) =>
     apiFetch<MeetingSpeakerRecording[]>(`/api/v1/meetings/${id}/speakers`),
+  /** Stage 7: Upload 1 segment ghi âm nhỏ trong lúc họp (chỉ host) — không giữ blob trong RAM. */
+  uploadRecordingSegment: async (id: string, blob: Blob, index: number) => {
+    const form = new FormData();
+    form.append("file", blob, `segment-${index}.webm`);
+    return apiFetch<{ status: string; index: number; total_segments: number }>(
+      `/api/v1/meetings/${id}/stream/recording-segment?index=${index}`,
+      { method: "POST", body: form },
+    );
+  },
+  /** Stage 7: Ghép các segment ghi âm thành MP3 cuối cùng (chỉ host, lúc End Meeting). */
+  finalizeRecordingSegments: async (id: string) =>
+    apiFetch<{ meeting_id: string; merged: boolean; segments: number; reason?: string }>(
+      `/api/v1/meetings/${id}/stream/recording-finalize`,
+      { method: "POST" },
+    ),
   getMeetingSummary: async (id: string) =>
     apiFetch<LiveMeetingSummary>(`/api/v1/meetings/${id}/summary`),
   runMeetingSummary: async (id: string) =>

@@ -129,11 +129,16 @@ class Settings(BaseSettings):
     query_rewriter_fallback: Literal["deepseek", "modal", "none"] = "deepseek"
     modal_rewriter_app_name: str = "p034-query-rewriter"
     modal_rewriter_class_name: str = "QueryRewriter"
-    # Trần chờ MỖI backend. Ở chế độ so sánh hai backend chạy song song nên câu trả lời phải
-    # chờ cái chậm hơn — chính là trần này khi Modal nguội.
-    # 60s chứ không phải 30s: đo thật trên container nguội ra 26,5s và 30,1s (lần sau timeout
-    # đúng ở mốc 30s). Cold start ~20s trong tài liệu là cận dưới, không phải cận trên.
-    query_rewriter_timeout_sec: float = Field(default=60.0, gt=0, le=180)
+    # Trần chờ MỖI backend — thực chất là trần cho cold start của Modal, vì container ấm trả
+    # lời trong ~0,9s.
+    # 120s, đo ngày 2026-08-23 trên container nguội thật (đã chờ hết scaledown_window):
+    #   nạp 4 shard + lượng tử 4-bit   7-13s   (chênh 1,8 lần giữa các node)
+    #   tổng một lượt gọi nguội        27,9s
+    # Vậy 120s là ~4 lần mức điển hình. Để rộng vậy vì biến thiên giữa node rất lớn: production
+    # đã gặp lượt vượt 60s, mà cận trên thật thì chưa đo được. Trần này KHÔNG nằm trên đường
+    # bình thường — chỉ câu đầu của một phiên mới nguội, và container sống sót qua việc client
+    # bỏ cuộc nên câu kế tiếp vẫn ~1s.
+    query_rewriter_timeout_sec: float = Field(default=120.0, gt=0, le=300)
 
     # Diarization (sherpa-onnx) — tải bằng scripts/download_diarization_models.ps1
     diarization_segmentation_model: str = (
@@ -192,6 +197,29 @@ class Settings(BaseSettings):
     contract_field_confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
     # Parser V2 còn phải đo trên mẫu thật trước khi bật production (TASK-008 §4B).
     enable_heuristic_template_parse: bool = False
+    template_parser_backend: Literal["deepseek", "qwen_v5"] = "deepseek"
+    template_parser_compare: bool = False
+    template_parser_qwen_v5_enabled: bool = False
+    template_parser_qwen_v5_timeout_seconds: float = Field(default=120.0, gt=0, le=300)
+    template_parser_fallback_deepseek: bool = True
+    modal_templateparser_v5_app_name: str = "p034-templateparser-v5"
+    modal_templateparser_v5_class_name: str = "TemplateParserV5"
+
+    # Curator — DeepSeek vs Qwen Stage-1 LoRA tự host (xem agents/nodes/curator.py).
+    # `curator_backend` quyết định bản ĐEM ĐI DÙNG cho pipeline phía sau; đổi sang "qwen"
+    # là đổi hành vi production, không phải bật thêm log.
+    curator_backend: Literal["deepseek", "qwen"] = "deepseek"
+    # Bật để chạy CẢ HAI backend trên cùng đầu vào rồi in bảng đối chiếu. Không ảnh hưởng
+    # `curator_backend`: bản được chọn vẫn là backend chính, kể cả khi nó lỗi.
+    curator_compare: bool = False
+    # In nguyên văn đầu vào/đầu ra Curator ra terminal. Mặc định TẮT vì transcript họp là
+    # dữ liệu người dùng; chỉ bật khi đang ngồi soi tại máy.
+    curator_debug_full_io: bool = False
+    # Số ký tự mỗi khối khi KHÔNG bật `curator_debug_full_io`.
+    curator_debug_truncate_chars: int = Field(default=800, ge=100, le=100_000)
+    curator_modal_timeout_sec: float = Field(default=180.0, gt=0, le=600)
+    modal_curator_app_name: str = "p034-curator-qwen"
+    modal_curator_class_name: str = "CuratorQwen"
 
     # Database
     database_url: str = "sqlite:///./data/app.db"

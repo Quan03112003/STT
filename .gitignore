@@ -14,9 +14,15 @@ env/
 
 # Environment variables
 .env
+.env.*
+!.env.example
 .env.local
 .env*.local
 .env.production
+.kaggle/
+kaggle.json
+access_token
+.kaggle-khiemss/
 
 # IDE
 .vscode/
@@ -33,6 +39,30 @@ Thumbs.db
 data/
 *.db
 *.sqlite3
+*.safetensors
+*.whl
+
+# Curator private training/evaluation artifacts (keep source scripts trackable)
+/Curator-Final/
+/Finetune/Curator-Final/
+/curator_finetune/data/
+/curator_finetune/runs/
+/curator_finetune/checkpoints/
+/curator_finetune/artifacts/
+/Finetune/curator_finetune/data/
+/Finetune/curator_finetune/runs/
+/Finetune/curator_finetune/checkpoints/
+/Finetune/curator_finetune/artifacts/
+/Finetune/curator_finetune/kaggle_*/dataset/
+/Finetune/curator_finetune/kaggle_*/input/
+/Finetune/curator_finetune/kaggle_*/output/
+**/checkpoint-*/
+optimizer.pt
+scheduler.pt
+
+# TemplateParser V5: weights/checkpoints stay in Modal/local storage, never normal Git.
+/Finetune/templateparser_v5/artifacts/*
+/Finetune/templateparser_v5/training_artifacts/*
 
 # Diarization / ONNX models (download via scripts) — anchored: bare "models/" also matched
 # src/db/models/ and src/models/ anywhere in the tree, silently untracking real source files
@@ -78,6 +108,8 @@ docs/CODEX_PLAN.md
 
 .agents/skills/
 .tmp/
+/tmp/templateparser_compare_*.json
+/tmp/templateparser_compare_*.csv
 
 # Repo git RIÊNG được clone vào trong dự án để tham khảo — không thuộc P-034.
 # Không ignore thì `git status` lúc nào cũng lẫn 439 file / 113MB của graft.

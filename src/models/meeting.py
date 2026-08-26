@@ -164,5 +164,7 @@ class MeetingTranscriptResponse(BaseModel):
     title: str
     total_duration_sec: int
     status: str = Field(..., description="empty | processing | done")
+    progress_stage: str | None = Field(default=None, description="Trạng thái voice-to-text hiện tại")
+    progress_pct: int | None = Field(default=None, ge=0, le=100, description="Tiến độ voice-to-text")
     speakers: list[MeetingTranscriptSpeaker] = Field(default_factory=list)
     blocks: list[MeetingTranscriptBlock] = Field(default_factory=list)
