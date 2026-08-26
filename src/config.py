@@ -190,6 +190,22 @@ class Settings(BaseSettings):
     modal_templateparser_v5_app_name: str = "p034-templateparser-v5"
     modal_templateparser_v5_class_name: str = "TemplateParserV5"
 
+    # Curator — DeepSeek vs Qwen Stage-1 LoRA tự host (xem agents/nodes/curator.py).
+    # `curator_backend` quyết định bản ĐEM ĐI DÙNG cho pipeline phía sau; đổi sang "qwen"
+    # là đổi hành vi production, không phải bật thêm log.
+    curator_backend: Literal["deepseek", "qwen"] = "deepseek"
+    # Bật để chạy CẢ HAI backend trên cùng đầu vào rồi in bảng đối chiếu. Không ảnh hưởng
+    # `curator_backend`: bản được chọn vẫn là backend chính, kể cả khi nó lỗi.
+    curator_compare: bool = False
+    # In nguyên văn đầu vào/đầu ra Curator ra terminal. Mặc định TẮT vì transcript họp là
+    # dữ liệu người dùng; chỉ bật khi đang ngồi soi tại máy.
+    curator_debug_full_io: bool = False
+    # Số ký tự mỗi khối khi KHÔNG bật `curator_debug_full_io`.
+    curator_debug_truncate_chars: int = Field(default=800, ge=100, le=100_000)
+    curator_modal_timeout_sec: float = Field(default=180.0, gt=0, le=600)
+    modal_curator_app_name: str = "p034-curator-qwen"
+    modal_curator_class_name: str = "CuratorQwen"
+
     # Database
     database_url: str = "sqlite:///./data/app.db"
     # Cloudflare R2
