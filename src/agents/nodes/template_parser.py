@@ -295,17 +295,28 @@ class TemplateFieldParser:
 
     @staticmethod
     def _log_comparison(report: TemplateComparison) -> None:
-        logger.info("TemplateParser compare | active=%s | summary=%s", report.active_backend, report.summary)
+        logger.info("=" * 72)
+        logger.info(
+            "TemplateParser compare | active=%s | summary=%s",
+            report.active_backend,
+            report.summary,
+        )
         for row in report.candidates:
-            if any(row["diff"].values()):
-                logger.info(
-                    "TemplateParser compare | #%s raw=%r | DeepSeek=%s | QwenV5=%s | DIFF=%s",
-                    row["candidate_index"],
-                    row["input"]["raw"],
-                    row["deepseek"],
-                    row["qwen_v5"],
-                    [k for k, v in row["diff"].items() if v],
-                )
+            inp = row["input"]
+            differences = [key for key, changed in row["diff"].items() if changed]
+            logger.info("TemplateParser compare | Candidate #%s", row["candidate_index"])
+            logger.info("  previous_line : %r", inp["previous_line"])
+            logger.info("  context_before: %r", inp["context_before"])
+            logger.info("  raw           : %r", inp["raw"])
+            logger.info("  context_after : %r", inp["context_after"])
+            logger.info("  DeepSeek      : %s", row["deepseek"])
+            logger.info(
+                "  Qwen V5%s: %s",
+                " <-- ACTIVE" if report.active_backend == "qwen_v5" else "",
+                row["qwen_v5"],
+            )
+            logger.info("  DIFF          : %s", differences or ["NONE"])
+            logger.info("-" * 72)
 
     def _lay_bien_jinja(self, docx_bytes: bytes) -> set[str]:
         """Liệt kê CHÍNH XÁC biến `{{...}}` thật trong file — API thật của docxtpl, không

@@ -122,3 +122,32 @@ async def test_decorative_rejection_is_visible(monkeypatch):
     monkeypatch.setattr(parser, "_qwen_predictions", qwen)
     await parser._compare_hits([_hit("________")])
     assert parser.last_comparison.candidates[0]["diff"]["is_placeholder_changed"] is True
+
+
+def test_terminal_log_prints_both_backends_for_every_candidate(caplog):
+    report = tp.TemplateComparison(
+        source_file="form.docx",
+        active_backend="qwen_v5",
+        summary={"scanner_candidates": 1},
+        candidates=[
+            {
+                "candidate_index": 0,
+                "input": {
+                    "previous_line": "Biên bản",
+                    "context_before": "Chủ trì: ",
+                    "raw": "........",
+                    "context_after": "",
+                },
+                "deepseek": {"is_placeholder": True, "field_key": "nguoi_dai_dien"},
+                "qwen_v5": {"is_placeholder": True, "field_key": "chu_tri"},
+                "diff": {"field_key_changed": True},
+            }
+        ],
+    )
+    with caplog.at_level("INFO"):
+        tp.TemplateFieldParser._log_comparison(report)
+    output = caplog.text
+    assert "DeepSeek" in output
+    assert "Qwen V5 <-- ACTIVE" in output
+    assert "nguoi_dai_dien" in output
+    assert "chu_tri" in output
