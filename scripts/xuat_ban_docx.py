@@ -18,10 +18,19 @@ from docx.oxml.ns import qn
 from docx.shared import Pt, RGBColor
 
 _BOLD_CODE = re.compile(r"(\*\*.+?\*\*|`[^`]+?`)")
+_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+_SO_THU_TU = re.compile(r"^\d+\.\s")
+
+# Dòng mở một khối mới -> KHÔNG được nối vào đoạn đang gom.
+_DAU_KHOI = ("#", "```", ">", "- ", "|", "---")
 
 
-def _them_run_dinh_dang(doan, text: str) -> None:
-    """Tách `**đậm**` và `` `code` `` trong một dòng, giữ phần còn lại là chữ thường."""
+def _mo_khoi_moi(s: str) -> bool:
+    return (not s) or s.startswith(_DAU_KHOI) or bool(_SO_THU_TU.match(s))
+
+
+def _dam_va_code(doan, text: str) -> None:
+    """Tách `**đậm**` và `` `code` ``, giữ phần còn lại là chữ thường."""
     vi_tri = 0
     for m in _BOLD_CODE.finditer(text):
         if m.start() > vi_tri:
@@ -36,6 +45,40 @@ def _them_run_dinh_dang(doan, text: str) -> None:
         vi_tri = m.end()
     if vi_tri < len(text):
         doan.add_run(text[vi_tri:])
+
+
+def _them_run_dinh_dang(doan, text: str) -> None:
+    """Xử lý inline: link trước, rồi mới tới đậm/code.
+
+    Link phải xử lý TRƯỚC vì chữ hiển thị của nó thường tự nó đã là code
+    (``[`duong/dan.md`](...)``) — làm ngược lại thì backtick trong ngoặc vuông ăn mất
+    cú pháp link. Bỏ hẳn URL, chỉ giữ chữ hiển thị: bản `.docx` in ra giấy hoặc gửi
+    qua chat thì đường dẫn tương đối không bấm được, để lại chỉ tổ rối mắt.
+    """
+    vi_tri = 0
+    for m in _LINK.finditer(text):
+        if m.start() > vi_tri:
+            _dam_va_code(doan, text[vi_tri : m.start()])
+        _dam_va_code(doan, m.group(1))
+        vi_tri = m.end()
+    if vi_tri < len(text):
+        _dam_va_code(doan, text[vi_tri:])
+
+
+def _gom_doan(dong: list[str], i: int) -> tuple[str, int]:
+    """Gom các dòng nối tiếp thành MỘT đoạn, trả về (nội dung, chỉ số dòng kế).
+
+    Markdown nguồn ngắt dòng cứng ở ~90 ký tự cho dễ đọc/diff, nhưng đó là ngắt dòng
+    của FILE chứ không phải của văn bản. Xử lý từng dòng một thì câu bị cắt giữa
+    chừng trong Word, và tệ hơn: `**đậm**` trải qua hai dòng sẽ không khớp regex nên
+    dấu sao lòi ra nguyên xi.
+    """
+    khoi = [dong[i].strip()]
+    j = i + 1
+    while j < len(dong) and not _mo_khoi_moi(dong[j].strip()):
+        khoi.append(dong[j].strip())
+        j += 1
+    return " ".join(khoi), j
 
 
 def _ke_border_bang(table) -> None:
@@ -132,29 +175,48 @@ def convert(md_path: Path, docx_path: Path) -> None:
             i = j + 1
             continue
 
-        # --- blockquote > ---
+        # --- blockquote > (gom cả khối, dòng ">" trống là ngắt đoạn) ---
         if thua.startswith(">"):
-            p = doc.add_paragraph()
-            p.paragraph_format.left_indent = Pt(18)
-            p.paragraph_format.space_before = Pt(6)
-            p.paragraph_format.space_after = Pt(6)
-            _them_run_dinh_dang(p, thua.lstrip("> ").strip())
-            for r in p.runs:
-                r.italic = True
-            i += 1
+            j = i
+            doan_con: list[list[str]] = [[]]
+            while j < len(dong) and dong[j].strip().startswith(">"):
+                noi_dung = dong[j].strip().lstrip(">").strip()
+                if noi_dung:
+                    doan_con[-1].append(noi_dung)
+                elif doan_con[-1]:
+                    doan_con.append([])
+                j += 1
+            for cum in doan_con:
+                if not cum:
+                    continue
+                p = doc.add_paragraph()
+                p.paragraph_format.left_indent = Pt(18)
+                p.paragraph_format.space_before = Pt(6)
+                p.paragraph_format.space_after = Pt(6)
+                _them_run_dinh_dang(p, " ".join(cum))
+                for r in p.runs:
+                    r.italic = True
+            i = j
             continue
 
         # --- gạch đầu dòng ---
         if thua.startswith("- "):
+            noi_dung, i = _gom_doan(dong, i)
             p = doc.add_paragraph(style="List Bullet")
-            _them_run_dinh_dang(p, thua[2:])
-            i += 1
+            _them_run_dinh_dang(p, noi_dung[2:])
+            continue
+
+        # --- danh sách đánh số ---
+        if _SO_THU_TU.match(thua):
+            noi_dung, i = _gom_doan(dong, i)
+            p = doc.add_paragraph(style="List Number")
+            _them_run_dinh_dang(p, _SO_THU_TU.sub("", noi_dung, count=1))
             continue
 
         # --- đoạn văn thường ---
+        noi_dung, i = _gom_doan(dong, i)
         p = doc.add_paragraph()
-        _them_run_dinh_dang(p, thua)
-        i += 1
+        _them_run_dinh_dang(p, noi_dung)
 
     doc.save(str(docx_path))
     print(f"{len(dong)} dòng nguồn -> {docx_path}")
