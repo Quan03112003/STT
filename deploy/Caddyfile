@@ -13,12 +13,35 @@
 #
 # === BIẾN MÔI TRƯỜNG ===
 #
-# `{$DOMAIN}` và `{$API_DOMAIN}` được thay lúc Caddy khởi động, lấy từ .env qua compose.
-# Nhờ vậy file này không ghi cứng tên miền và commit lên git được.
+# `{$DOMAIN}`, `{$API_DOMAIN}` và `{$REDIRECT_DOMAIN}` được thay lúc Caddy khởi động, lấy từ
+# .env qua compose. Nhờ vậy file này không ghi cứng tên miền và commit lên git được.
+#
+#   DOMAIN          tên miền CHÍNH, nơi người dùng thật sự vào
+#   API_DOMAIN      backend
+#   REDIRECT_DOMAIN tên miền phụ, chỉ đẩy sang DOMAIN
+#
+# Cả ba đều BẮT BUỘC — `docker-compose.vps.yml` khai `${VAR:?...}` để thiếu thì compose báo
+# rõ ràng, thay vì Caddy dựng ra một khối site rỗng rồi chết với thông báo khó hiểu.
 
 {$DOMAIN} {
 	encode zstd gzip
 	reverse_proxy frontend:3000
+}
+
+# Tên miền phụ CHỈ chuyển hướng sang tên miền chính, không phục vụ nội dung.
+#
+# Vì sao chuyển hướng chứ không phục vụ cả hai: cùng một trang nằm ở hai địa chỉ thì mỗi địa
+# chỉ có kho cookie/localStorage riêng, đăng nhập ở địa chỉ này sang địa chỉ kia là mất phiên.
+# Chuyển hướng làm mọi người luôn đứng ở đúng một chỗ.
+#
+# `permanent` = 301. Trình duyệt nhớ luôn, lần sau không hỏi lại Caddy nữa. Đổi ý về sau thì
+# người đã truy cập vẫn bị đẩy đi theo bản nhớ cũ cho tới khi họ xoá cache — nếu còn đang cân
+# nhắc thì đổi thành `redir ... 302`.
+#
+# `{uri}` giữ nguyên đường dẫn và query: /dashboard/contracts?id=x sang tên miền mới vẫn tới
+# đúng chỗ đó, không rơi về trang chủ.
+{$REDIRECT_DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
 }
 
 {$API_DOMAIN} {

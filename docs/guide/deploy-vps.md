@@ -46,21 +46,29 @@ có; 24.04 chưa xuất hiện trong danh sách.
 
 Ở trang quản lý DNS của **nhà cung cấp tên miền**, thêm 2 bản ghi:
 
-| Type | Name | Value | TTL |
+| Type | Name | Trỏ tới | Vai trò |
 |---|---|---|---|
-| `A` | `@` | IPv4 của VPS | 300 |
-| `A` | `api` | IPv4 của VPS | 300 |
+| `A` | `app` (hoặc tên bạn chọn) | IPv4 của VPS | `DOMAIN` — nơi người dùng thật sự vào |
+| `A` | `api` | IPv4 của VPS | `API_DOMAIN` — backend |
+| `A` | `@` | IPv4 của VPS | `REDIRECT_DOMAIN` — chỉ đẩy sang `DOMAIN` |
 
-Đợi 5–30 phút rồi kiểm:
+TTL 300 cho cả ba lúc mới dựng, để đổi ý còn sửa nhanh.
+
+Đợi 5–30 phút rồi kiểm **cả ba**:
 
 ```bash
-nslookup domain.com
+nslookup app.domain.com
 nslookup api.domain.com
+nslookup domain.com
 ```
 
 Ra đúng IP của VPS mới đi tiếp. **Chưa trỏ xong mà đã chạy Caddy thì Let's Encrypt từ
 chối, và mỗi lần thất bại đều tính vào hạn mức 5 lần/tuần cho cùng bộ tên miền** — chạm
 trần thì phải chờ sang tuần.
+
+Điều này áp cho **từng tên miền một**: thêm một tên miền mới vào `.env` rồi khởi động lại
+Caddy trước khi bản ghi A của nó kịp lan là đốt một lượt trong hạn mức, dù hai tên miền cũ
+vẫn chạy tốt. Trỏ DNS trước, kiểm bằng `nslookup`, xong mới sửa `.env`.
 
 ### Vì sao tách `api.` thành tên miền con
 
@@ -133,12 +141,17 @@ Chép phần lớn giá trị từ `.env` đang chạy được ở máy dev san
 ```bash
 APP_ENV=production
 JWT_SECRET_KEY=<sinh mới, xem bên dưới>
-DOMAIN=domain.com
+DOMAIN=app.domain.com
 API_DOMAIN=api.domain.com
-CORS_ORIGINS=https://domain.com
-FRONTEND_URL=https://domain.com
+REDIRECT_DOMAIN=domain.com
+CORS_ORIGINS=https://app.domain.com
+FRONTEND_URL=https://app.domain.com
 GOOGLE_REDIRECT_URI=https://api.domain.com/api/v1/auth/google/callback
 ```
+
+`CORS_ORIGINS` và `FRONTEND_URL` phải là `DOMAIN`, KHÔNG phải `REDIRECT_DOMAIN`: người dùng
+luôn bị đẩy về `DOMAIN` nên mọi request đều xuất phát từ đó. Để tên miền gốc ở đây thì trình
+duyệt chặn hết vì origin không khớp.
 
 Sinh khoá JWT mới:
 
