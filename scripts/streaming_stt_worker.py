@@ -41,8 +41,8 @@ logger = logging.getLogger("streaming_stt_worker")
 
 WORKER_ID = f"worker-{os.getpid()}"
 SAMPLE_RATE = 16000
-MIN_BUFFER_SECONDS = 3.0  # Tối thiểu 3 giây âm thanh để gọi STT inference
-MAX_BUFFER_SECONDS = 10.0 # Tối đa 10 giây để đảm bảo độ trễ nhỏ
+MIN_BUFFER_SECONDS = 1.5  # Giảm từ 3s → 1.5s để STT chạy sớm hơn (PhoWhisper vẫn nhận dạng tốt với 1.5s)
+MAX_BUFFER_SECONDS = 8.0  # Giảm từ 10s → 8s để không tích trữ quá nhiều trước khi inference
 
 # In-memory buffer lưu trữ PCM tạm cho từng stream key: stream_key -> list of pcm samples
 audio_buffers: dict[str, dict] = {}
