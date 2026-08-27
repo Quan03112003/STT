@@ -71,7 +71,7 @@ Ba hình dạng gặp trong mẫu thật, phân biệt bằng chính hình dạn
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 
 from docx import Document
@@ -117,6 +117,14 @@ _CHO_TRONG_SAU_HOI = re.compile(r"(?:hồi|lúc)\s*([.…_]{2,})", re.IGNORECASE
 # Cụm dấu chấm nằm CUỐI dòng, ngay sau nhãn ("CÔNG TY …………", "Tại ……………").
 _CHAM_CUOI_DONG = re.compile(r"[.…_]{2,}\s*$")
 
+# Hàng chấm ĐẦU TIÊN sau dấu hai chấm — chỗ thật sự để điền.
+#
+# Trước đây phần sau dấu hai chấm bị thay TRỌN, hỏng ngay khi dòng còn chữ khác: nhãn
+# "Số:.../BB-...3..." của Mẫu 1.9 sẽ mất luôn "/BB-...", ra "Số:07" thay vì "Số:07/BB-VP".
+# Thay đúng hàng chấm thì mọi thứ quanh nó giữ nguyên, và với dòng chỉ có chấm (đa số) thì
+# kết quả không khác gì trước.
+_HANG_CHAM = re.compile(r"[.…_]{2,}")
+
 # Nhãn CÓ chỗ điền nhưng hệ thống KHÔNG có nguồn dữ liệu nào — nhận ra để người dùng gõ MỘT
 # LẦN ở màn HITL rồi hệ thống ghi vào file, thay vì bỏ trắng và bắt họ mở Word sửa tay.
 # Không nhận ra thì màn HITL không hiện ô nhập nào cả, tức người dùng không có đường nào để
@@ -145,8 +153,13 @@ _NHAN_NHAP_TAY: dict[str, str] = {
     "chu_tri": "chu_tri",
     "chu_toa": "chu_tri",
     "nguoi_chu_tri": "chu_tri",
+    # Dạng có ngoặc là nhãn NGUYÊN VĂN của Mẫu 1.9 (Phụ lục III NĐ 30/2020) — mẫu do chính
+    # Chính phủ ban hành, gặp nhiều nhất trong thực tế. Thiếu hai dòng này thì file mẫu chuẩn
+    # tải từ trang Chính phủ về chỉ nhận ra 6/12 chỗ điền (đo 2026-08-27).
+    "chu_tri_chu_toa": "chu_tri",
     "thu_ky": "thu_ky",
     "nguoi_ghi_bien_ban": "thu_ky",
+    "thu_ky_nguoi_ghi_bien_ban": "thu_ky",
     "cac_thanh_vien_vang_mat": "thanh_vien_vang_mat",
     "thanh_vien_vang_mat": "thanh_vien_vang_mat",
     "thanh_phan_vang_mat": "thanh_vien_vang_mat",
@@ -220,23 +233,84 @@ class MinutesSectionScanner:
         """Trả các mục nhận ra, theo thứ tự tài liệu. `[]` nghĩa là mẫu không phải biên bản
         theo bộ từ khoá đang có — người gọi lùi về nhánh cũ, KHÔNG coi là lỗi.
         """
-        doan = Document(BytesIO(docx_bytes)).paragraphs
-
-        cay = self._dung_cay(doan)
+        document = Document(BytesIO(docx_bytes))
         ket_qua: list[MucNhanDien] = []
+        # Dùng CHUNG cho mọi khối: một vai chỉ được nhận đúng một lần trong cả tài liệu, nếu
+        # không thì "Địa điểm" ở thân bài và "Địa điểm" trong ô bảng cùng đòi một trường.
         da_co_vai: set[FieldRole] = set()
-        self._gan_vai(
-            doan, cay, ket_qua, da_dung=set(), da_co_vai=da_co_vai, da_co_khoa=set()
-        )
-        ket_qua.extend(self._quet_moc_thoi_gian(doan, da_co_vai))
+        da_co_khoa: set[str] = set()
+
+        # Thân bài quét TRƯỚC để nó thắng khi trùng vai — chỗ điền thật của biên bản nằm ở
+        # thân bài, còn bảng thường chỉ là khối tiêu đề và khối chữ ký.
+        ket_qua.extend(self._quet_khoi(document.paragraphs, None, da_co_vai, da_co_khoa))
+
+        # Ô bảng quét như những tài liệu con RỜI NHAU, không nối vào cây mục của thân bài:
+        # cách đánh số ("1.", "I.") trong một ô không có quan hệ cha-con gì với thân bài, gộp
+        # chung vào một cây là dựng ra quan hệ không có thật.
+        da_quet: set[int] = set()
+        for chi_so_bang, bang in enumerate(document.tables):
+            for chi_so_hang, hang in enumerate(bang.rows):
+                for chi_so_cot, o in enumerate(hang.cells):
+                    # Ô gộp (merge) xuất hiện lại ở mọi hàng/cột nó trải qua — quét lại là
+                    # sinh trùng trường trỏ về cùng một chỗ.
+                    if id(o._tc) in da_quet:
+                        continue
+                    da_quet.add(id(o._tc))
+                    ket_qua.extend(
+                        self._quet_khoi(
+                            o.paragraphs,
+                            (chi_so_bang, chi_so_hang, chi_so_cot),
+                            da_co_vai,
+                            da_co_khoa,
+                        )
+                    )
+
         ket_qua.sort(key=_khoa_vi_tri)
 
         logger.info(
-            "MinutesSectionScanner: %d mục gốc -> nhận ra %d chỗ điền (0 lần gọi LLM)",
-            len(cay),
+            "MinutesSectionScanner: nhận ra %d chỗ điền (%d bảng, 0 lần gọi LLM)",
             len(ket_qua),
+            len(document.tables),
         )
         return ket_qua
+
+    def _quet_khoi(
+        self,
+        doan: list[Paragraph],
+        toa_do_o: tuple[int, int, int] | None,
+        da_co_vai: set[FieldRole],
+        da_co_khoa: set[str],
+    ) -> list[MucNhanDien]:
+        """Quét MỘT khối paragraph liền mạch: thân bài (`toa_do_o=None`) hoặc một ô bảng.
+
+        `_gan_vai` và `_quet_moc_thoi_gian` chỉ biết chỉ số paragraph trong danh sách được
+        đưa vào, nên toạ độ bảng gắn vào SAU — `_tim_paragraph` bên
+        `template_jinja_converter` vốn đã biết định vị theo `(table_index, row, col,
+        para_index)`, hạ tầng có sẵn từ `PlaceholderScanner`, chỉ là bộ quét mục chưa dùng.
+        """
+        if not doan:
+            return []
+
+        cay = self._dung_cay(doan)
+        ket_qua: list[MucNhanDien] = []
+        self._gan_vai(
+            doan, cay, ket_qua, da_dung=set(), da_co_vai=da_co_vai, da_co_khoa=da_co_khoa
+        )
+        ket_qua.extend(self._quet_moc_thoi_gian(doan, da_co_vai))
+
+        if toa_do_o is None:
+            return ket_qua
+
+        chi_so_bang, hang, cot = toa_do_o
+        return [
+            replace(
+                muc,
+                vi_tri=replace(
+                    muc.vi_tri, table_index=chi_so_bang, row=hang, col=cot
+                ),
+            )
+            for muc in ket_qua
+        ]
 
     # ----------------------------------------- mốc thời gian nằm giữa câu
 
@@ -446,6 +520,32 @@ class MinutesSectionScanner:
     # ------------------------------------------------------------------ nội bộ
 
     @staticmethod
+    def _pham_vi_ghi_sau_nhan(text: str) -> tuple[int, int]:
+        """Đoạn `[start, end)` sẽ bị thay bằng giá trị, cho dòng dạng "Nhãn: chỗ điền".
+
+        Neo vào HÀNG CHẤM chứ không lấy trọn phần sau dấu hai chấm. Bản cũ lấy trọn
+        (`text.index(":") + 1` đến hết dòng) nên nuốt luôn tab/khoảng trắng ngăn cách, điền
+        xong ra "Thời gian bắt đầu:09 giờ 30 phút" dính liền — nhìn cẩu thả trong một văn bản
+        có hiệu lực pháp lý.
+
+        Nhánh dự phòng (không có hàng chấm nào) bỏ qua khoảng trắng đầu vì đúng lý do đó.
+
+        Neo vào hàng chấm cũng giữ được chữ nằm SAU chỗ điền, nhưng hiện chưa có đường nào dẫn
+        tới đây với dạng ấy: `_tach_nhan` loại thẳng dòng còn chữ thật sau dấu hai chấm, để
+        khỏi nhầm dòng đã điền sẵn là chỗ trống. Ghi ra đây để ai định nới `_tach_nhan` biết
+        chỗ này đã sẵn sàng — đừng nới chỉ vì thấy nó thừa.
+        """
+        sau_hai_cham = text.index(":") + 1
+        con_lai = text[sau_hai_cham:]
+
+        cham = _HANG_CHAM.search(con_lai)
+        if cham is not None:
+            return sau_hai_cham + cham.start(), sau_hai_cham + cham.end()
+
+        bo_qua = len(con_lai) - len(con_lai.lstrip(" 	"))
+        return sau_hai_cham + bo_qua, len(text)
+
+    @staticmethod
     def _lam_gon_nhan(nhan: str) -> str:
         """Bỏ đuôi dấu chấm khỏi nhãn hiển thị: "CÔNG TY …………" -> "CÔNG TY"."""
         return _CHAM_CUOI_DONG.sub("", nhan).strip() or nhan
@@ -531,11 +631,12 @@ class MinutesSectionScanner:
         if nut.phan_sau.strip():
             # "Ngày họp: ……" — thay đúng đoạn dấu chấm, giữ nguyên nhãn (kể cả in đậm).
             da_dung.add(i)
+            bat_dau, ket_thuc = self._pham_vi_ghi_sau_nhan(text)
             return MucNhanDien(
                 vai=nut.vai,
                 nhan=nut.nhan,
                 vi_tri=PlaceholderPosition(
-                    para_index=i, start=text.index(":") + 1, end=len(text)
+                    para_index=i, start=bat_dau, end=ket_thuc
                 ),
                 kieu=KIEU_SAU_NHAN,
                 khoa=nut.khoa_nhap_tay,
@@ -601,9 +702,21 @@ class MinutesSectionScanner:
         return None
 
 
-def _khoa_vi_tri(muc: MucNhanDien) -> tuple[int, int]:
-    """Sắp kết quả theo thứ tự tài liệu — hai bộ quét chạy rời nhau nên phải trộn lại."""
-    return (muc.vi_tri.para_index or 0, muc.vi_tri.start or 0)
+def _khoa_vi_tri(muc: MucNhanDien) -> tuple[int, int, int, int, int]:
+    """Sắp kết quả theo thứ tự tài liệu — các bộ quét chạy rời nhau nên phải trộn lại.
+
+    Thân bài trước, rồi tới từng bảng theo thứ tự xuất hiện: `table_index` là `None` ở thân
+    bài nên quy về -1. Thiếu vế này thì mục ở ô bảng có `para_index=0` bị xếp lẫn lên đầu,
+    trước cả những mục thật sự nằm đầu thân bài.
+    """
+    vt = muc.vi_tri
+    return (
+        -1 if vt.table_index is None else vt.table_index,
+        vt.row or 0,
+        vt.col or 0,
+        vt.para_index or 0,
+        vt.start or 0,
+    )
 
 
 def _khoa_para(nut: NhanhMuc) -> int:

@@ -119,7 +119,8 @@ def chuyen_sang_jinja_theo_vi_tri(
         if paragraph is None:
             continue
         for vt, field_key in sorted(nhom, key=_khoa_lui_dan, reverse=True):
-            if _thay_trong_paragraph(paragraph, vt.start, vt.end, f"{{{{{field_key}}}}}"):
+            thay_bang = _bien_kem_khoang_cach(paragraph.text, vt.start, field_key)
+            if _thay_trong_paragraph(paragraph, vt.start, vt.end, thay_bang):
                 da_thay += 1
                 if khoa_nhieu_dong and field_key in khoa_nhieu_dong:
                     _bo_can_deu(paragraph)
@@ -151,6 +152,30 @@ def chuyen_sang_jinja_theo_vi_tri(
 
     logger.info("Chuyển mẫu sang Jinja: thay %s/%s vị trí", da_thay, len(cap))
     return ket_qua
+
+
+def _bien_kem_khoang_cach(text: str, start: int, field_key: str) -> str:
+    """`{{field_key}}`, thêm một khoảng trắng phía trước nếu chỗ điền dính ngay vào chữ.
+
+    Mẫu Word đời thật rất hay viết chỗ điền sát chữ vì hàng dấu chấm tự nó đã tách ra nhìn:
+
+        "Chủ trì (chủ tọa):........."   -> điền xong thành "Chủ trì (chủ tọa):Nguyễn Văn A"
+        "kết thúc vào.... giờ"          -> "kết thúc vào11 giờ"
+
+    Dấu chấm biến mất thì hai chữ dính vào nhau. Trong văn bản có hiệu lực pháp lý thì đó là
+    lỗi trình bày thấy ngay.
+
+    Chỉ xét ký tự NGAY TRƯỚC: mẫu nào đã có khoảng trắng hoặc tab thì giữ nguyên như tác giả
+    mẫu đã canh, không chèn thêm. Phía sau không cần xử lý — chỗ điền luôn kết thúc ở cuối
+    dòng hoặc trước một khoảng trắng sẵn có ("ngày.... tháng....").
+
+    Đọc `text` TRƯỚC khi thay: vòng lặp gọi hàm này chạy từ phải sang trái nên mọi vị trí bên
+    trái vẫn còn nguyên offset lúc được xét.
+    """
+    bien = f"{{{{{field_key}}}}}"
+    if start > 0 and not text[start - 1].isspace():
+        return f" {bien}"
+    return bien
 
 
 def _bo_can_deu(paragraph: Paragraph) -> None:

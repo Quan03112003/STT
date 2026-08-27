@@ -98,6 +98,9 @@ _VAI_THEO_KEY: dict[str, str] = {
     "tieu_de": "tieu_de",
     "ngay_hop": "ngay_hop",
     "thoi_gian_hop": "ngay_hop",
+    # Nhãn nguyên văn Mẫu 1.9 (Phụ lục III NĐ 30/2020). Ô này là MỘT chỗ điền cho cả thời
+    # điểm, nên gán vai `ngay_hop` (chuỗi ngày giờ đã ghép) chứ không tách gio/phut/ngay.
+    "thoi_gian_bat_dau": "ngay_hop",
     "gio": "gio",
     "gio_hop": "gio",
     "gio_bat_dau": "gio",
@@ -135,6 +138,7 @@ _VAI_THEO_KEY: dict[str, str] = {
     "van_de_con_lai": "van_de_ton_dong",
     "noi_dung_thao_luan": "noi_dung_thao_luan",
     "noi_dung_cuoc_hop": "noi_dung_thao_luan",
+    "noi_dung_theo_dien_bien_cuoc_hop_hoi_nghi_hoi_thao": "noi_dung_thao_luan",
     "tom_tat": "noi_dung_thao_luan",
     "noi_dung_trao_doi": "noi_dung_thao_luan",
     "dien_bien_cuoc_hop": "noi_dung_thao_luan",
