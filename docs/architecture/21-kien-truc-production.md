@@ -1,0 +1,164 @@
+# Kiến trúc production
+
+Bản chụp hệ thống đang chạy thật, kèm số đo lấy trực tiếp từ VPS ngày 27/08/2026. Mọi con số
+dưới đây là **đo được**, không phải ước lượng — chỗ nào chưa đo thì ghi rõ là chưa đo.
+
+Nguyên tắc xuyên suốt: **VPS chỉ làm việc nhẹ**. Nó phục vụ HTTP, render `.docx` và chạy Next
+SSR. Mọi thứ nặng (STT, embedding, LLM) đẩy ra dịch vụ ngoài, vì máy chỉ có 2 vCPU / 4 GB.
+
+---
+
+## Toàn cảnh
+
+```mermaid
+flowchart TB
+    subgraph NGUOI["Người dùng"]
+        BROWSER["Trình duyệt"]
+    end
+
+    subgraph VPS["VPS — BKNS, Việt Nam · 2 vCPU / 4 GB"]
+        CADDY["Caddy<br/>HTTPS tự động"]
+        FE["frontend<br/>Next.js standalone<br/>~113 MB"]
+        BE["backend<br/>FastAPI + uvicorn<br/>172 MB lúc khởi động"]
+        WK["worker<br/>RQ · hàng đợi audio<br/>~47 MB"]
+        RD[("redis<br/>~5 MB")]
+    end
+
+    subgraph NGOAI["Dịch vụ ngoài"]
+        NEON[("Neon Postgres<br/>ap-southeast-1 Singapore")]
+        R2[("Cloudflare R2<br/>audio + bản ghi")]
+        DS["DeepSeek<br/>deepseek-chat"]
+    end
+
+    subgraph MODAL["Modal · workspace thangg05"]
+        STT["p034-stt-gpu<br/>PhoWhisperGPU"]
+        EMB["p034-embed<br/>VietnameseEmbedder"]
+        QR["p034-query-rewriter<br/>Qwen2.5-7B + LoRA<br/>min_containers=1"]
+        LO["p034-libreoffice<br/>dự phòng"]
+    end
+
+    BROWSER -->|HTTPS| CADDY
+    CADDY -->|c3-app-034.vinavoice.id.vn| FE
+    CADDY -->|api.vinavoice.id.vn| BE
+    BE --> RD
+    RD --> WK
+    BE --> NEON
+    WK --> NEON
+    BE --> R2
+    WK --> R2
+    BE --> DS
+    BE --> QR
+    BE --> EMB
+    WK --> STT
+    WK --> EMB
+```
+
+---
+
+## Tên miền
+
+| Địa chỉ | Vai trò |
+|---|---|
+| `c3-app-034.vinavoice.id.vn` | **Chính** — nơi người dùng vào |
+| `vinavoice.id.vn` | Chuyển hướng 301 sang địa chỉ chính, giữ nguyên đường dẫn + query |
+| `api.vinavoice.id.vn` | Backend |
+
+`api.` phải **cùng tên miền gốc** với địa chỉ chính. Trình duyệt tính "site" theo eTLD+1, nên
+`c3-app-034.vinavoice.id.vn` và `api.vinavoice.id.vn` là cùng site — cookie refresh token đi
+lại bình thường. Tách sang tên miền gốc khác là cookie buộc `SameSite=None`, rồi Safari và chế
+độ chặn cookie bên thứ ba của Chrome chặn nó: đăng nhập xong F5 là mất phiên.
+
+---
+
+## Vì sao web và worker là hai container
+
+Đã kiểm bằng runtime, không phải đọc file cấu hình:
+
+```
+backend    uvicorn src.main:app        hostname dcc99a848234
+worker     python scripts/rq_worker.py hostname 8df03a7d4ccd
+
+RQ worker đăng ký với Redis:  hostname 8df03a7d4ccd  ← đúng container worker
+RUN_WORKER_IN_PROCESS = false ở CẢ HAI
+```
+
+Job STT dài 15–20 phút. Gộp chung thì một lần restart web giết ngang job đang chạy, và web
+đứng hình khi worker bận. Hai container dùng **chung một image**, chỉ khác lệnh chạy — không
+dựng image thứ hai cho cùng một bộ mã.
+
+---
+
+## Nhanh chậm nằm ở đâu
+
+Một tin nhắn chat mất **1.413–1.795 ms**, nhưng chỉ tiêu **48–77 ms CPU** — tức **~96% thời
+gian CPU nằm không, chờ mạng**. Nâng cấu hình VPS không rút ngắn được gì.
+
+```
+LLM trả lời (DeepSeek)   ~1.000-1.500 ms   70%
+SQL (2 câu)                 tuỳ khoảng cách tới DB
+rewriter                    0 ms ở câu đầu — bỏ qua khi chưa có lịch sử
+```
+
+Ba quyết định đã đo và chốt:
+
+**Bỏ rewriter khi lịch sử rỗng.** Rewriter giải đại từ dựa vào lượt trước; chưa có lượt nào thì
+không có gì để giải. Đo 5/6 câu tiếng Việt có dấu trả về y nguyên. Cắt được ~1,3 s ở câu đầu.
+Câu thứ hai trở đi vẫn chạy bình thường. Tắt bằng `QUERY_REWRITER_BO_QUA_KHI_RONG=false`.
+
+**`min_containers=1` cho rewriter.** Modal co container về 0 sau vài phút nhàn rỗi; lượt gọi
+nguội đo được **37 giây**. Giữ một container sống đổi lấy tiền GPU chạy suốt.
+
+**Database chuyển sang Singapore.** Ở `us-east-2` (Ohio) thì `SELECT 1` — câu rẻ nhất có thể —
+mất **237 ms**, vì đó là khoảng cách chứ không phải xử lý. Đo độ trễ mạng từ VPS:
+
+| Region | RTT |
+|---|---|
+| us-east-2 (Ohio) | 270 ms |
+| **ap-southeast-1 (Singapore)** | **60 ms** |
+| ap-northeast-1 (Tokyo) | 80 ms |
+| eu-central-1 (Frankfurt) | 222 ms |
+
+> Đã đổi `DATABASE_URL` sang Singapore, nhưng **chưa đo lại `SELECT 1` từ VPS** sau khi đổi.
+> Con số 60 ms ở trên là RTT tới AWS Singapore, không phải tới đúng endpoint Neon.
+
+---
+
+## Bảng chuyển `.doc` và xuất PDF
+
+`PDF_BACKEND=local`: image VPS cài sẵn LibreOffice (`INSTALL_LIBREOFFICE=true`, +581 MB image).
+
+```
+chuyen .doc -> .docx    921 ms tai cho   |  ~9,8 s neu di vong Modal
+```
+
+`p034-libreoffice` trên Modal là **dự phòng**, hiện không nằm trên đường chạy. Giữ nó để nếu
+đổi `PDF_BACKEND=modal` hoặc image mất LibreOffice thì không gãy.
+
+---
+
+## Hai vấn đề đã biết, chưa sửa
+
+**Backend phình lên ~1 GB.** Đo được: khởi động sạch 172 MB, `torch` không có trong bản đồ bộ
+nhớ; sau 11 phút chạy thì **1.040 MB** và torch/scipy/sklearn/pandas đều đã nạp. Trần container
+là 1 GiB — lúc bắt được chỉ còn 94 MB dư trước khi OOM killer ra tay.
+
+Đã loại ba giả thiết bằng đo: import `src.main` (168 MB, không torch), chạy lifespan (168 MB,
+không torch), và live-meeting STT (log không có phiên nào). Nghi vấn còn lại là WebSocket họp
+trực tiếp — `meeting_stream_service.py` import `get_whisper_model` lúc chạy, mà WebSocket do
+uvicorn phục vụ, tức **trong tiến trình web**. Chưa bắt được tận tay.
+
+**Healthcheck của worker luôn đỏ.** Nó thừa hưởng `HEALTHCHECK` của `Dockerfile` (viết cho
+backend, gọi `http://localhost:8000/health`), nhưng worker không chạy web server nào. Worker
+vẫn làm việc bình thường. Hại thật: ai đó thêm `depends_on: condition: service_healthy` trỏ vào
+worker thì compose treo vĩnh viễn.
+
+---
+
+## Deploy
+
+VPS dựng image tại chỗ từ `src-build/`, chưa qua CI. Workflow `.github/workflows/deploy-vps.yml`
+đã viết nhưng **chưa chạy được**: `GITHUB_TOKEN` bị org chặn quyền đẩy package lên GHCR
+(`denied: denied`), và chưa khai secrets `VPS_*`. Cổng SSH của VPS là **26266**, không phải 22 —
+`appleboy/ssh-action` mặc định 22 nên phải khai `port`.
+
+Dựng frontend ngốn đỉnh **~1,7 GB RAM**. Dừng container frontend trước khi build để chừa chỗ.
