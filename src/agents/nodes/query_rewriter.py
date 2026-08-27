@@ -140,6 +140,36 @@ async def rewrite_query_compare(
         return "", []
 
     settings = get_settings()
+
+    # Không có lịch sử thì KHÔNG gọi model — trả thẳng câu gốc.
+    #
+    # Việc của rewriter là giải đại từ dựa vào lượt trước ("vậy còn cái đó?"). Lịch sử rỗng
+    # nghĩa là không có gì để giải, và chính prompt cũng dặn "lịch sử không cho biết đó là gì
+    # thì giữ nguyên câu gốc" — tức lượt gọi đó gần như luôn trả lại đúng câu đã gửi đi.
+    #
+    # Đo trên production 2026-08-27, câu tiếng Việt CÓ DẤU, lịch sử rỗng: 5/6 câu được trả về
+    # y nguyên. Cái giá của lượt gọi đó:
+    #
+    #     DeepSeek        0,67-1,01 s
+    #     Qwen @ Modal    1,31-1,75 s   (nguội: 37 s)
+    #
+    # Trên tổng ~2,9 s một câu chat, bỏ được lượt này là cắt gần một nửa. Câu hỏi thứ hai trở
+    # đi vẫn chạy rewriter bình thường — đó mới là lúc nó có việc thật để làm.
+    #
+    # Đánh đổi đã biết: câu nào cần chuẩn hoá lại cách diễn đạt ("Có quyết định gì về ảnh sản
+    # phẩm?" -> "Quyết định về ảnh sản phẩm") sẽ không được chuẩn hoá ở lượt đầu. Đo được 1/6.
+    # Muốn tắt tối ưu này: đặt QUERY_REWRITER_BO_QUA_KHI_RONG=false.
+    if settings.query_rewriter_bo_qua_khi_rong and not history.strip():
+        return text, [
+            RewriteVariant(
+                backend=settings.query_rewriter_backend,
+                model="(bỏ qua — không có lịch sử)",
+                query=text,
+                latency_ms=0,
+                ok=True,
+                used=True,
+            )
+        ]
     chinh = settings.query_rewriter_backend
 
     if settings.query_rewriter_compare:

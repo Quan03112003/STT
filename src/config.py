@@ -143,6 +143,18 @@ class Settings(BaseSettings):
     # bỏ cuộc nên câu kế tiếp vẫn ~1s.
     query_rewriter_timeout_sec: float = Field(default=120.0, gt=0, le=300)
 
+    # Bỏ hẳn lượt gọi rewriter khi KHÔNG có lịch sử hội thoại.
+    #
+    # Rewriter sinh ra để giải đại từ dựa vào lượt trước; lịch sử rỗng thì không có gì để
+    # giải, và prompt cũng dặn "không suy ra được thì giữ nguyên câu gốc". Đo trên production
+    # 2026-08-27 (câu tiếng Việt có dấu, lịch sử rỗng): 5/6 câu được trả về y nguyên, tốn
+    # 0,67-1,01 s với DeepSeek hoặc 1,31-1,75 s với Qwen trên Modal — trên tổng ~2,9 s một
+    # câu chat.
+    #
+    # Bật mặc định vì cái mất (1/6 câu không được chuẩn hoá cách diễn đạt ở lượt đầu) nhỏ hơn
+    # hẳn cái được. Đặt false để so sánh lại khi nghi ngờ chất lượng truy hồi.
+    query_rewriter_bo_qua_khi_rong: bool = True
+
     # Diarization (sherpa-onnx) — tải bằng scripts/download_diarization_models.ps1
     diarization_segmentation_model: str = (
         "models/diarization/sherpa-onnx-pyannote-segmentation-3-0/model.onnx"
