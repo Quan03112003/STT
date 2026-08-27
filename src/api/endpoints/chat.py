@@ -129,6 +129,7 @@ async def create_chat(
         user_id=user.id,
         conversation_id=request.conversation_id,
         job_id=request.job_id,
+        meeting_id=request.meeting_id,
         history=request.history,
     )
 

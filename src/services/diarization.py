@@ -163,6 +163,7 @@ def diarize_audio(
     num_speakers: int | None = None,
     cluster_threshold: float | None = None,
     merge_gap_s: float | None = None,
+    prune_speakers: bool = True,
     on_progress: Callable[[int], None] | None = None,
 ) -> list[DiarizationSegment]:
     """Chạy diarization trên buffer float32 mono.
@@ -224,7 +225,7 @@ def diarize_audio(
 
     gap = settings.diarization_merge_gap_s if merge_gap_s is None else merge_gap_s
     segments = merge_speaker_segments(segments, gap_s=gap)
-    if fixed:
+    if fixed or not prune_speakers:
         return _renumber_speakers(segments)
     return prune_spurious_speakers(
         segments,

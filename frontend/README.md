@@ -19,6 +19,7 @@ copy .env.local.example .env.local
 npm install
 npm run dev
 uvicorn src.main:app --reload --port 8000
+
 ```
 
 Mở http://localhost:3000.

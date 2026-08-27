@@ -10,14 +10,17 @@ import { api, ApiError, USE_MOCK_AUTH } from "@/lib/api";
 import type { MeetingInvite } from "@/types/meeting";
 import { cx } from "@/lib/utils";
 
-const userNav: { href: string; label: string; icon: IconName }[] = [
+type NavItem = { href: string; label: string; icon: IconName; child?: boolean };
+
+const userNav: NavItem[] = [
   { href: "/dashboard", label: "Tổng quan", icon: "home" },
   { href: "/dashboard/chat", label: "Nhắn tin", icon: "chat" },
   { href: "/dashboard/summarize", label: "Tóm tắt file", icon: "upload" },
   { href: "/dashboard/zoom", label: "Phòng họp", icon: "video" },
+  { href: "/dashboard/offline-meeting", label: "Họp offline", icon: "mic", child: true },
 ];
 
-const adminNav: { href: string; label: string; icon: IconName }[] = [
+const adminNav: NavItem[] = [
   { href: "/admin", label: "Dashboard", icon: "home" },
   { href: "/admin/users", label: "Tài khoản", icon: "users" },
   { href: "/admin/files", label: "Quản lý file", icon: "files" },
@@ -50,7 +53,7 @@ export function AppShell({
 
   const { user, ready } = useSession();
 
-  const nav = role === "admin" ? adminNav : userNav;
+  const nav: NavItem[] = role === "admin" ? adminNav : userNav;
 
   /**
    * Khôi phục trạng thái sidebar sau khi reload/chuyển trang ok.
@@ -273,6 +276,7 @@ export function AppShell({
                 href={item.href}
                 className={cx(
                   "nav-item",
+                  item.child && "nav-item-child",
                   `nav-ico-${item.icon}`,
                   active && "nav-item-active",
                 )}

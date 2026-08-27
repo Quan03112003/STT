@@ -17,6 +17,9 @@ class Meeting(CreatedAtMixin, Base):
     host_id: Mapped[uuid.UUID] = mapped_column(Uuid, ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     room_name: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    mode: Mapped[str] = mapped_column(
+        "meeting_mode", String(16), nullable=False, default="online", server_default="online"
+    )
 
     status: Mapped[MeetingStatus] = mapped_column(
         pg_enum(MeetingStatus, "meeting_status"), nullable=False, default=MeetingStatus.SCHEDULED

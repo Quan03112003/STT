@@ -13,7 +13,8 @@ import { formatDuration } from "@/lib/utils";
 import type { FactHit } from "@/types/chat";
 
 type Props = {
-  jobId: string;
+  jobId?: string;
+  meetingId?: string;
   jobTitle: string;
   ready: boolean;
   onClose?: () => void;
@@ -36,11 +37,12 @@ function khoangPhat(hit: FactHit): { startMs: number; endMs: number } | null {
 
 export function FileJobChat({
   jobId,
+  meetingId,
   jobTitle,
   ready,
   onClose,
 }: Props) {
-  const { messages, isLoading, error, sendMessage } = useChat({ jobId });
+  const { messages, isLoading, error, sendMessage } = useChat({ jobId, meetingId });
   const [question, setQuestion] = useState("");
   const [isNearBottom, setIsNearBottom] = useState(true);
   const threadRef = useRef<HTMLDivElement | null>(null);
@@ -148,7 +150,7 @@ export function FileJobChat({
     revealedAssistantIdRef.current = null;
     messageRowRefs.current.clear();
     capNhatTrangThaiDinhDuoi(true);
-  }, [jobId]);
+  }, [jobId, meetingId]);
 
   // ResizeObserver: bắt cả các lần đổi chiều cao muộn (audio nạp metadata...) mà
   // `messages.length` không thấy — xem giải thích đầy đủ ở MessageList.tsx.
@@ -165,7 +167,7 @@ export function FileJobChat({
     doanDangPhat,
     dangTai: dangTaiAudio,
     loi: loiAudio,
-  } = useAudioSnippet(jobId);
+  } = useAudioSnippet(jobId ?? "");
 
   async function handleSend() {
     const text = question.trim();

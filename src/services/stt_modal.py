@@ -25,6 +25,13 @@ class ModalSTTError(RuntimeError):
     """Không gọi được STT/pipeline trên Modal."""
 
 
+def prewarm_stt_modal() -> str:
+    """Start PhoWhisper in background without sending audio or blocking the API."""
+    worker = _lay_lop_gpu()()
+    call = worker.warmup.spawn()
+    return str(call.object_id)
+
+
 def _clean_words_by_language(raw_words: list[dict], hotwords: str | None) -> str:
     """Post-process contiguous language spans without damaging the other language."""
     spans: list[tuple[str, list[str]]] = []
@@ -157,6 +164,7 @@ def transcribe_file_modal(
     hotwords: str | None = None,
     *,
     skip_context_probe: bool = False,
+    beam_size: int | None = None,
 ) -> tuple[list[TimedWord], str, float, dict]:
     """STT thuần trên Modal (không diarize)."""
     settings = get_settings()
@@ -176,18 +184,25 @@ def transcribe_file_modal(
     context_probe_s = time.perf_counter() - probe_t0
 
     kq = None
+    effective_beam_size = beam_size or settings.whisper_beam_size
+    request_language = "vi" if skip_context_probe else f"auto_{probe_language}"
     try:
-        for buoc in worker.transcribe_stream.remote_gen(
-            du_lieu,
-            beam_size=settings.whisper_beam_size,
-            hotwords=sanitize_hotwords(resolved_hotwords) or "",
-            language=f"auto_{probe_language}",
-        ):
-            if buoc.get("loai") == "tien_do":
-                if on_progress:
-                    on_progress(int(buoc["phan_tram"]))
-            else:
-                kq = buoc
+        call_args = {
+            "beam_size": effective_beam_size,
+            "hotwords": sanitize_hotwords(resolved_hotwords) or "",
+            "language": request_language,
+        }
+        if skip_context_probe and on_progress is None:
+            # Live preview không dùng progress nội bộ của GPU. Một RPC duy nhất giảm
+            # round-trip và không chạy generator polling cho mỗi cửa sổ ngắn.
+            kq = worker.transcribe.remote(du_lieu, **call_args)
+        else:
+            for buoc in worker.transcribe_stream.remote_gen(du_lieu, **call_args):
+                if buoc.get("loai") == "tien_do":
+                    if on_progress:
+                        on_progress(int(buoc["phan_tram"]))
+                else:
+                    kq = buoc
     except Exception as exc:
         raise ModalSTTError(f"Gọi Modal thất bại: {exc}") from exc
     t_mang = time.perf_counter() - t0
@@ -218,6 +233,7 @@ def transcribe_file_modal(
         "t_tong_client_s": t_mang,
         "t_context_probe_s": context_probe_s,
         "resolved_hotwords": resolved_hotwords or "",
+        "beam_size": effective_beam_size,
         "language": language,
         "detected_language": probe.get("detected_language", ""),
         "language_probability": probe.get("language_probability", 0.0),
@@ -245,12 +261,98 @@ def diarize_and_transcribe_modal(
     cluster_threshold: float | None = None,
     hotwords: str | None = None,
     on_progress: Callable[[dict[str, int]], None] | None = None,
+    fast_live: bool = False,
+    on_stt_ready: Callable[[dict], None] | None = None,
 ):
     """STT + diarization đầy đủ trên Modal."""
     from src.services.diarization import DiarizationSegment
     from src.services.diarize_stt import DiarizeSTTResult, SpeakerTurn
 
     settings = get_settings()
+
+    if fast_live:
+        from concurrent.futures import ThreadPoolExecutor
+
+        import modal
+
+        from src.services.diarize_stt import _assign_words_to_turns
+
+        t_live = time.perf_counter()
+        diar_cls = modal.Cls.from_name(
+            settings.modal_app_name,
+            "DiarizeCPU",
+            environment_name=settings.modal_environment,
+        )
+
+        def _stt_call():
+            return transcribe_file_modal(
+                audio_path,
+                hotwords=hotwords,
+                skip_context_probe=True,
+                beam_size=1,
+            )
+
+        def _diar_call():
+            return diar_cls().chay.remote(
+                Path(audio_path).read_bytes(),
+                num_speakers=(int(num_speakers) if num_speakers else -1),
+                cluster_threshold=(
+                    float(cluster_threshold)
+                    if cluster_threshold is not None
+                    else settings.diarization_cluster_threshold
+                ),
+                merge_gap_s=settings.diarization_merge_gap_s,
+            )
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            stt_future = pool.submit(_stt_call)
+            diar_future = pool.submit(_diar_call)
+            words, text, audio_duration_s, stt_metrics = stt_future.result()
+            if on_stt_ready:
+                on_stt_ready(
+                    {
+                        "loai": "stt_ready",
+                        "words": [
+                            {
+                                "text": word.text,
+                                "start": word.start,
+                                "end": word.end,
+                                "probability": word.confidence,
+                            }
+                            for word in words
+                        ],
+                        "text": text,
+                        "audio_duration_s": audio_duration_s,
+                        "stt_s": float(stt_metrics.get("t_gpu_s") or 0),
+                    }
+                )
+            diar_raw = diar_future.result()
+
+        diar = [
+            DiarizationSegment(
+                speaker=item["speaker"],
+                start=float(item["start"]),
+                end=float(item["end"]),
+            )
+            for item in diar_raw.get("segments", [])
+        ]
+        turns = _assign_words_to_turns(
+            words,
+            diar,
+            merge_gap_s=settings.diarization_merge_gap_s,
+        )
+        wall_s = time.perf_counter() - t_live
+        return DiarizeSTTResult(
+            turns=turns,
+            diarization=diar,
+            audio_duration_s=audio_duration_s,
+            diarize_s=float(diar_raw.get("t_diar_s") or 0),
+            stt_s=float(stt_metrics.get("t_gpu_s") or 0),
+            wall_s=wall_s,
+            mode="align",
+            parallel=True,
+        )
+
     du_lieu = Path(audio_path).read_bytes()
     lop_gpu = _lay_lop_gpu()
     worker = lop_gpu()
@@ -263,9 +365,12 @@ def diarize_and_transcribe_modal(
     if on_progress:
         on_progress({"stt": 1, "diarize": 1})
 
-    resolved_hotwords, probe_language, _probe = _detect_audio_hotwords(
-        worker, du_lieu, hotwords
-    )
+    if fast_live:
+        resolved_hotwords, probe_language = sanitize_hotwords(hotwords), "vi"
+    else:
+        resolved_hotwords, probe_language, _probe = _detect_audio_hotwords(
+            worker, du_lieu, hotwords
+        )
     context_probe_s = time.perf_counter() - probe_t0
 
     if on_progress:
@@ -287,14 +392,17 @@ def diarize_and_transcribe_modal(
     try:
         for buoc in worker.pipeline_stream.remote_gen(
             du_lieu,
-            beam_size=settings.whisper_beam_size,
+            beam_size=1 if fast_live else settings.whisper_beam_size,
             num_speakers=n_spk,
             cluster_threshold=thr,
             merge_gap_s=settings.diarization_merge_gap_s,
             hotwords=sanitize_hotwords(resolved_hotwords) or "",
-            language=f"auto_{probe_language}",
+            language="vi" if fast_live else f"auto_{probe_language}",
         ):
-            if buoc.get("loai") == "tien_do":
+            if buoc.get("loai") == "stt_ready":
+                if on_stt_ready:
+                    on_stt_ready(buoc)
+            elif buoc.get("loai") == "tien_do":
                 if on_progress:
                     on_progress(
                         {

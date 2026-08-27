@@ -6,13 +6,26 @@ import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { FileJobChat } from "@/components/voice/FileJobChat";
 import { api, ApiError } from "@/lib/api";
 import type { ContractTemplate } from "@/types/contract";
 import type { LiveMeetingSummary, MeetingSummary, MeetingTranscript } from "@/types/meeting";
 
 const REVIEW_TOOLTIP = "Cuộc họp nhận dạng theo từng mic — sửa transcript ở trang duyệt";
 
-export function MeetingSourcePanel({ meeting }: { meeting: MeetingSummary }) {
+export function MeetingSourcePanel({
+  meeting,
+  expanded,
+  onToggleExpanded,
+  chatOpen,
+  onCloseChat,
+}: {
+  meeting: MeetingSummary;
+  expanded: boolean;
+  onToggleExpanded: () => void;
+  chatOpen: boolean;
+  onCloseChat: () => void;
+}) {
   const router = useRouter();
   const [transcript, setTranscript] = useState<MeetingTranscript | null>(null);
   const [summary, setSummary] = useState<LiveMeetingSummary | null>(null);
@@ -212,7 +225,13 @@ export function MeetingSourcePanel({ meeting }: { meeting: MeetingSummary }) {
             <h3>{meeting.title}</h3>
           </div>
         </div>
-        <span className={`voice-ai-badge ${meeting.status}`}>{meeting.status}</span>
+        <div className="voice-processing-header-actions">
+          <span className={`voice-ai-badge ${meeting.status}`}>{meeting.status}</span>
+          <button type="button" className="voice-ai-expand-button" onClick={onToggleExpanded}>
+            <span className="voice-ai-expand-icon" aria-hidden="true">{expanded ? "⊟" : "⛶"}</span>
+            <span>{expanded ? "Thu gọn" : "Phóng to"}</span>
+          </button>
+        </div>
       </div>
 
       <div className="voice-ai-actions voice-ai-actions-v2">
@@ -272,7 +291,7 @@ export function MeetingSourcePanel({ meeting }: { meeting: MeetingSummary }) {
         </div>
       ) : null}
 
-      <div className="voice-ai-content-layout">
+      <div className={`voice-ai-content-layout ${chatOpen ? "voice-ai-content-layout-with-chat" : ""}`}>
         <div className="voice-ai-content-column">
           {transcript && transcript.blocks.length > 0 ? (
             <div className="voice-ai-block voice-ai-transcript-block">
@@ -317,6 +336,12 @@ export function MeetingSourcePanel({ meeting }: { meeting: MeetingSummary }) {
             </div>
           ) : null}
         </div>
+
+        {chatOpen ? (
+          <div className="voice-ai-content-column voice-ai-chat-column">
+            <FileJobChat meetingId={meeting.id} jobTitle={meeting.title} ready={transcriptCoNoiDung} onClose={onCloseChat} />
+          </div>
+        ) : null}
       </div>
 
       {summary?.status === "done" ? (

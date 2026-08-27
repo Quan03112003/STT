@@ -58,6 +58,10 @@ class ChatRequest(BaseModel):
             "conversation_id nếu cả hai cùng gửi. Trống = không giới hạn theo file."
         ),
     )
+    meeting_id: uuid.UUID | None = Field(
+        default=None,
+        description="Chat theo đúng transcript/tóm tắt của một cuộc họp.",
+    )
 
 
 class FactHit(BaseModel):

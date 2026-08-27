@@ -473,13 +473,14 @@ sendVoiceMessage: async (
   // chat theo file (job_id) — không giống getContacts/admin/* vẫn thật sự chưa có backend.
   sendChat: async (
     message: string,
-    opts?: { jobId?: string; conversationId?: string; history?: ChatTurn[] },
+    opts?: { jobId?: string; meetingId?: string; conversationId?: string; history?: ChatTurn[] },
   ): Promise<ChatResponse> =>
     apiFetch<ChatResponse>("/api/v1/chat", {
       method: "POST",
       body: JSON.stringify({
         message,
         ...(opts?.jobId ? { job_id: opts.jobId } : {}),
+        ...(opts?.meetingId ? { meeting_id: opts.meetingId } : {}),
         ...(opts?.conversationId ? { conversation_id: opts.conversationId } : {}),
         ...(opts?.history?.length ? { history: opts.history } : {}),
       }),
@@ -731,6 +732,38 @@ sendVoiceMessage: async (
   },
   createMeeting: async (payload: { title?: string; password?: string }) =>
     apiFetch<MeetingDetail>("/api/v1/meetings", { method: "POST", body: JSON.stringify(payload) }),
+  createOfflineMeeting: async (payload: { title?: string }) =>
+    apiFetch<MeetingDetail>("/api/v1/meetings/offline", { method: "POST", body: JSON.stringify(payload) }),
+  prewarmOfflineStt: async () =>
+    apiFetch<{ call_id: string }>("/api/v1/meetings/offline/prewarm", { method: "POST" }),
+  uploadOfflineRecordingChunk: async (id: string, sequence: number, audio: Blob) => {
+    const form = new FormData();
+    form.append("audio", audio, `archive-${sequence}.webm`);
+    return apiFetch<void>(`/api/v1/meetings/${id}/offline/recording-chunk?sequence=${sequence}`, {
+      method: "POST",
+      body: form,
+    });
+  },
+  uploadOfflinePcmChunk: async (
+    id: string,
+    params: { sequence: number; startMs: number; endMs: number; sampleRate: number },
+    pcm: ArrayBuffer,
+  ) => {
+    const form = new FormData();
+    form.append("audio", new Blob([pcm], { type: "application/octet-stream" }), `pcm-${params.sequence}.f32`);
+    const query = new URLSearchParams({
+      sequence: String(params.sequence), start_ms: String(params.startMs), end_ms: String(params.endMs), sample_rate: String(params.sampleRate),
+    });
+    return apiFetch<{ stream_id: string }>(`/api/v1/meetings/${id}/offline/pcm?${query}`, { method: "POST", body: form });
+  },
+  endOfflineMeeting: async (id: string, finalSequence: number) =>
+    apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/offline/end?final_sequence=${finalSequence}`, {
+      method: "POST",
+    }),
+  getOfflineLiveTranscript: async (id: string) =>
+    apiFetch<import("@/types/meeting").OfflineLiveTranscript>(
+      `/api/v1/meetings/${id}/offline/live-transcript`,
+    ),
   joinMeeting: async (payload: { room_name: string; password?: string }) =>
     apiFetch<MeetingDetail>("/api/v1/meetings/join", { method: "POST", body: JSON.stringify(payload) }),
   sendMeetingInvite: async (id: string, email: string) =>
