@@ -32,6 +32,8 @@ export type MeetingDetail = {
   ended_at: string | null;
   duration_sec: number;
   recording_url: string | null;
+  progress_stage: string | null;
+  progress_pct: number | null;
   participants: MeetingParticipant[];
   messages: MeetingMessage[];
 };
@@ -44,6 +46,9 @@ export type MeetingSummary = {
   is_host: boolean;
   has_transcript: boolean;
   has_summary: boolean;
+  processing_status: "live" | "processing" | "transcript_ready" | "ready" | "failed" | string;
+  progress_stage: string | null;
+  progress_pct: number | null;
   created_at: string;
   started_at: string | null;
   ended_at: string | null;

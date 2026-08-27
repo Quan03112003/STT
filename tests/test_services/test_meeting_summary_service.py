@@ -140,29 +140,33 @@ def test_start_xep_hang_processing_khong_chan_request(monkeypatch, tmp_path):
     user = _user()
     meeting = _meeting(user.id)
     rows = [_seg(0, 4000, "Nam chốt DeepSeek", user.id)]
-    started: dict = {}
+    enqueued: dict = {}
 
-    class FakeThread:
-        def __init__(self, target, args=(), daemon=False):
-            started["args"] = args
-
-        def start(self):
-            started["ok"] = True
+    class FakeQueue:
+        def enqueue(self, function, *args, **kwargs):
+            enqueued["function"] = function
+            enqueued["args"] = args
+            enqueued["kwargs"] = kwargs
+            return SimpleNamespace(id="rq-summary-1")
 
     monkeypatch.setattr(meeting_summary_service.meeting_service, "_load_meeting", lambda db, mid: meeting)
     monkeypatch.setattr(meeting_summary_service.meeting_transcript_service, "_require_meeting_member", lambda m, u: None)
     monkeypatch.setattr(meeting_summary_service.meeting_transcript_service, "_load_segments", lambda db, mid: rows)
     monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
-    monkeypatch.setattr(meeting_summary_service, "_jobs", set())
-    monkeypatch.setattr(meeting_summary_service.threading, "Thread", FakeThread)
+    monkeypatch.setattr(meeting_summary_service, "get_queue", lambda: FakeQueue())
+    monkeypatch.setattr(meeting_summary_service, "get_settings", lambda: SimpleNamespace(rq_max_retry=2))
+    monkeypatch.setattr("src.security.install.is_reviewed", lambda db, mid: True)
 
-    out = meeting_summary_service.start_meeting_summary(None, user, meeting.id)
+    fake_db = SimpleNamespace(get=lambda *args: None, commit=lambda: None)
+
+    out = meeting_summary_service.start_meeting_summary(fake_db, user, meeting.id)
     assert out.status == "processing"
     assert out.progress_pct == 50
     assert "hàng đợi" in (out.progress_stage or "")
-    assert started.get("ok") is True
+    assert enqueued["function"] is meeting_summary_service._run_summary_job
+    assert enqueued["args"] == (user.id, meeting.id)
 
-    again = meeting_summary_service.start_meeting_summary(None, user, meeting.id)
+    again = meeting_summary_service.start_meeting_summary(fake_db, user, meeting.id)
     assert again.status == "processing"
 
 

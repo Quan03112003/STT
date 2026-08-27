@@ -822,10 +822,11 @@ sendVoiceMessage: async (
   updateMeetingMedia: async (id: string, payload: { is_muted?: boolean; is_camera_off?: boolean }) =>
     apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/media`, { method: "PATCH", body: JSON.stringify(payload) }),
   leaveMeeting: async (id: string) => apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/leave`, { method: "POST" }),
-  endMeeting: async (id: string, recording?: Blob | null) => {
+  endMeeting: async (id: string, recording?: Blob | null, finalSegmentCount?: number) => {
     const form = new FormData();
     if (recording && recording.size > 0) form.append("recording", recording, `meeting-${id}.webm`);
-    return apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/end`, { method: "POST", body: form });
+    const query = finalSegmentCount === undefined ? "" : `?final_segment_count=${finalSegmentCount}`;
+    return apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/end${query}`, { method: "POST", body: form });
   },
   deleteMeetingRecording: async (id: string) =>
     apiFetch<MeetingSummary>(`/api/v1/meetings/${id}/recording`, { method: "DELETE" }),

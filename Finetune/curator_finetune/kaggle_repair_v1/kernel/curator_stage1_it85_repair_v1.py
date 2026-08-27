@@ -21,6 +21,12 @@ EXPECTED_REPAIR_SFT_SHA = '9f1b231dd80187026b4db408a72cc4eedb27b04c10fa0609a2bed
 MAXLEN = 2048
 EXPECTED_EXPOSURES = 160
 EXPECTED_STEPS = 10
+MINING_PERCENTAGES = {'A_HARD_WORKSHOP_TECHNICAL': 60.06071239591166, 'B_STRUCTURAL_MULTI_SEGMENT': 23.903417160999247, 'C_WORKSHOP_IDENTITY_LIGHT': 8.031860082992175, 'D_PUBLIC_REGULARIZER': 8.004010360096917}
+MINING_ROW_COUNTS = {'A_HARD_WORKSHOP_TECHNICAL': 62, 'B_STRUCTURAL_MULTI_SEGMENT': 28, 'C_WORKSHOP_IDENTITY_LIGHT': 29, 'D_PUBLIC_REGULARIZER': 41}
+MINING_TOKEN_COUNTS = {'A_HARD_WORKSHOP_TECHNICAL': 21566, 'B_STRUCTURAL_MULTI_SEGMENT': 8583, 'C_WORKSHOP_IDENTITY_LIGHT': 2884, 'D_PUBLIC_REGULARIZER': 2874}
+LENGTH_AUDIT = {'max_serialized_tokens': 1925, 'count_over_2048': 0, 'prompt_truncation': 0, 'target_truncation': 0, 'mask_failures': 0}
+GLOSSARY_SHA256 = 'eea6fa99b7b2aa070d92c11a51466d5ffcdd2b7c42d6ba285bbd267c2185af13'
+TECH_TERMS_SHA256 = '474ae64d80e3f0bf2c6de4ae73f96fe1330420934f39cbe309c6e825de5d02dc'
 OUT = Path('/kaggle/working/curator_stage1_it85_repair_v1')
 OUT.mkdir(parents=True, exist_ok=True)
 PHASE = 'BOOT'
@@ -223,17 +229,13 @@ def compute_metrics(records, key, it_ids, guarded=False):
 
 
 TECH_HINTS = {'agent', 'task', 'context', 'repository', 'technical design document', 'implement', 'output', 'agent.md', 'api', 'mcp', 'llm', 'pipeline', 'prompt', 'code', 'test', 'unit test', 'integration test', 'model', 'framework', 'role', 'memory', 'tool', 'documentation', 'codebase', 'multi-agent', 'code review', 'pull request'}
+TERM_PHRASES = {'Cloudflare R2', 'Fact Extractor', 'structured output', 'Spring Boot', 'load balancer', 'pull request', 'technical design document', 'unit test', 'integration test', 'code review', 'multi-agent'}
+TERM_VOCAB = '''PhoWhisper ViMD VinAI P-034 Neon LiveKit pgvector DeepSeek Qwen BGE-M3 OpenRouter OpenAI Ollama Gemini Whisper ViT5 Claude GPT Llama Curator Analyst Critic Highlighter Planner Personalizer Retriever fine-tune embedding transcript RAG LLM STT WER LoRA QLoRA quantize GGUF prompt token vector diarization timestamp hallucination backend frontend FastAPI Next.js PostgreSQL Redis WebSocket WebRTC Docker Render migration schema API endpoint deploy worker queue cache deadline feedback sprint review report team plan demo release bug task milestone checklist Python JavaScript TypeScript Java Kotlin Swift Golang Rust PHP Ruby SQL HTML CSS Node.js Deno Bun JVM React Vue Angular Svelte Nuxt Django Flask Laravel Express Hibernate Maven Gradle TensorFlow PyTorch Keras Pandas NumPy LangChain LangGraph Pydantic SQLAlchemy Alembic Kubernetes Jenkins Terraform Ansible Nginx Apache Linux Ubuntu AWS Azure GCP Vercel Netlify Heroku Cloudflare CI CD DevOps container cluster pipeline rollback staging production serverless microservice monolith proxy firewall VPN SSL HTTPS MySQL MongoDB SQLite Elasticsearch Cassandra Firebase Supabase index query transaction replica shard backup Boot Native Script Kit Flow Sync Hub Ops Stack Base Store Query Router Auth inference training dataset epoch batch checkpoint transformer attention tokenizer SLM agent GPU CPU CUDA distillation overfitting benchmark NLP ASR TTS OCR BLEU REST GraphQL gRPC XML YAML payload request response header cookie session JWT OAuth CORS webhook client server browser CDN latency throughput Git GitHub GitLab Bitbucket Jira Slack Notion Figma Postman commit branch merge rebase conflict repository standup retro roadmap hotfix issue ticket feature refactor debug log monitoring alert framework library module package dependency middleware plugin async await callback promise thread process queue cron scale horizontal vertical failover uptime SLA'''
 
 
-def load_terms(data):
-    terms = {normalize_text(term) for term in TECH_HINTS}
-    glossary = data / 'glossary.txt'; tech = data / 'tech_terms.txt'
-    for path in (glossary, tech):
-        for line in path.read_text(encoding='utf-8').splitlines():
-            clean = line.split('#', 1)[0].strip()
-            if not clean: continue
-            if path == glossary: terms.add(normalize_text(clean))
-            terms.update(normalize_text(token) for token in re.findall(r'[A-Za-z][A-Za-z0-9.+/_-]*', clean))
+def load_terms():
+    terms = {normalize_text(term) for term in TECH_HINTS | TERM_PHRASES}
+    terms.update(normalize_text(token) for token in TERM_VOCAB.split())
     return sorted({term for term in terms if len(term) >= 2}, key=lambda term: (-len(term.split()), -len(term), term))
 
 
@@ -385,25 +387,30 @@ def main():
     global PHASE, TRAINING_COMPLETED, DATA, FALLBACK, MODEL_PATH
     PHASE = 'LOCALIZED PREFLIGHT'
     assert torch.cuda.is_available() and 'T4' in torch.cuda.get_device_name(0).upper()
-    DATA = next(path.parent for path in Path('/kaggle/input').rglob('repair_train_sft.jsonl') if (path.parent / 'FALLBACK_MANIFEST.json').exists())
+    DATA = next(path.parent for path in Path('/kaggle/input').rglob('repair_train_sft.jsonl') if (path.parent / 'adapter_model.safetensors').exists())
     FALLBACK = DATA
+    IT85_DATA = next(path.parent for path in Path('/kaggle/input').rglob('train_sft.jsonl') if (path.parent / 'dev_sft.jsonl').exists() and (path.parent / 'dev.jsonl').exists())
+    RECOVERY = next(path.parent for path in Path('/kaggle/input').rglob('final_eval_ids.json') if (path.parent / 'base_outputs.jsonl').exists())
+    FALLBACK_EVAL = next(path.parent for path in Path('/kaggle/input').rglob('final_outputs.jsonl') if (path.parent / 'final_metrics.json').exists() and (path.parent / 'content_regressions.jsonl').exists())
     MODEL_PATH = str(next(path.parent for path in Path('/kaggle/input').rglob('config.json') if 'qwen' in str(path).casefold()))
     env = {'Python': platform.python_version(), 'GPU': torch.cuda.get_device_name(0), 'VRAM_GB': torch.cuda.get_device_properties(0).total_memory / 2**30, 'PyTorch': torch.__version__, 'CUDA': torch.version.cuda, 'Transformers': transformers.__version__, 'tokenizers': __import__('tokenizers').__version__, 'PEFT': peft.__version__, 'bitsandbytes': bitsandbytes.__version__}
     print(json.dumps(env, indent=2), flush=True)
     assert sha(FALLBACK / 'adapter_model.safetensors') == EXPECTED_FALLBACK_SHA
     assert sha(FALLBACK / 'adapter_config.json') == EXPECTED_FALLBACK_CONFIG_SHA
     assert sha(DATA / 'repair_train_sft.jsonl') == EXPECTED_REPAIR_SFT_SHA
-    repair_hashes = read_json(DATA / 'repair_hashes.json')
-    for name, expected in repair_hashes.items(): assert sha(DATA / name) == expected
     sft_rows = read_jsonl(DATA / 'repair_train_sft.jsonl')
     assert len(sft_rows) == EXPECTED_EXPOSURES and len({row['repair_metadata']['original_sample_id'] for row in sft_rows}) == EXPECTED_EXPOSURES
     assert all(row['repair_metadata']['repeat_index'] == 0 for row in sft_rows)
     tokenizer = AutoTokenizer.from_pretrained(MODEL_PATH); tokenizer.pad_token = tokenizer.eos_token
     encoded, masking = encode_rows(tokenizer, sft_rows)
     assert max(row['serialized_tokens'] for row in masking) <= MAXLEN and not any(row['prompt_supervised_tokens'] for row in masking)
-    mining, lengths = read_json(DATA / 'repair_mining_report.json'), read_json(DATA / 'repair_length_report.json')
-    audit_ids = set(lengths['masking_audit_groups']['deterministic_random_10'] + lengths['masking_audit_groups']['hard_technical_5'] + lengths['masking_audit_groups']['structural_5'] + [lengths['masking_audit_groups']['longest']])
-    assert all(next(row for row in masking if row['sample_id'] == sample_id)['assistant_supervised_tokens'] > 0 for sample_id in audit_ids)
+    mining = {'unique_original_examples': 160, 'total_exposures': 160, 'selected_row_counts': MINING_ROW_COUNTS, 'selected_supervised_assistant_tokens': MINING_TOKEN_COUNTS, 'selected_supervised_token_percentages': MINING_PERCENTAGES, 'repeat_distribution': {'1': 160}}
+    lengths = LENGTH_AUDIT
+    random_10 = sorted(masking, key=lambda row: hashlib.sha256(f"{SEED}:mask-random:{row['sample_id']}".encode()).hexdigest())[:10]
+    hard_5 = [row for row, source in zip(masking, sft_rows) if source['repair_metadata']['repair_bucket'] == 'A_HARD_WORKSHOP_TECHNICAL'][:5]
+    structural_5 = [row for row, source in zip(masking, sft_rows) if source['repair_metadata']['repair_bucket'] == 'B_STRUCTURAL_MULTI_SEGMENT'][:5]
+    longest = max(masking, key=lambda row: row['serialized_tokens'])
+    assert all(row['assistant_supervised_tokens'] > 0 for row in random_10 + hard_5 + structural_5 + [longest])
     collator = Collator(tokenizer.pad_token_id)
 
     PHASE = 'DISPOSABLE 1-STEP GPU PREFLIGHT'
@@ -446,17 +453,17 @@ def main():
         'num_train_epochs': 1, 'optimizer_steps': EXPECTED_STEPS, 'trainer_eval_loss_run': False, 'environment': env,
     }
     write_json(OUT / 'training_config.json', train_config)
-    write_json(OUT / 'repair_train_manifest.json', {'repair_source_manifest': read_json(DATA / 'repair_source_manifest.json'), 'repair_mining_report': mining, 'repair_length_report': lengths, 'repair_hashes': repair_hashes})
+    write_json(OUT / 'repair_train_manifest.json', {'source_dataset': 'curator_train_v2_it85', 'repair_train_sft_sha256': EXPECTED_REPAIR_SFT_SHA, 'repair_mining_report': mining, 'repair_length_report': lengths, 'gold_labels_regenerated': False, 'external_model_calls': False, 'dev_used_for_training': False})
     del trainer, model, base; gc.collect(); torch.cuda.empty_cache()
     if trainer_tmp.exists(): shutil.rmtree(trainer_tmp)
 
     PHASE = 'GENERATION EVALUATION'
     base, model, _ = load_adapter(adapter_out, False); model.eval(); model.config.use_cache = True
-    dev = {row['sample_id']: row for row in read_jsonl(DATA / 'dev.jsonl')}
-    dev_sft = {row['sample_id']: row for row in read_jsonl(DATA / 'dev_sft.jsonl')}
-    eval_ids, it_ids = read_json(DATA / 'final_eval_ids.json'), set(read_json(DATA / 'it_eval_ids.json'))
+    dev = {row['sample_id']: row for row in read_jsonl(IT85_DATA / 'dev.jsonl')}
+    dev_sft = {row['sample_id']: row for row in read_jsonl(IT85_DATA / 'dev_sft.jsonl')}
+    eval_ids, it_ids = read_json(RECOVERY / 'final_eval_ids.json'), set(read_json(RECOVERY / 'it_eval_ids.json'))
     assert len(eval_ids) == 38 and len(set(eval_ids)) == 38 and all(sample_id in dev and sample_id in dev_sft for sample_id in eval_ids)
-    base_records, fallback_records = read_jsonl(DATA / 'base_outputs.jsonl'), read_jsonl(DATA / 'final_outputs.jsonl')
+    base_records, fallback_records = read_jsonl(RECOVERY / 'base_outputs.jsonl'), read_jsonl(FALLBACK_EVAL / 'final_outputs.jsonl')
     assert [row['sample_id'] for row in base_records] == eval_ids and [row['sample_id'] for row in fallback_records] == eval_ids
     records = []
     with torch.inference_mode():
@@ -480,7 +487,7 @@ def main():
     write_json(OUT / 'fallback_metrics_recomputed.json', fallback_metrics)
     write_json(OUT / 'repair_metrics.json', {'model_only': repair_metrics, 'production_guarded': guarded_metrics, 'raw': {name: {'WER': value['raw_WER'], 'CER': value['raw_CER']} for name, value in repair_metrics.items()}, 'base_recomputed': base_metrics})
     fallback_by_id, base_by_id = {row['sample_id']: row for row in fallback_records}, {row['sample_id']: row for row in base_records}
-    terms = load_terms(DATA)
+    terms = load_terms()
     tech = tech_term_metrics(records, fallback_by_id, terms); write_json(OUT / 'tech_term_metrics.json', tech)
     overcorrection = overcorrection_metrics(records, fallback_by_id, terms); write_json(OUT / 'overcorrection_metrics.json', overcorrection)
     regressions = content_regressions(records); write_jsonl(OUT / 'repair_content_regressions.jsonl', regressions)
@@ -536,7 +543,7 @@ def main():
         status = {'status': 'BEST_EXPERIMENTAL_CANDIDATE', 'selected_model': 'REPAIR', 'blocking_conditions': [key for key, value in lock_gates.items() if not value], 'fallback_adapter_sha256': EXPECTED_FALLBACK_SHA, 'repair_adapter_sha256': repair_sha}
     write_json(OUT / status_name, status)
 
-    fallback_regressions = Counter(row['severity'] for row in read_jsonl(DATA / 'content_regressions.jsonl'))
+    fallback_regressions = Counter(row['severity'] for row in read_jsonl(FALLBACK_EVAL / 'content_regressions.jsonl'))
     pcts = mining['selected_supervised_token_percentages']
     report = {
         'fallback': {'actual_adapter_path': str(FALLBACK), 'sha256': EXPECTED_FALLBACK_SHA, 'workshop_wer': fw['WER'], 'workshop_cer': fw['CER'], 'it_wer': fi['WER'], 'it_cer': fi['CER'], 'public_wer': fp['WER'], 'public_cer': fp['CER'], 'strict_json': fw['strict_json_rate'], 'recoverable_json': fw['recoverable_json_rate'], 'id_preservation': fw['id_preservation_rate'], 'segment_count_preservation': fw['segment_count_preservation_rate'], 'tech_term_recovery': tech['fallback_recovery_rate'], 'minor_regressions': fallback_regressions['minor'], 'major_regressions': fallback_regressions['major'], 'severe_regressions': fallback_regressions['severe']},

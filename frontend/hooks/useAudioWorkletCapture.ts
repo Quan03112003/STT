@@ -28,6 +28,9 @@ export function useAudioWorkletCapture({
   const meetingStartTimeRef = useRef<number>(Date.now());
   const pendingBufferRef = useRef<Int16Array[]>([]);
   const lastSendTimeRef = useRef<number>(Date.now());
+  const sendQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const flushResolverRef = useRef<(() => void) | null>(null);
+  const stoppedRef = useRef(false);
 
   // Hàm mã hoá ArrayBuffer / Int16Array sang Base64
   const arrayBufferToBase64 = (buffer: ArrayBufferLike): string => {
@@ -65,13 +68,20 @@ export function useAudioWorkletCapture({
         }),
       });
 
-      if (!response.ok) {
-        console.warn("[Streaming STT] Ingest chunk warning:", response.statusText);
-      }
+      if (!response.ok) throw new Error(`PCM ingest failed: ${response.status}`);
     } catch (err) {
       console.error("[Streaming STT] Error sending audio chunk:", err);
+      throw err;
     }
   }, [meetingId, token]);
+
+  const enqueueChunk = useCallback((samples: Int16Array, startMs: number, endMs: number) => {
+    const task = sendQueueRef.current
+      .catch(() => undefined)
+      .then(() => sendChunk(samples, startMs, endMs));
+    sendQueueRef.current = task;
+    return task;
+  }, [sendChunk]);
 
   // Hàm báo kết thúc stream khi rời phòng
   const endStream = useCallback(async () => {
@@ -86,7 +96,7 @@ export function useAudioWorkletCapture({
         },
         body: JSON.stringify({
           participant_id: "00000000-0000-0000-0000-000000000000",
-          final_sequence: sequenceRef.current,
+          final_sequence: Math.max(0, sequenceRef.current - 1),
         }),
       });
       console.log("[Streaming STT] End stream marker sent successfully.");
@@ -94,6 +104,56 @@ export function useAudioWorkletCapture({
       console.error("[Streaming STT] Error sending end stream:", err);
     }
   }, [meetingId, token]);
+
+  const flushPending = useCallback(() => {
+    const buffers = pendingBufferRef.current;
+    pendingBufferRef.current = [];
+    if (!buffers.length) return Promise.resolve();
+    const totalLen = buffers.reduce((total, buffer) => total + buffer.length, 0);
+    const combined = new Int16Array(totalLen);
+    let offset = 0;
+    for (const buffer of buffers) {
+      combined.set(buffer, offset);
+      offset += buffer.length;
+    }
+    const now = Date.now();
+    const startMs = Math.max(0, lastSendTimeRef.current - meetingStartTimeRef.current);
+    const endMs = Math.max(startMs, now - meetingStartTimeRef.current);
+    lastSendTimeRef.current = now;
+    return enqueueChunk(combined, startMs, endMs);
+  }, [enqueueChunk]);
+
+  const flushAndStop = useCallback(async () => {
+    if (stoppedRef.current) {
+      await sendQueueRef.current.catch(() => undefined);
+      return;
+    }
+    stoppedRef.current = true;
+
+    const node = workletNodeRef.current;
+    if (node) {
+      await new Promise<void>((resolve) => {
+        const timeout = window.setTimeout(resolve, 250);
+        flushResolverRef.current = () => {
+          window.clearTimeout(timeout);
+          resolve();
+        };
+        node.port.postMessage({ type: "flush" });
+      });
+    }
+    try { node?.disconnect(); } catch { /* ignore */ }
+    try { mediaStreamSourceRef.current?.disconnect(); } catch { /* ignore */ }
+    await flushPending();
+    await sendQueueRef.current;
+    await endStream();
+    if (audioContextRef.current && audioContextRef.current.state !== "closed") {
+      await audioContextRef.current.close();
+    }
+    workletNodeRef.current = null;
+    mediaStreamSourceRef.current = null;
+    audioContextRef.current = null;
+    setIsStreaming(false);
+  }, [endStream, flushPending]);
 
   useEffect(() => {
     if (!isEnabled || !audioTrack || !meetingId || !token) {
@@ -104,6 +164,10 @@ export function useAudioWorkletCapture({
 
     const startCapture = async () => {
       try {
+        stoppedRef.current = false;
+        sendQueueRef.current = Promise.resolve();
+        pendingBufferRef.current = [];
+        sequenceRef.current = 0;
         // Khởi tạo AudioContext 16kHz
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx({ sampleRate: 16000 });
@@ -124,8 +188,16 @@ export function useAudioWorkletCapture({
         meetingStartTimeRef.current = Date.now();
         lastSendTimeRef.current = Date.now();
 
-        workletNode.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
-          const int16Buffer = new Int16Array(event.data);
+        workletNode.port.onmessage = (event: MessageEvent<ArrayBuffer | { type: string; buffer: ArrayBuffer }>) => {
+          const message = event.data;
+          const raw = message instanceof ArrayBuffer ? message : message.buffer;
+          const int16Buffer = new Int16Array(raw);
+          if (!(message instanceof ArrayBuffer) && message.type === "flushed") {
+            if (int16Buffer.length) pendingBufferRef.current.push(int16Buffer);
+            flushResolverRef.current?.();
+            flushResolverRef.current = null;
+            return;
+          }
           pendingBufferRef.current.push(int16Buffer);
 
           // Stage 7: Bounded RAM buffer - nếu buffer quá 20 đoạn (~20 giây) do lag mạng thì giữ lại các frame mới nhất
@@ -147,7 +219,7 @@ export function useAudioWorkletCapture({
 
               const startMs = lastSendTimeRef.current - meetingStartTimeRef.current;
               const endMs = now - meetingStartTimeRef.current;
-              sendChunk(combined, Math.max(0, startMs), Math.max(0, endMs));
+              void enqueueChunk(combined, Math.max(0, startMs), Math.max(0, endMs)).catch(() => undefined);
             }
 
             pendingBufferRef.current = [];
@@ -168,22 +240,15 @@ export function useAudioWorkletCapture({
 
     return () => {
       isCancelled = true;
-      if (workletNodeRef.current) {
-        workletNodeRef.current.disconnect();
-      }
-      if (mediaStreamSourceRef.current) {
-        mediaStreamSourceRef.current.disconnect();
-      }
-      if (audioContextRef.current && audioContextRef.current.state !== "closed") {
-        audioContextRef.current.close();
-      }
-      endStream();
-      setIsStreaming(false);
+      void flushAndStop().catch((error) => {
+        console.error("[Streaming STT] Failed to flush stream:", error);
+      });
     };
-  }, [audioTrack, isEnabled, meetingId, token, sendChunk, endStream]);
+  }, [audioTrack, isEnabled, meetingId, token, enqueueChunk, flushAndStop]);
 
   return {
     isStreaming,
     sequence,
+    flushAndStop,
   };
 }

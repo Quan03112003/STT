@@ -54,6 +54,7 @@ data/
 /Finetune/curator_finetune/checkpoints/
 /Finetune/curator_finetune/artifacts/
 /Finetune/curator_finetune/kaggle_*/dataset/
+/Finetune/curator_finetune/kaggle_*/upload_minimal/
 /Finetune/curator_finetune/kaggle_*/input/
 /Finetune/curator_finetune/kaggle_*/output/
 **/checkpoint-*/
