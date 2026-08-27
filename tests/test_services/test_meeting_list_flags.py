@@ -86,6 +86,9 @@ def test_list_my_meetings_tra_dung_flags_va_created_at(db_session):
     assert (by_id[empty.id].has_transcript, by_id[empty.id].has_summary) == (False, False)
     assert (by_id[transcript_only.id].has_transcript, by_id[transcript_only.id].has_summary) == (True, False)
     assert (by_id[complete.id].has_transcript, by_id[complete.id].has_summary) == (True, True)
+    assert by_id[empty.id].processing_status == "processing"
+    assert by_id[transcript_only.id].processing_status == "transcript_ready"
+    assert by_id[complete.id].processing_status == "ready"
     assert by_id[complete.id].created_at == created_at
     assert by_id[complete.id].started_at == started_at
     assert by_id[complete.id].created_at != by_id[complete.id].started_at

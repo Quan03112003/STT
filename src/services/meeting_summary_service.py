@@ -10,22 +10,25 @@ from __future__ import annotations
 
 import asyncio
 import json
-import threading
 import uuid
 from pathlib import Path
 
+from redis.exceptions import RedisError
+from rq import Retry
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from src.agents.formatting import parse_transcript, to_meeting_format
 from src.agents.meeting_graph import run_meeting_pipeline
 from src.agents.nodes.fact_extractor import extract_facts
-from src.core.exceptions import BadRequestError
+from src.config import get_settings
+from src.core.exceptions import BadRequestError, ExternalServiceError
 from src.core.logging import get_logger
 from src.db.enums import ClaimType, FactSourceType
-from src.db.models import Citation, Fact, SummaryItem, User
+from src.db.models import Citation, Fact, Meeting, SummaryItem, User
 from src.db.session import SessionLocal
 from src.models.meeting_summary import LiveMeetingSummaryResponse
+from src.queue import get_queue
 from src.services import meeting_service, meeting_transcript_service
 from src.services.audio_pipeline_service import PipelinePersistenceTarget, _ghi_ket_qua
 
@@ -41,10 +44,6 @@ _SAU_NODE = {
     "highlighter": (93, "Trích sự kiện"),
     "fact_extractor": (93, "Trích sự kiện"),
 }
-
-_jobs_lock = threading.Lock()
-_jobs: set[str] = set()
-
 
 def _summary_path(meeting_id: uuid.UUID) -> Path:
     return SUMMARY_ROOT / str(meeting_id) / "summary.json"
@@ -161,11 +160,16 @@ def start_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> Liv
             "Chưa có transcript. Kết thúc họp, đợi STT từng người xong, rồi bấm tóm tắt."
         )
 
-    key = str(meeting_id)
-    with _jobs_lock:
-        if key in _jobs:
-            return get_meeting_summary(db, user, meeting_id)
-        _jobs.add(key)
+    try:
+        rq_job = get_queue().enqueue(
+            _run_summary_job,
+            user.id,
+            meeting_id,
+            job_id=f"meeting-summary-{meeting_id}-{uuid.uuid4().hex[:8]}",
+            retry=Retry(max=get_settings().rq_max_retry, interval=[30, 120]),
+        )
+    except RedisError as exc:
+        raise ExternalServiceError("Hàng đợi tóm tắt chưa sẵn sàng. Vui lòng thử lại.") from exc
 
     _write_progress(
         meeting_id,
@@ -177,11 +181,12 @@ def start_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> Liv
         progress_stage="Đang chờ trong hàng đợi tóm tắt",
         progress_pct=50,
     )
-    threading.Thread(
-        target=_run_summary_job,
-        args=(user.id, meeting_id),
-        daemon=True,
-    ).start()
+    meeting = db.get(Meeting, meeting_id)
+    if meeting is not None:
+        meeting.rq_job_id = rq_job.id
+        meeting.progress_stage = "summarizing"
+        meeting.progress_pct = 0
+        db.commit()
     return get_meeting_summary(db, user, meeting_id)
 
 
@@ -191,7 +196,15 @@ def _run_summary_job(user_id: uuid.UUID, meeting_id: uuid.UUID) -> None:
         user = db.get(User, user_id)
         if user is None:
             raise BadRequestError("Không tìm thấy người dùng để tóm tắt")
+        from src.security.transcript_review import require_reviewed_or_400
+
+        require_reviewed_or_400(db, meeting_id)
         summarize_meeting(db, user, meeting_id)
+        meeting = db.get(Meeting, meeting_id)
+        if meeting is not None:
+            meeting.progress_stage = "ready"
+            meeting.progress_pct = 100
+            db.commit()
     except Exception as exc:
         logger.exception("Meeting summary job failed meeting=%s", meeting_id)
         path = _summary_path(meeting_id)
@@ -209,9 +222,13 @@ def _run_summary_job(user_id: uuid.UUID, meeting_id: uuid.UUID) -> None:
             progress_pct=int(raw.get("progress_pct") or 0),
             payload={**raw, "pipeline_error": str(exc)},
         )
+        meeting = db.get(Meeting, meeting_id)
+        if meeting is not None:
+            meeting.progress_stage = "failed_summary"
+            meeting.progress_pct = None
+            db.commit()
+        raise
     finally:
-        with _jobs_lock:
-            _jobs.discard(str(meeting_id))
         db.close()
 
 

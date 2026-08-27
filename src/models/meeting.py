@@ -70,6 +70,8 @@ class MeetingResponse(BaseModel):
     ended_at: datetime | None = Field(default=None, description="Kết thúc")
     duration_sec: int = Field(default=0, description="Thời lượng (giây)")
     recording_url: str | None = Field(default=None, description="URL tải ghi âm nếu có")
+    progress_stage: str | None = Field(default=None, description="Mã bước xử lý nền hiện tại")
+    progress_pct: int | None = Field(default=None, ge=0, le=100, description="Tiến độ xử lý nền")
     participants: list[MeetingParticipantResponse] = Field(default_factory=list, description="Thành viên thật (user)")
     messages: list[MeetingMessageResponse] = Field(default_factory=list, description="Lịch sử chat trong phòng")
 
@@ -82,6 +84,9 @@ class MeetingSummaryResponse(BaseModel):
     is_host: bool = False
     has_transcript: bool = False
     has_summary: bool = False
+    processing_status: str = Field(default="ready", description="live | processing | transcript_ready | ready | failed")
+    progress_stage: str | None = Field(default=None, description="Mã bước xử lý nền hiện tại")
+    progress_pct: int | None = Field(default=None, ge=0, le=100, description="Tiến độ xử lý nền")
     created_at: datetime
     started_at: datetime | None = Field(default=None, description="Bắt đầu")
     ended_at: datetime | None = Field(default=None, description="Kết thúc")

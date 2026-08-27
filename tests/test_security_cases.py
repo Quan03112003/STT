@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -257,20 +258,20 @@ def test_stt_nghe_sai_500_trieu_host_sua_truoc_khi_tom_tat(db_session, monkeypat
     assert "500" not in row.text_raw
     assert is_reviewed(db_session, meeting.id) is True
 
-    started: dict = {}
+    enqueued: dict = {}
 
-    class FakeThread:
-        def __init__(self, target, args=(), daemon=False):
-            started["args"] = args
+    class FakeQueue:
+        def enqueue(self, function, *args, **kwargs):
+            enqueued["function"] = function
+            enqueued["args"] = args
+            return SimpleNamespace(id="rq-summary-security")
 
-        def start(self):
-            started["ok"] = True
-
-    monkeypatch.setattr(meeting_summary_service.threading, "Thread", FakeThread)
-    monkeypatch.setattr(meeting_summary_service, "_jobs", set())
+    monkeypatch.setattr(meeting_summary_service, "get_queue", lambda: FakeQueue())
+    monkeypatch.setattr(meeting_summary_service, "get_settings", lambda: SimpleNamespace(rq_max_retry=2))
     out = meeting_summary_service.start_meeting_summary(db_session, host, meeting.id)
     assert out.status == "processing"
-    assert started.get("ok") is True
+    assert enqueued["function"] is meeting_summary_service._run_summary_job
+    assert enqueued["args"] == (host.id, meeting.id)
 
 
 def test_thanh_vien_khong_phai_host_khong_duyet(db_session):

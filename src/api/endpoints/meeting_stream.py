@@ -222,12 +222,12 @@ async def upload_recording_segment(
     """Lưu segment ghi âm nhỏ (host mix) — thay vì giữ toàn bộ blob trong RAM."""
     _require_host(db, meeting_id, current_user.id)
     content = await file.read()
-    path = meeting_stream_service.save_recording_segment(meeting_id, index, content)
+    receipt = meeting_stream_service.save_recording_segment(meeting_id, index, content)
     return {
         "status": "accepted",
         "meeting_id": str(meeting_id),
         "index": index,
-        "path": path,
+        **receipt,
         "total_segments": meeting_stream_service.count_recording_segments(meeting_id),
     }
 
@@ -248,4 +248,3 @@ def finalize_recording(
         "meeting_id": str(meeting_id),
         **result,
     }
-

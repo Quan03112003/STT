@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import threading
 import time
@@ -392,27 +393,6 @@ def _wait_for_stream_drain(
         time.sleep(STREAM_DRAIN_POLL_SECONDS)
 
 
-def _auto_trigger_summary(
-    db: Session,
-    meeting: Meeting,
-    meeting_id: uuid.UUID,
-) -> bool:
-    """Stage 10: Tự động kích hoạt Multi-Agent Summary khi transcript đã sẵn sàng."""
-    try:
-        from src.services.meeting_summary_service import start_meeting_summary
-
-        host = db.get(User, meeting.host_id)
-        if host is None:
-            logger.warning("Khong tim thay host %s de auto summary", meeting.host_id)
-            return False
-        start_meeting_summary(db, host, meeting_id)
-        logger.info("Auto-trigger multi-agent summary cho meeting %s", meeting_id)
-        return True
-    except Exception as exc:
-        logger.warning("Auto-trigger summary loi (khong ngung barrier): %s", exc)
-        return False
-
-
 def finalize_meeting_stream_barrier(
     db: Session,
     meeting_id: uuid.UUID,
@@ -424,9 +404,7 @@ def finalize_meeting_stream_barrier(
     3. CHỜ drain: worker xử lý nốt các chunk còn lại (last_processed == final).
     4. Commit các transcript segments hoàn chỉnh vào DB.
     5. Cập nhật meeting progress_stage = 'transcript_ready'.
-    6. Stage 10: nếu có transcript → tự động chạy Multi-Agent summary.
-       Stage 13: nếu KHÔNG có transcript nhưng có file ghi âm → fallback Batch STT,
-       rồi cũng tự động chạy summary.
+    Summary and fallback batch STT are intentionally owned by explicit RQ jobs.
     """
     meeting = db.scalar(select(Meeting).where(Meeting.id == meeting_id))
     if not meeting:
@@ -483,27 +461,13 @@ def finalize_meeting_stream_barrier(
     meeting.progress_pct = 100
     db.commit()
 
-    # Stage 10 + Stage 13: tự động summary / fallback batch STT
-    auto_summary = False
-    fallback_used = False
-    if committed_count > 0:
-        auto_summary = _auto_trigger_summary(db, meeting, meeting_id)
-    else:
-        logger.info(
-            "Streaming STT khong co segment cho meeting %s — kiem tra fallback batch",
-            meeting_id,
-        )
-        fallback_used = trigger_fallback_batch_stt_if_needed(db, meeting_id)
-        if fallback_used:
-            auto_summary = _auto_trigger_summary(db, meeting, meeting_id)
-
     return {
         "meeting_id": str(meeting_id),
         "status": "transcript_ready",
         "committed_segments": committed_count,
         "drained": drained,
-        "auto_summary": auto_summary,
-        "fallback_used": fallback_used,
+        "auto_summary": False,
+        "fallback_used": False,
         "finalized_at": now_iso,
     }
 
@@ -671,15 +635,32 @@ def save_recording_segment(
     meeting_id: uuid.UUID,
     index: int,
     content: bytes,
-) -> str:
-    """Lưu 1 segment ghi âm (webm/opus) của cuộc họp — Stage 7."""
+) -> dict[str, Any]:
+    """Persist one deterministic fragment locally and to R2 when configured."""
     if not content:
         raise BadRequestError("Segment rỗng")
+    from src.core.exceptions import ExternalServiceError
+    from src.security.recording_store import r2_key_mix_segment, upload_bytes
+
     seg_dir = _recording_segments_dir(meeting_id)
     seg_dir.mkdir(parents=True, exist_ok=True)
     path = seg_dir / f"{index:06d}.webm"
+    digest = hashlib.sha256(content).hexdigest()
+    if path.is_file():
+        existing_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if existing_digest != digest:
+            raise BadRequestError(f"Segment {index} đã tồn tại với nội dung khác")
     path.write_bytes(content)
-    return str(path).replace("\\", "/")
+    object_key = r2_key_mix_segment(meeting_id, index)
+    r2_saved = upload_bytes(content, object_key, "audio/webm")
+    if r2_saved is False:
+        raise ExternalServiceError("Không thể bàn giao segment ghi âm lên kho lưu trữ")
+    return {
+        "path": str(path).replace("\\", "/"),
+        "object_key": object_key if r2_saved else None,
+        "sha256": digest,
+        "durability": "r2" if r2_saved else "local",
+    }
 
 
 def count_recording_segments(meeting_id: uuid.UUID) -> int:
@@ -693,8 +674,10 @@ def count_recording_segments(meeting_id: uuid.UUID) -> int:
 def finalize_recording_segments(
     db: Session,
     meeting_id: uuid.UUID,
+    *,
+    expected_segments: int | None = None,
 ) -> dict[str, Any]:
-    """Stage 7: Ghép các segment ghi âm (ffmpeg concat) thành MP3 cuối cùng.
+    """Reconstruct continuous WebM bytes, then derive MP3 in the RQ worker.
 
     - Không có segment nào → trả `merged=False` (không đụng gì).
     - Ghép xong → set `meeting.recording_object_key` (đường dẫn MP3) và xoá segments.
@@ -702,9 +685,25 @@ def finalize_recording_segments(
     """
     from pathlib import Path
 
+    from src.security.recording_store import (
+        download_bytes,
+        r2_key_mix,
+        r2_key_mix_segment,
+        r2_key_mix_webm,
+        upload_bytes,
+    )
+
     seg_dir = _recording_segments_dir(meeting_id)
-    if not seg_dir.is_dir():
-        return {"merged": False, "reason": "no_segments", "segments": 0}
+    seg_dir.mkdir(parents=True, exist_ok=True)
+
+    if expected_segments is not None:
+        for index in range(expected_segments):
+            path = seg_dir / f"{index:06d}.webm"
+            if path.is_file():
+                continue
+            remote = download_bytes(r2_key_mix_segment(meeting_id, index))
+            if remote:
+                path.write_bytes(remote)
 
     segments = sorted(seg_dir.glob("*.webm"))
     if not segments:
@@ -721,8 +720,20 @@ def finalize_recording_segments(
     except Exception:
         ffmpeg = None
 
+    if expected_segments is not None:
+        expected_names = [f"{index:06d}.webm" for index in range(expected_segments)]
+        actual_names = [segment.name for segment in segments]
+        if actual_names != expected_names:
+            return {
+                "merged": False,
+                "reason": "missing_segments",
+                "segments": len(segments),
+                "expected_segments": expected_segments,
+            }
+
     recordings_dir = Path(RECORDING_SEGMENTS_DIR)
     recordings_dir.mkdir(parents=True, exist_ok=True)
+    webm_path = recordings_dir / f"{meeting_id}.webm"
     mp3_path = recordings_dir / f"{meeting_id}.mp3"
 
     if not ffmpeg:
@@ -731,67 +742,44 @@ def finalize_recording_segments(
 
     import subprocess
 
-    # File list cho concat demuxer: mỗi dòng `file 'path'` theo đúng thứ tự index.
-    # BẮT BUỘC dùng đường dẫn TUYỆT ĐỐI: ffmpeg (đặc biệt trên Windows) resolve
-    # đường dẫn tương đối theo thư mục chứa concat.txt → lỗi "No such file".
-    list_path = (seg_dir / "concat.txt").resolve()
-    lines = [f"file '{s.resolve().as_posix()}'" for s in segments]
-    list_path.write_text("\n".join(lines), encoding="utf-8")
-
     try:
+        # MediaRecorder timeslices after the first fragment are continuation bytes,
+        # not standalone WebM files. Exact byte concatenation reconstructs the
+        # original continuous stream; FFmpeg concat demuxer cannot parse them.
+        with webm_path.open("wb") as output:
+            for segment in segments:
+                output.write(segment.read_bytes())
+
+        if not webm_path.is_file() or webm_path.stat().st_size <= 0:
+            return {"merged": False, "reason": "empty_webm", "segments": len(segments)}
+
         result = subprocess.run(
             [
                 ffmpeg,
                 "-y",
-                "-f",
-                "concat",
-                "-safe",
-                "0",
                 "-i",
-                str(list_path),
-                "-c",
-                "copy",
-                "-fflags",
-                "+genpts",
+                str(webm_path),
+                "-vn",
+                "-acodec",
+                "libmp3lame",
+                "-q:a",
+                "4",
                 str(mp3_path),
             ],
             capture_output=True,
             check=False,
         )
-        # concat copy thẳng ra .mp3 chỉ đúng khi codec đã là mp3; segment là webm/opus
-        # nên phải convert qua bước 2 — nếu bước 1 thành công thì encode lại cho chắc.
-        if result.returncode == 0 and mp3_path.is_file() and mp3_path.stat().st_size > 0:
-            tmp = recordings_dir / f"{meeting_id}_concat.webm"
-            mp3_path.rename(tmp)
-            result2 = subprocess.run(
-                [
-                    ffmpeg,
-                    "-y",
-                    "-i",
-                    str(tmp),
-                    "-vn",
-                    "-acodec",
-                    "libmp3lame",
-                    "-q:a",
-                    "4",
-                    str(mp3_path),
-                ],
-                capture_output=True,
-                check=False,
-            )
-            tmp.unlink(missing_ok=True)
-            if result2.returncode != 0 or not mp3_path.is_file():
-                logger.error(
-                    "Convert recording concat sang mp3 loi: %s",
-                    result2.stderr[-400:] if result2.stderr else "unknown",
-                )
-                return {"merged": False, "reason": "convert_failed", "segments": len(segments)}
-        else:
+        if result.returncode != 0 or not mp3_path.is_file() or mp3_path.stat().st_size <= 0:
             logger.error(
-                "Concat recording segments loi: %s",
+                "Convert reconstructed WebM sang mp3 loi: %s",
                 result.stderr[-400:] if result.stderr else "unknown",
             )
-            return {"merged": False, "reason": "concat_failed", "segments": len(segments)}
+            return {"merged": False, "reason": "convert_failed", "segments": len(segments)}
+
+        webm_r2 = upload_bytes(webm_path.read_bytes(), r2_key_mix_webm(meeting_id), "audio/webm")
+        mp3_r2 = upload_bytes(mp3_path.read_bytes(), r2_key_mix(meeting_id), "audio/mpeg")
+        if webm_r2 is False or mp3_r2 is False:
+            return {"merged": False, "reason": "storage_failed", "segments": len(segments)}
 
         meeting.recording_object_key = str(mp3_path).replace("\\", "/")
         db.commit()
@@ -799,7 +787,6 @@ def finalize_recording_segments(
         # Dọn segments sau khi đã ghép thành công
         for s in segments:
             s.unlink(missing_ok=True)
-        list_path.unlink(missing_ok=True)
         try:
             seg_dir.rmdir()
         except OSError:
@@ -810,5 +797,3 @@ def finalize_recording_segments(
     except Exception as exc:
         logger.exception("Finalize recording segments loi meeting=%s: %s", meeting_id, exc)
         return {"merged": False, "reason": "exception", "segments": len(segments)}
-
-
