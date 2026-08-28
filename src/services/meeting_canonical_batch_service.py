@@ -17,6 +17,7 @@ import subprocess
 import time
 import uuid
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,9 @@ from sqlalchemy import delete
 from src.db.models import Meeting, TranscriptSegment
 from src.db.session import SessionLocal
 from src.queue import get_queue, get_redis
+from src.services.diarization import DiarizationSegment, diarize_audio, models_ready
+from src.services.offline_speaker_registry import MeetingSpeakerRegistry
+from src.services.speaker_embedding import SpeakerEmbeddingExtractor
 
 logger = logging.getLogger(__name__)
 
@@ -44,18 +48,22 @@ def _env_bool(name: str, default: bool) -> bool:
 
 @dataclass(frozen=True)
 class CanonicalBatchConfig:
-    enabled: bool = False
+    enabled: bool = True
     min_ms: int = 20_000
     target_ms: int = 28_000
     soft_max_ms: int = 35_000
     hard_max_ms: int = 40_000
     forced_overlap_ms: int = 1_500
     min_boundary_silence_ms: int = 300
+    diarization_enabled: bool = True
+    diarization_cluster_threshold: float = 0.80
+    speaker_match_threshold: float = 0.60
+    transcript_silence_gap_ms: int = 700
 
 
 def load_canonical_batch_config() -> CanonicalBatchConfig:
     return CanonicalBatchConfig(
-        enabled=_env_bool("CANONICAL_BACKGROUND_ENABLED", False),
+        enabled=_env_bool("CANONICAL_BACKGROUND_ENABLED", True),
         min_ms=int(os.getenv("CANONICAL_BATCH_MIN_MS", "20000")),
         target_ms=int(os.getenv("CANONICAL_BATCH_TARGET_MS", "28000")),
         soft_max_ms=int(os.getenv("CANONICAL_BATCH_SOFT_MAX_MS", "35000")),
@@ -64,7 +72,20 @@ def load_canonical_batch_config() -> CanonicalBatchConfig:
         min_boundary_silence_ms=int(
             os.getenv("CANONICAL_MIN_BOUNDARY_SILENCE_MS", "300")
         ),
+        diarization_enabled=_env_bool("CANONICAL_DIARIZATION_ENABLED", True),
+        diarization_cluster_threshold=float(
+            os.getenv("CANONICAL_DIARIZATION_CLUSTER_THRESHOLD", "0.80")
+        ),
+        speaker_match_threshold=float(
+            os.getenv("CANONICAL_SPEAKER_MATCH_THRESHOLD", "0.60")
+        ),
+        transcript_silence_gap_ms=int(
+            os.getenv("CANONICAL_TRANSCRIPT_SILENCE_GAP_MS", "700")
+        ),
     )
+
+
+_speaker_extractor = SpeakerEmbeddingExtractor()
 
 
 def _segments_dir(meeting_id: uuid.UUID) -> Path:
@@ -77,6 +98,42 @@ def _batch_dir(meeting_id: uuid.UUID) -> Path:
 
 def _batch_path(meeting_id: uuid.UUID, index: int) -> Path:
     return _batch_dir(meeting_id) / f"{index:06d}.json"
+
+
+def _speaker_registry_path(meeting_id: uuid.UUID) -> Path:
+    return _batch_dir(meeting_id) / "speaker-registry.json"
+
+
+def _load_speaker_registry(
+    meeting_id: uuid.UUID,
+    *,
+    threshold: float,
+) -> MeetingSpeakerRegistry:
+    path = _speaker_registry_path(meeting_id)
+    if not path.is_file():
+        return MeetingSpeakerRegistry(threshold=threshold)
+    try:
+        return MeetingSpeakerRegistry.from_dict(
+            json.loads(path.read_text(encoding="utf-8")),
+            default_threshold=threshold,
+        )
+    except Exception:
+        logger.exception("Invalid speaker registry meeting=%s", meeting_id)
+        return MeetingSpeakerRegistry(threshold=threshold)
+
+
+def _save_speaker_registry(
+    meeting_id: uuid.UUID,
+    registry: MeetingSpeakerRegistry,
+) -> None:
+    path = _speaker_registry_path(meeting_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(
+        json.dumps(registry.to_dict(), ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    temporary.replace(path)
 
 
 def _read_records(meeting_id: uuid.UUID) -> list[dict[str, Any]]:
@@ -251,6 +308,162 @@ def _write_slice_wav(path: Path, audio: np.ndarray) -> None:
         target.writeframes(pcm.tobytes())
 
 
+def _run_batch_diarization(
+    audio: np.ndarray,
+    config: CanonicalBatchConfig,
+) -> tuple[list[DiarizationSegment], dict[str, list[float]]]:
+    """Diarize one canonical batch and extract one embedding per local cluster."""
+    if not config.diarization_enabled:
+        return [], {}
+    if not models_ready():
+        raise FileNotFoundError(
+            "Thiếu model diarization; chạy scripts/download_diarization_models.ps1"
+        )
+    turns = diarize_audio(
+        audio,
+        sample_rate=SAMPLE_RATE,
+        cluster_threshold=config.diarization_cluster_threshold,
+        prune_speakers=False,
+    )
+    embeddings: dict[str, list[float]] = {}
+    for local_speaker in sorted({turn.speaker for turn in turns}):
+        clips = [
+            audio[
+                max(0, round(turn.start * SAMPLE_RATE)) :
+                min(len(audio), max(0, round(turn.end * SAMPLE_RATE)))
+            ]
+            for turn in turns
+            if turn.speaker == local_speaker
+        ]
+        clips = [clip for clip in clips if clip.size]
+        if not clips:
+            continue
+        try:
+            embeddings[local_speaker] = _speaker_extractor.trich_embedding(
+                np.concatenate(clips),
+                SAMPLE_RATE,
+            )
+        except (FileNotFoundError, RuntimeError, ValueError):
+            logger.warning(
+                "Cannot extract speaker embedding local_speaker=%s duration_s=%.3f",
+                local_speaker,
+                sum(len(clip) for clip in clips) / SAMPLE_RATE,
+            )
+    return turns, embeddings
+
+
+def _speaker_for_word(
+    word: dict[str, Any],
+    turns: list[dict[str, Any]],
+) -> str | None:
+    if not turns:
+        return None
+    start_ms = int(word["start_ms"])
+    end_ms = max(start_ms, int(word["end_ms"]))
+    midpoint = (start_ms + end_ms) / 2
+    overlapping = [
+        (
+            max(0, min(end_ms, int(turn["end_ms"])) - max(start_ms, int(turn["start_ms"]))),
+            turn,
+        )
+        for turn in turns
+    ]
+    best_overlap, best_turn = max(overlapping, key=lambda item: item[0])
+    if best_overlap > 0:
+        return str(best_turn["speaker_id"])
+    nearest = min(
+        turns,
+        key=lambda turn: min(
+            abs(midpoint - int(turn["start_ms"])),
+            abs(midpoint - int(turn["end_ms"])),
+        ),
+    )
+    return str(nearest["speaker_id"])
+
+
+def _apply_batch_diarization(
+    meeting_id: uuid.UUID,
+    record: dict[str, Any],
+    *,
+    turns: list[DiarizationSegment],
+    embeddings: dict[str, list[float]],
+    config: CanonicalBatchConfig,
+) -> dict[str, Any]:
+    """Map local clusters to stable meeting speakers and annotate timed words."""
+    registry = _load_speaker_registry(
+        meeting_id,
+        threshold=config.speaker_match_threshold,
+    )
+    input_start_ms = int(record["input_start_ms"])
+    local_to_stable: dict[str, str] = {}
+    for local_speaker in sorted({turn.speaker for turn in turns}):
+        embedding = embeddings.get(local_speaker)
+        if embedding:
+            local_to_stable[local_speaker] = registry.match_or_create(
+                embedding,
+                seen_ms=input_start_ms,
+            )
+
+    stable_turns = [
+        {
+            "start_ms": input_start_ms + round(turn.start * 1000),
+            "end_ms": input_start_ms + round(turn.end * 1000),
+            "speaker_id": local_to_stable.get(
+                turn.speaker,
+                f'UNRESOLVED_{int(record["batch_index"]):06d}_{turn.speaker}',
+            ),
+            "local_speaker": turn.speaker,
+        }
+        for turn in turns
+    ]
+    for word in record.get("words") or []:
+        word["speaker_id"] = _speaker_for_word(word, stable_turns)
+
+    record["diarization"] = stable_turns
+    record["diarization_status"] = "DONE"
+    record["diarization_speakers"] = len(
+        {turn["speaker_id"] for turn in stable_turns}
+    )
+    record.pop("diarization_error", None)
+    _save_speaker_registry(meeting_id, registry)
+    _write_record(meeting_id, record)
+    return record
+
+
+def _retry_batch_diarization(
+    meeting_id: uuid.UUID,
+    record: dict[str, Any],
+    config: CanonicalBatchConfig,
+) -> dict[str, Any]:
+    if not config.diarization_enabled or record.get("diarization_status") == "DONE":
+        return record
+    wav_path = _batch_dir(meeting_id) / f'{int(record["batch_index"]):06d}.wav'
+    if not wav_path.is_file():
+        return record
+    with wave.open(str(wav_path), "rb") as source:
+        pcm = np.frombuffer(source.readframes(source.getnframes()), dtype="<i2")
+    audio = pcm.astype(np.float32) / 32768.0
+    try:
+        turns, embeddings = _run_batch_diarization(audio, config)
+        return _apply_batch_diarization(
+            meeting_id,
+            record,
+            turns=turns,
+            embeddings=embeddings,
+            config=config,
+        )
+    except Exception as exc:
+        record["diarization_status"] = "FAILED"
+        record["diarization_error"] = f"{type(exc).__name__}: {exc}"
+        _write_record(meeting_id, record)
+        logger.exception(
+            "canonical_batch_diarization_failed meeting=%s batch=%s",
+            meeting_id,
+            record.get("batch_index"),
+        )
+        return record
+
+
 def _transcribe_batch(
     meeting_id: uuid.UUID,
     *,
@@ -265,6 +478,7 @@ def _transcribe_batch(
 ) -> dict[str, Any]:
     from src.services.stt_modal import transcribe_file_modal
 
+    config = load_canonical_batch_config()
     batch_dir = _batch_dir(meeting_id)
     batch_dir.mkdir(parents=True, exist_ok=True)
     wav_path = batch_dir / f"{batch_index:06d}.wav"
@@ -274,7 +488,7 @@ def _transcribe_batch(
     if existing_path.is_file():
         existing = json.loads(existing_path.read_text(encoding="utf-8"))
         if existing.get("status") == "DONE" and existing.get("audio_hash") == audio_hash:
-            return existing
+            return _retry_batch_diarization(meeting_id, existing, config)
         if existing.get("status") == "DONE":
             raise RuntimeError("canonical_batch_hash_changed")
 
@@ -317,13 +531,21 @@ def _transcribe_batch(
             "execution_ms": 0.0,
             "cold_start": False,
             "words": [],
+            "diarization": [],
+            "diarization_status": "DONE" if config.diarization_enabled else "DISABLED",
+            "diarization_speakers": 0,
         })
         _write_record(meeting_id, record)
         return record
 
     started = time.perf_counter()
+    diarization_started = time.perf_counter()
+    diarization_future = None
     try:
-        words, _text, duration_s, metrics = transcribe_file_modal(wav_path)
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="canonical-dia") as pool:
+            if config.diarization_enabled:
+                diarization_future = pool.submit(_run_batch_diarization, audio, config)
+            words, _text, duration_s, metrics = transcribe_file_modal(wav_path)
         record["words"] = [
             {
                 "text": word.text,
@@ -341,7 +563,34 @@ def _transcribe_batch(
             "cold_start": bool(metrics.get("container_lanh")),
             "model": metrics.get("model"),
         })
-        _write_record(meeting_id, record)
+        if diarization_future is None:
+            record["diarization_status"] = "DISABLED"
+            _write_record(meeting_id, record)
+        else:
+            try:
+                turns, embeddings = diarization_future.result()
+                record["diarization_execution_ms"] = round(
+                    (time.perf_counter() - diarization_started) * 1000,
+                    1,
+                )
+                _apply_batch_diarization(
+                    meeting_id,
+                    record,
+                    turns=turns,
+                    embeddings=embeddings,
+                    config=config,
+                )
+            except Exception as diarization_exc:
+                record["diarization_status"] = "FAILED"
+                record["diarization_error"] = (
+                    f"{type(diarization_exc).__name__}: {diarization_exc}"
+                )
+                _write_record(meeting_id, record)
+                logger.exception(
+                    "canonical_batch_diarization_failed meeting=%s batch=%s",
+                    meeting_id,
+                    batch_index,
+                )
         return record
     except Exception as exc:
         record.update({
@@ -365,13 +614,26 @@ def process_available_canonical_audio(
     lock_key = f"meeting:{meeting_id}:canonical:lock"
     redis = get_redis()
     token = uuid.uuid4().hex
-    if not redis.set(lock_key, token, nx=True, ex=1800):
+    acquired = bool(redis.set(lock_key, token, nx=True, ex=1800))
+    if final and not acquired:
+        deadline = time.monotonic() + float(
+            os.getenv("CANONICAL_FINAL_LOCK_WAIT_SECONDS", "1800")
+        )
+        while time.monotonic() < deadline and not acquired:
+            time.sleep(0.25)
+            acquired = bool(redis.set(lock_key, token, nx=True, ex=1800))
+    if not acquired:
         return {"enabled": True, "processed": 0, "busy": True}
     try:
         audio, prefix_hash = _decode_durable_prefix(meeting_id)
         available_ms = round(len(audio) * 1000 / SAMPLE_RATE)
         intervals = _speech_intervals_ms(audio)
         records = _read_records(meeting_id)
+        if final and config.diarization_enabled:
+            for record in records:
+                if record.get("status") == "DONE":
+                    _retry_batch_diarization(meeting_id, record, config)
+            records = _read_records(meeting_id)
         done = [record for record in records if record.get("status") == "DONE"]
         cursor_ms = max((int(record["coverage_end_ms"]) for record in done), default=0)
         # A failed next batch owns its deterministic index and is retried in
@@ -438,8 +700,17 @@ def process_available_canonical_audio(
 
 def process_available_canonical_audio_job(meeting_id: uuid.UUID) -> dict[str, Any]:
     try:
-        return process_available_canonical_audio(meeting_id)
-    except Exception:
+        result = process_available_canonical_audio(meeting_id)
+        get_redis().hset(
+            f"meeting:{meeting_id}:canonical:state",
+            mapping={"last_error": ""},
+        )
+        return result
+    except Exception as exc:
+        get_redis().hset(
+            f"meeting:{meeting_id}:canonical:state",
+            mapping={"last_error": f"{type(exc).__name__}: {exc}"[:500]},
+        )
         logger.exception("Background canonical batch failed meeting=%s; durable audio retained", meeting_id)
         raise
 
@@ -517,24 +788,77 @@ def _merged_words(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(merged, key=lambda word: (int(word["start_ms"]), int(word["end_ms"])))
 
 
-def _segments_from_words(words: list[dict[str, Any]]) -> list[tuple[int, int, str]]:
-    output: list[tuple[int, int, str]] = []
+def _segments_from_words(
+    words: list[dict[str, Any]],
+    *,
+    speaker_labels: dict[str, str] | None = None,
+    silence_gap_ms: int = 700,
+) -> list[tuple[int, int, str, str]]:
+    """Cut transcript on speaker changes, real silence and readable text bounds."""
+    output: list[tuple[int, int, str, str]] = []
     current: list[str] = []
     start_ms = end_ms = 0
+    current_speaker_id: str | None = None
+
+    def flush() -> None:
+        nonlocal current
+        if not current:
+            return
+        label = (speaker_labels or {}).get(
+            current_speaker_id or "",
+            "Đang xác định người nói…",
+        )
+        output.append((start_ms, end_ms, " ".join(current), label))
+        current = []
+
     for word in words:
         text = str(word["text"]).strip()
         if not text:
             continue
+        word_start_ms = int(word["start_ms"])
+        speaker_id = str(word.get("speaker_id") or "") or None
+        if current and (
+            speaker_id != current_speaker_id
+            or word_start_ms - end_ms >= silence_gap_ms
+        ):
+            flush()
         if not current:
-            start_ms = int(word["start_ms"])
+            start_ms = word_start_ms
+            current_speaker_id = speaker_id
         current.append(text)
         end_ms = max(start_ms, int(word["end_ms"]))
-        if text.endswith((".", "!", "?", "…")) or end_ms - start_ms >= 12_000 or len(" ".join(current)) >= 240:
-            output.append((start_ms, end_ms, " ".join(current)))
-            current = []
-    if current:
-        output.append((start_ms, end_ms, " ".join(current)))
+        if (
+            text.endswith((".", "!", "?", "…"))
+            or end_ms - start_ms >= 12_000
+            or len(" ".join(current)) >= 240
+        ):
+            flush()
+    flush()
     return output
+
+
+def get_incremental_transcript_rows(meeting_id: uuid.UUID) -> list[dict[str, Any]]:
+    """Read the current canonical draft for Plan B live/polling UI."""
+    records = _read_records(meeting_id)
+    words = _merged_words(records)
+    config = load_canonical_batch_config()
+    registry = _load_speaker_registry(
+        meeting_id,
+        threshold=config.speaker_match_threshold,
+    )
+    return [
+        {
+            "start_ms": start_ms,
+            "end_ms": end_ms,
+            "text": text,
+            "speaker_label": speaker_label,
+        }
+        for start_ms, end_ms, text, speaker_label in _segments_from_words(
+            words,
+            speaker_labels=registry.labels(),
+            silence_gap_ms=config.transcript_silence_gap_ms,
+        )
+    ]
 
 
 def finalize_incremental_canonical(meeting_id: uuid.UUID) -> dict[str, Any]:
@@ -542,28 +866,44 @@ def finalize_incremental_canonical(meeting_id: uuid.UUID) -> dict[str, Any]:
     result = process_available_canonical_audio(meeting_id, final=True)
     if not result.get("enabled"):
         return {"enabled": False, "promoted": False}
+    if result.get("busy"):
+        return {
+            "enabled": True,
+            "promoted": False,
+            "integrity": {"valid": False, "reason": "canonical_worker_busy"},
+        }
     records = _read_records(meeting_id)
     coverage = validate_coverage(records, int(result["available_ms"]))
     if not coverage["valid"]:
         logger.error("canonical_integrity_failure meeting=%s coverage=%s", meeting_id, coverage)
         return {"enabled": True, "promoted": False, "integrity": coverage}
     words = _merged_words(records)
-    segments = _segments_from_words(words)
+    config = load_canonical_batch_config()
+    registry = _load_speaker_registry(
+        meeting_id,
+        threshold=config.speaker_match_threshold,
+    )
+    segments = _segments_from_words(
+        words,
+        speaker_labels=registry.labels(),
+        silence_gap_ms=config.transcript_silence_gap_ms,
+    )
     with SessionLocal() as db:
         meeting = db.get(Meeting, meeting_id)
         if meeting is None:
             raise RuntimeError("meeting_missing")
         db.execute(delete(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id))
-        for start_ms, end_ms, text in segments:
+        for chunk_index, (start_ms, end_ms, text, speaker_label) in enumerate(segments):
             db.add(
                 TranscriptSegment(
                     job_id=None,
                     meeting_id=meeting_id,
+                    chunk_index=chunk_index,
                     start_ms=start_ms,
                     end_ms=end_ms,
                     text_raw=text,
                     text_cleaned=None,
-                    speaker_label=None,
+                    speaker_label=speaker_label,
                 )
             )
         db.commit()
@@ -581,6 +921,15 @@ def finalize_incremental_canonical(meeting_id: uuid.UUID) -> dict[str, Any]:
         "gpu_audio_factor": round(total_submitted / max(duration_seconds, 0.001), 4),
         "cold_calls": sum(bool(record.get("cold_start")) for record in records),
         "warm_calls": sum(record.get("cold_start") is False and bool(record.get("audio_seconds_submitted")) for record in records),
+        "diarization_complete": all(
+            record.get("diarization_status") in {"DONE", "DISABLED"}
+            for record in records
+            if record.get("status") == "DONE"
+        ),
+        "diarization_failed_batches": sum(
+            record.get("diarization_status") == "FAILED" for record in records
+        ),
+        "stable_speakers": len(registry.speakers),
     }
     manifest = {
         "meeting_id": str(meeting_id),
@@ -591,6 +940,7 @@ def finalize_incremental_canonical(meeting_id: uuid.UUID) -> dict[str, Any]:
         "full_file_rerun": False,
     }
     path = _batch_dir(meeting_id) / "manifest.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
     logger.info("canonical_promoted meeting=%s metrics=%s", meeting_id, metrics)
     return manifest

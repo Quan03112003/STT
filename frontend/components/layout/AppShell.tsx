@@ -10,14 +10,17 @@ import { api, ApiError, USE_MOCK_AUTH } from "@/lib/api";
 import type { MeetingInvite } from "@/types/meeting";
 import { cx } from "@/lib/utils";
 
-const userNav: { href: string; label: string; icon: IconName }[] = [
+type NavItem = { href: string; label: string; icon: IconName; child?: boolean };
+
+const userNav: NavItem[] = [
   { href: "/dashboard", label: "Tổng quan", icon: "home" },
   { href: "/dashboard/chat", label: "Nhắn tin", icon: "chat" },
   { href: "/dashboard/summarize", label: "Tóm tắt file", icon: "upload" },
   { href: "/dashboard/zoom", label: "Phòng họp", icon: "video" },
+  { href: "/dashboard/offline-meeting", label: "Họp offline", icon: "mic", child: true },
 ];
 
-const adminNav: { href: string; label: string; icon: IconName }[] = [
+const adminNav: NavItem[] = [
   { href: "/admin", label: "Dashboard", icon: "home" },
   { href: "/admin/users", label: "Tài khoản", icon: "users" },
   { href: "/admin/files", label: "Quản lý file", icon: "files" },
@@ -25,6 +28,23 @@ const adminNav: { href: string; label: string; icon: IconName }[] = [
 ];
 
 const SIDEBAR_STORAGE_KEY = "vinavoice-sidebar-collapsed";
+
+const storageNumberFormatter = new Intl.NumberFormat("vi-VN", {
+  maximumFractionDigits: 2,
+});
+
+function formatStorageBytes(bytes: number): string {
+  if (bytes <= 0) return "0 B";
+
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const unitIndex = Math.min(
+    Math.floor(Math.log(bytes) / Math.log(1024)),
+    units.length - 1,
+  );
+  const value = bytes / 1024 ** unitIndex;
+
+  return `${storageNumberFormatter.format(value)} ${units[unitIndex]}`;
+}
 
 export function AppShell({
   role,
@@ -44,13 +64,18 @@ export function AppShell({
 
   const [meetingInvites, setMeetingInvites] = useState<MeetingInvite[]>([]);
 
+  const [storageUsage, setStorageUsage] = useState<{
+    bytes: number;
+    files: number;
+  } | null>(null);
+
   const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(
     null,
   );
 
   const { user, ready } = useSession();
 
-  const nav = role === "admin" ? adminNav : userNav;
+  const nav: NavItem[] = role === "admin" ? adminNav : userNav;
 
   /**
    * Khôi phục trạng thái sidebar sau khi reload/chuyển trang ok.
@@ -137,6 +162,42 @@ export function AppShell({
       window.clearInterval(timer);
     };
   }, [user]);
+
+  /**
+   * Dung lượng thật của user, được backend tổng hợp từ các file đã tải lên.
+   * Admin không cần chỉ số cá nhân này nên không gọi API và không render thẻ.
+   */
+  useEffect(() => {
+    if (role !== "user" || !user || USE_MOCK_AUTH) {
+      setStorageUsage(null);
+      return;
+    }
+
+    let active = true;
+
+    const loadStorageUsage = async () => {
+      try {
+        const overview = await api.getDashboardOverview();
+
+        if (active) {
+          setStorageUsage({
+            bytes: Math.max(0, overview.storage_bytes),
+            files: Math.max(0, overview.total_files),
+          });
+        }
+      } catch {
+        if (active) {
+          setStorageUsage(null);
+        }
+      }
+    };
+
+    void loadStorageUsage();
+
+    return () => {
+      active = false;
+    };
+  }, [role, user]);
 
   const initials = useMemo(() => {
     return (user?.full_name ?? "User")
@@ -273,6 +334,7 @@ export function AppShell({
                 href={item.href}
                 className={cx(
                   "nav-item",
+                  item.child && "nav-item-child",
                   `nav-ico-${item.icon}`,
                   active && "nav-item-active",
                 )}
@@ -296,18 +358,38 @@ export function AppShell({
             BOTTOM AREA
         ========================== */}
         <div className="sidebar-bottom">
-          <div className="usage-card">
-            <div className="usage-head">
-              <span>Dung lượng tháng</span>
-              <b>68%</b>
-            </div>
+          {role === "user" && (
+            <div className="usage-card" aria-label="Thông tin dung lượng đã dùng">
+              <span className="usage-card-glow" aria-hidden="true" />
 
-            <div className="progress">
-              <span style={{ width: "68%" }} />
-            </div>
+              <div className="usage-card-title">
+                <span className="usage-card-icon">
+                  <Icon name="storage" size={17} />
+                </span>
+                <span>
+                  <small>KHO LƯU TRỮ</small>
+                  <b>Dung lượng đã dùng</b>
+                </span>
+              </div>
 
-            <small>6.8 GB / 10 GB</small>
-          </div>
+              <strong className="usage-card-value">
+                {storageUsage === null
+                  ? "Đang đồng bộ..."
+                  : formatStorageBytes(storageUsage.bytes)}
+              </strong>
+
+              <div className="usage-card-meta">
+                <span>
+                  {storageUsage === null
+                    ? "Đang lấy dữ liệu tài khoản"
+                    : `${storageUsage.files.toLocaleString("vi-VN")} tệp đã tải lên`}
+                </span>
+                <span className="usage-card-live">
+                  <i aria-hidden="true" /> Trực tiếp
+                </span>
+              </div>
+            </div>
+          )}
 
           <button
             className="profile-row"

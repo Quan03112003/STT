@@ -544,6 +544,8 @@ def _merge_word_dicts(primary: list[dict], recovered: list[dict]) -> list[dict]:
                 item["probability"] = float(word["probability"])
             if word.get("language"):
                 item["language"] = word["language"]
+            if word.get("probability") is not None:
+                item["probability"] = float(word["probability"])
             merged.append(item)
     return merged
 
@@ -877,6 +879,11 @@ class PhoWhisperGPU:
         if not config.validate():
             raise RuntimeError("cấu hình diarization Modal không hợp lệ")
         self._diar_base = config
+
+    @modal.method()
+    def warmup(self) -> dict:
+        """Load models before recording starts; no audio is accepted or stored."""
+        return {"ready": True, "gpu": GPU, "model_load_s": self.t_nap}
 
     def _engine(
         self,
@@ -1699,6 +1706,7 @@ class PhoWhisperGPU:
             return ghi
 
         t_wall0 = time.perf_counter()
+        stt_emitted = False
         with ThreadPoolExecutor(max_workers=2) as pool:
             fut_stt = pool.submit(
                 self._chay_stt,
@@ -1722,6 +1730,24 @@ class PhoWhisperGPU:
             )
             # Stream progress while waiting
             while not (fut_stt.done() and fut_diar.done()):
+                if fut_stt.done() and not stt_emitted:
+                    (
+                        early_words,
+                        early_audio_dur,
+                        early_stt_s,
+                        _early_recovery,
+                        early_language,
+                        _early_regions,
+                    ) = fut_stt.result()
+                    stt_emitted = True
+                    yield {
+                        "loai": "stt_ready",
+                        "words": early_words,
+                        "text": " ".join(w["text"] for w in early_words),
+                        "audio_duration_s": early_audio_dur,
+                        "stt_s": early_stt_s,
+                        "language": early_language,
+                    }
                 with khoa:
                     yield {
                         "loai": "tien_do",
@@ -1738,6 +1764,15 @@ class PhoWhisperGPU:
                 language_regions,
             ) = fut_stt.result()
             diar, diarize_s = fut_diar.result()
+            if not stt_emitted:
+                yield {
+                    "loai": "stt_ready",
+                    "words": words,
+                    "text": " ".join(w["text"] for w in words),
+                    "audio_duration_s": audio_dur,
+                    "stt_s": stt_s,
+                    "language": resolved_language,
+                }
         wall_s = time.perf_counter() - t_wall0
 
         with khoa:

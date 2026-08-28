@@ -13,6 +13,7 @@ from src.models.admin import (
     AdminFileResponse,
     AdminJobResponse,
     AdminUpdateUserStatusRequest,
+    AdminUserActivityResponse,
     AdminUserResponse,
 )
 from src.services import admin_service
@@ -49,6 +50,19 @@ def list_users(
     _admin: AdminUser,
 ) -> list[AdminUserResponse]:
     return admin_service.list_users(db)
+
+
+@router.get(
+    "/users/{user_id}/activity",
+    response_model=AdminUserActivityResponse,
+    summary="Thống kê hoạt động chi tiết của một tài khoản",
+)
+def get_user_activity(
+    user_id: uuid.UUID,
+    db: DbSession,
+    _admin: AdminUser,
+) -> AdminUserActivityResponse:
+    return admin_service.get_user_activity(db, user_id)
 
 
 @router.post(

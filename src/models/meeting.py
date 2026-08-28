@@ -11,6 +11,27 @@ class CreateMeetingRequest(BaseModel):
     password: str | None = Field(default=None, max_length=64, description="Mật khẩu phòng (tuỳ chọn)")
 
 
+class CreateOfflineMeetingRequest(BaseModel):
+    title: str | None = Field(default=None, max_length=255, description="Tiêu đề cuộc họp offline")
+
+
+class OfflineLiveTranscriptSegment(BaseModel):
+    start_ms: int
+    end_ms: int
+    speaker_label: str
+    text: str
+
+
+class OfflineLiveTranscriptResponse(BaseModel):
+    meeting_id: uuid.UUID
+    status: str
+    last_received_sequence: int = -1
+    last_processed_sequence: int = -1
+    lag_chunks: int = 0
+    last_error: str | None = None
+    segments: list[OfflineLiveTranscriptSegment] = Field(default_factory=list)
+
+
 class JoinMeetingRequest(BaseModel):
     room_name: str = Field(..., min_length=3, max_length=255, description="Mã phòng (VD: PHONG-AB12-CD34)")
     password: str | None = Field(default=None, max_length=64, description="Mật khẩu nếu phòng có bảo vệ")
@@ -63,6 +84,7 @@ class MeetingResponse(BaseModel):
     id: uuid.UUID = Field(..., description="ID cuộc họp")
     title: str = Field(..., description="Tiêu đề")
     room_name: str = Field(..., description="Mã phòng công khai")
+    mode: str = Field(default="online", description="online | offline")
     status: str = Field(..., description="scheduled | live | ended")
     host_id: uuid.UUID = Field(..., description="ID chủ phòng")
     has_password: bool = Field(..., description="Phòng có mật khẩu không")
@@ -80,6 +102,7 @@ class MeetingSummaryResponse(BaseModel):
     id: uuid.UUID = Field(..., description="ID cuộc họp")
     title: str = Field(..., description="Tiêu đề")
     room_name: str = Field(..., description="Mã phòng")
+    mode: str = Field(default="online", description="online | offline")
     status: str = Field(..., description="Trạng thái")
     is_host: bool = False
     has_transcript: bool = False

@@ -11,6 +11,7 @@ from src.config import get_settings
 from src.db import Base, models  # noqa: F401  — import `models` để nạp bảng vào Base.metadata
 from src.db.session import get_db
 from src.main import app
+from src.services import agent_telemetry_service
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +37,16 @@ def tat_doi_chieu_rewriter(monkeypatch):
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def tat_ghi_agent_telemetry(monkeypatch):
+    """Unit test không được ghi telemetry vào database cấu hình thật của máy dev."""
+    monkeypatch.setattr(
+        agent_telemetry_service,
+        "record_agent_invocation",
+        lambda _agent_key, _success, **_details: None,
+    )
 
 
 @pytest_asyncio.fixture

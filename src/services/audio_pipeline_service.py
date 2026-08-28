@@ -66,6 +66,7 @@ from src.db.models import (
 )
 from src.db.session import SessionLocal
 from src.services import job_progress
+from src.services.agent_telemetry_service import agent_user_context
 from src.services.confidence_scorer import ConfidenceScorer
 from src.services.storage_service import StorageError, get_storage_service
 from src.services.transcription import transcribe_audio
@@ -446,7 +447,8 @@ def _summarize(db: Session, job: AudioJob) -> None:
         job.progress_stage = NHAN_BUOC_KE_TIEP.get(ten_node, ten_node)
         db.commit()
 
-    payload = asyncio.run(run_meeting_pipeline(tr, on_step=bao_tien_do))
+    with agent_user_context(job.user_id):
+        payload = asyncio.run(run_meeting_pipeline(tr, on_step=bao_tien_do))
 
     # Curator sửa `tr.segments` TẠI CHỖ, nên sau pipeline `tr` đang giữ bản đã làm sạch.
     # Trước đây bản đó chỉ sống trong RAM để sinh tóm tắt rồi bị vứt — người dùng vẫn

@@ -27,6 +27,7 @@ from src.db.models import ContractTemplate, TemplateField
 from src.db.session import SessionLocal
 from src.models.contract import ContractTemplateResponse
 from src.queue import get_queue
+from src.services.agent_telemetry_service import agent_user_context
 from src.services.doc_to_docx import chuyen_doc_sang_docx, la_doc_doi_cu
 from src.services.storage_service import StorageError, get_storage_service
 
@@ -389,7 +390,8 @@ def parse_template_job(template_id: uuid.UUID) -> None:
         from src.agents.nodes.template_parser import TemplateFieldParser
 
         parser = TemplateFieldParser()
-        parsed_fields = asyncio.run(parser.phan_tich(docx_bytes))
+        with agent_user_context(template.user_id):
+            parsed_fields = asyncio.run(parser.phan_tich(docx_bytes))
 
         for pf in parsed_fields:
             db.add(

@@ -34,6 +34,7 @@ async def handle_rag_chat_with_memory(
     *,
     conversation_id: uuid.UUID | None,
     job_id: uuid.UUID | None = None,
+    meeting_id: uuid.UUID | None = None,
     history: list[ChatTurnRequest] | None = None,
 ) -> ChatResponse:
     """Cùng chữ ký `_handle_rag_chat`. `job_id` vẫn loại trừ lịch sử hội thoại."""
@@ -41,7 +42,10 @@ async def handle_rag_chat_with_memory(
     # `_handle_rag_chat` làm cho QueryRewriter đều phải lặp lại đúng ở đây — nếu không thì
     # bản chạy thật im lặng mất tính năng trong khi bản gốc trông vẫn đúng.
     lich_su_client = chat_service._lich_su_tu_client(history)
-    if job_id is not None:
+    if meeting_id is not None:
+        conversation_context = chat_service._noi_dung_cuoc_hop(db, user_id, meeting_id)
+        lich_su = lich_su_client
+    elif job_id is not None:
         chat_service.lay_audio_job_trong_hoi_thoai(db, user_id, job_id)
         lich_su = lich_su_client
     elif conversation_id is not None:
@@ -62,7 +66,7 @@ async def handle_rag_chat_with_memory(
         conversation_id=conversation_id if job_id is None else None,
     )
 
-    hits = chat_service.retrieve_facts(
+    hits = [] if meeting_id is not None else chat_service.retrieve_facts(
         db,
         user_id,
         rewritten,
@@ -71,7 +75,9 @@ async def handle_rag_chat_with_memory(
         limit=LAY_TRUOC_RERANK,
     )
     hits, nguon_rerank = rerank_facts(rewritten or message, hits)
-    if job_id is not None:
+    if meeting_id is not None:
+        conversation_context = chat_service._noi_dung_cuoc_hop(db, user_id, meeting_id)
+    elif job_id is not None:
         conversation_context = chat_service._noi_dung_voice_theo_job(db, job_id)
     elif conversation_id is not None:
         conversation_context = chat_service._noi_dung_hoi_thoai(db, conversation_id)
@@ -79,7 +85,7 @@ async def handle_rag_chat_with_memory(
         conversation_context = ""
 
     khoi_epi = ""
-    if can_lay_episodic(kind):
+    if meeting_id is None and can_lay_episodic(kind):
         tom = lay_tom_tat_episodic(db, user_id, job_id=job_id)
         cua = lay_cua_so_segment(
             db,
@@ -132,7 +138,7 @@ async def handle_rag_chat_with_memory(
         response = await chat_service.generate_rag_answer(
             rewritten,
             "\n".join(lines),
-            chi_mot_file=job_id is not None,
+            chi_mot_file=job_id is not None or meeting_id is not None,
             conversation_context=conversation_context,
             chi_mot_hoi_thoai=conversation_id is not None and job_id is None,
         )

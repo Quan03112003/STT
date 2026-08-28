@@ -5,6 +5,7 @@ import logging
 from typing import Any
 
 from src.config import get_settings
+from src.services.agent_telemetry_service import invoke_agent_llm
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +117,7 @@ async def ainvoke_ket_qua(llm: Any, prompt: str, *, ten: str, so_lan_thu: int = 
     loi_cuoi: Exception | None = None
     for lan in range(1, so_lan_thu + 1):
         try:
-            ket_qua = await llm.ainvoke(prompt)
+            ket_qua = await invoke_agent_llm(llm, prompt, agent_name=ten)
         except Exception as exc:  # lỗi mạng / rate limit / parse
             loi_cuoi = exc
         else:

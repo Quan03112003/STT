@@ -48,6 +48,8 @@ from src.db.models import (
     Citation,
     Conversation,
     ConversationMember,
+    Meeting,
+    MeetingParticipant,
     Message,
     SummaryItem,
     TranscriptSegment,
@@ -68,6 +70,7 @@ from src.models.chat import (
 )
 from src.models.voice import CitationItem
 from src.queue import get_queue
+from src.services.agent_telemetry_service import agent_user_context
 from src.services.retrieval import retrieve_facts
 from src.services.storage_service import (
     StorageError,
@@ -84,20 +87,23 @@ async def handle_chat(
     user_id: uuid.UUID | None = None,
     conversation_id: uuid.UUID | None = None,
     job_id: uuid.UUID | None = None,
+    meeting_id: uuid.UUID | None = None,
     history: list[ChatTurnRequest] | None = None,
 ) -> ChatResponse:
     """Chat RAG trên bảng `facts`. Không có db/user thì giữ agent stub (test cũ)."""
     logger.info("Xử lý chat, độ dài message=%d", len(message))
 
     if db is not None and user_id is not None:
-        return await _handle_rag_chat(
-            db,
-            user_id,
-            message,
-            conversation_id=conversation_id,
-            job_id=job_id,
-            history=history,
-        )
+        with agent_user_context(user_id):
+            return await _handle_rag_chat(
+                db,
+                user_id,
+                message,
+                conversation_id=conversation_id,
+                job_id=job_id,
+                meeting_id=meeting_id,
+                history=history,
+            )
 
     try:
         result = await agent.ainvoke({"query": message})
@@ -117,6 +123,7 @@ async def _handle_rag_chat(
     *,
     conversation_id: uuid.UUID | None,
     job_id: uuid.UUID | None = None,
+    meeting_id: uuid.UUID | None = None,
     history: list[ChatTurnRequest] | None = None,
 ) -> ChatResponse:
     """`job_id` (chat theo file) loại trừ `conversation_id`: KHÔNG bơm nội dung hội thoại
@@ -132,7 +139,10 @@ async def _handle_rag_chat(
     tìm bằng đúng chữ "nó" — vô dụng. Đó là lý do có tham số này.
     """
     lich_su_client = _lich_su_tu_client(history)
-    if job_id is not None:
+    if meeting_id is not None:
+        conversation_context = _noi_dung_cuoc_hop(db, user_id, meeting_id)
+        lich_su = lich_su_client
+    elif job_id is not None:
         lay_audio_job_trong_hoi_thoai(db, user_id, job_id)
         lich_su = lich_su_client
     elif conversation_id is not None:
@@ -154,14 +164,16 @@ async def _handle_rag_chat(
         rewrite_variants = [RewriteVariantResponse(**asdict(v)) for v in variants]
     else:
         rewritten = await rewrite_query(message, history)
-    hits = retrieve_facts(
+    hits = [] if meeting_id is not None else retrieve_facts(
         db,
         user_id,
         rewritten,
         conversation_id=conversation_id if job_id is None else None,
         job_id=job_id,
     )
-    if job_id is not None:
+    if meeting_id is not None:
+        conversation_context = _noi_dung_cuoc_hop(db, user_id, meeting_id)
+    elif job_id is not None:
         conversation_context = _noi_dung_voice_theo_job(db, job_id)
     elif conversation_id is not None:
         conversation_context = _noi_dung_hoi_thoai(db, conversation_id)
@@ -204,7 +216,7 @@ async def _handle_rag_chat(
         response = await generate_rag_answer(
             rewritten,
             "\n".join(lines),
-            chi_mot_file=job_id is not None,
+            chi_mot_file=job_id is not None or meeting_id is not None,
             conversation_context=conversation_context,
             chi_mot_hoi_thoai=conversation_id is not None and job_id is None,
         )
@@ -265,6 +277,44 @@ def _noi_dung_hoi_thoai(
         lines.append(line)
         used += len(line) + 1
     return "\n".join(lines)
+
+
+def _noi_dung_cuoc_hop(
+    db: Session,
+    user_id: uuid.UUID,
+    meeting_id: uuid.UUID,
+    *,
+    max_chars: int = 20_000,
+) -> str:
+    meeting = db.get(Meeting, meeting_id)
+    if meeting is None:
+        raise NotFoundError("Không tìm thấy cuộc họp")
+    is_member = db.scalar(
+        select(MeetingParticipant.id).where(
+            MeetingParticipant.meeting_id == meeting_id,
+            MeetingParticipant.user_id == user_id,
+        )
+    )
+    if meeting.host_id != user_id and is_member is None:
+        raise ForbiddenError("Bạn không có quyền hỏi về cuộc họp này")
+    rows = list(
+        db.scalars(
+            select(TranscriptSegment)
+            .where(TranscriptSegment.meeting_id == meeting_id)
+            .order_by(TranscriptSegment.start_ms, TranscriptSegment.chunk_index)
+        ).all()
+    )
+    parts = []
+    if meeting.overview:
+        parts.append(f"Tóm tắt cuộc họp: {meeting.overview.strip()}")
+    parts.extend(
+        f"[{ms_to_mmss(row.start_ms)}] {row.speaker_label or 'Người nói'}: "
+        f"{(row.text_cleaned or row.text_raw).strip()}"
+        for row in rows
+        if (row.text_cleaned or row.text_raw or "").strip()
+    )
+    content = "\n".join(parts)
+    return content if len(content) <= max_chars else content[:max_chars].rstrip() + "…"
 
 
 def _noi_dung_voice_theo_job(

@@ -42,6 +42,7 @@ from pydantic import BaseModel, Field
 
 from src.agents.formatting import Block, Segment, as_blocked_transcript
 from src.agents.nodes.analyst import Summary
+from src.services.agent_telemetry_service import invoke_agent_llm
 from src.services.llm import get_structured_llm
 
 logger = logging.getLogger(__name__)
@@ -558,10 +559,10 @@ async def _chon_trong_block(
     )
 
     try:
-        kq: HighlightPicks = (
-            await llm.ainvoke(
-                prompt
-            )
+        kq: HighlightPicks = await invoke_agent_llm(
+            llm,
+            prompt,
+            agent_name="Highlighter",
         )
 
         return kq.picks

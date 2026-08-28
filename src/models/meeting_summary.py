@@ -20,5 +20,6 @@ class LiveMeetingSummaryResponse(BaseModel):
     facts: list[dict[str, Any]] = Field(default_factory=list)
     fact_warnings: list[str] = Field(default_factory=list)
     pipeline_error: str | None = None
+    agent_timings_ms: dict[str, int] = Field(default_factory=dict)
     progress_stage: str | None = None
     progress_pct: int = Field(default=0, ge=0, le=100)

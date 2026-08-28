@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 import uuid
 from pathlib import Path
 
@@ -28,8 +29,9 @@ from src.db.enums import ClaimType, FactSourceType
 from src.db.models import Citation, Fact, Meeting, SummaryItem, User
 from src.db.session import SessionLocal
 from src.models.meeting_summary import LiveMeetingSummaryResponse
-from src.queue import get_queue
+from src.queue import get_queue, get_redis
 from src.services import meeting_service, meeting_transcript_service
+from src.services.agent_telemetry_service import agent_user_context
 from src.services.audio_pipeline_service import PipelinePersistenceTarget, _ghi_ket_qua
 
 logger = get_logger(__name__)
@@ -57,6 +59,46 @@ def _canonical_transcript_in_progress(meeting: Meeting) -> bool:
         "Đang kết nối PhoWhisper",
         "PhoWhisper Modal đang",
     ))
+
+def enqueue_meeting_summary_after_end(
+    user_id: uuid.UUID,
+    meeting_id: uuid.UUID,
+    *,
+    title: str,
+    segment_count: int,
+    start_ms: int,
+    end_ms: int,
+) -> str | None:
+    """Xếp đúng một job Curator -> Analyst sau END, không chặn bước lưu recording."""
+    redis = get_redis()
+    guard_key = f"meeting-summary:auto:{meeting_id}"
+    if not redis.set(guard_key, "queued", nx=True, ex=7 * 24 * 60 * 60):
+        return None
+
+    try:
+        _write_progress(
+            meeting_id,
+            title,
+            status="processing",
+            segment_count=segment_count,
+            start_ms=start_ms,
+            end_ms=end_ms,
+            progress_stage="Đang chờ Curator sửa transcript",
+            progress_pct=50,
+        )
+        job = get_queue().enqueue(
+            _run_summary_job,
+            user_id,
+            meeting_id,
+            True,
+            job_id=f"meeting-summary-auto-{meeting_id}",
+            retry=Retry(max=2, interval=[30, 120]),
+        )
+    except Exception:
+        redis.delete(guard_key)
+        raise
+    return job.id
+
 
 def _summary_path(meeting_id: uuid.UUID) -> Path:
     return SUMMARY_ROOT / str(meeting_id) / "summary.json"
@@ -92,6 +134,7 @@ def _to_response(
         facts=list(data.get("facts") or []),
         fact_warnings=list(data.get("fact_warnings") or []),
         pipeline_error=data.get("pipeline_error"),
+        agent_timings_ms=dict(data.get("agent_timings_ms") or {}),
         progress_stage=data.get("progress_stage"),
         progress_pct=int(data.get("progress_pct") if data.get("progress_pct") is not None else (100 if done else 0)),
     )
@@ -217,7 +260,11 @@ def start_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> Liv
     return get_meeting_summary(db, user, meeting_id)
 
 
-def _run_summary_job(user_id: uuid.UUID, meeting_id: uuid.UUID) -> None:
+def _run_summary_job(
+    user_id: uuid.UUID,
+    meeting_id: uuid.UUID,
+    raise_on_error: bool = False,
+) -> None:
     db = SessionLocal()
     try:
         user = db.get(User, user_id)
@@ -254,7 +301,8 @@ def _run_summary_job(user_id: uuid.UUID, meeting_id: uuid.UUID) -> None:
             meeting.progress_stage = "failed_summary"
             meeting.progress_pct = None
             db.commit()
-        raise
+        if raise_on_error:
+            raise
     finally:
         db.close()
 
@@ -351,7 +399,22 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
         progress_pct=58,
     )
 
+    agent_started = time.perf_counter()
+    agent_done_at: dict[str, float] = {}
+    agent_timings_ms: dict[str, int] = {}
+
     def _on_step(ten_node: str, _anh: dict) -> None:
+        now = time.perf_counter()
+        dependency = {
+            "curator": None,
+            "analyst": "curator",
+            "fact_extractor": "curator",
+            "critic": "analyst",
+            "highlighter": "critic",
+        }.get(ten_node)
+        base = agent_started if dependency is None else agent_done_at.get(dependency, agent_started)
+        agent_timings_ms[ten_node] = round((now - base) * 1000)
+        agent_done_at[ten_node] = now
         pct, stage = _SAU_NODE.get(ten_node, (70, ten_node))
         _write_progress(
             meeting.id,
@@ -365,7 +428,12 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
         )
 
     async def _chay() -> dict:
-        payload = await run_meeting_pipeline(transcript, on_step=_on_step)
+        with agent_user_context(user.id):
+            payload = await run_meeting_pipeline(transcript, on_step=_on_step)
+        payload["agent_timings_ms"] = {
+            **agent_timings_ms,
+            "multi_agent_total": round((time.perf_counter() - agent_started) * 1000),
+        }
         if not payload.get("facts"):
             _write_progress(
                 meeting.id,
@@ -391,6 +459,13 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
     )
     payload = asyncio.run(_chay())
     id_theo_ma = {f"S{i}": row.id for i, row in enumerate(source_rows)}
+    row_theo_ma = {f"S{i}": row for i, row in enumerate(source_rows)}
+    # Curator sửa Segment tại chỗ. Ghi bản sửa về DB để UI và các lần đọc sau
+    # dùng đúng transcript đã được làm sạch, thay vì chỉ dùng tạm trong Analyst.
+    for segment in transcript.segments:
+        row = row_theo_ma.get(segment.id)
+        if row is not None:
+            row.text_cleaned = (segment.text_cleaned or segment.text_raw or "").strip()
     _xoa_ket_qua_meeting(db, meeting.id)
     summary = payload.get("summary") if isinstance(payload.get("summary"), dict) else {}
     overview = summary.get("overview") or payload.get("overview")

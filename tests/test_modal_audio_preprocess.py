@@ -383,3 +383,12 @@ def test_modal_marks_implausibly_long_word_for_recovery() -> None:
     intervals = modal_app._find_recovery_intervals(words, [], [], 192.49)
 
     assert intervals == [(105.02, 113.22)]
+
+
+def test_merge_word_dicts_preserves_probability() -> None:
+    words = modal_app._merge_word_dicts(
+        [{"text": "xin", "start": 0.1, "end": 0.3, "probability": 0.91}],
+        [],
+    )
+
+    assert words[0]["probability"] == pytest.approx(0.91)

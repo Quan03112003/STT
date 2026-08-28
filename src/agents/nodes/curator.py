@@ -31,6 +31,7 @@ from src.agents.formatting import Block, Segment, as_numbered_transcript, batche
 from src.agents.nodes.curator_guard import guard_batch
 from src.agents.nodes.curator_router import load_router_config, route_targets
 from src.config import get_settings
+from src.services.agent_telemetry_service import invoke_agent_llm
 from src.services.llm import get_structured_llm
 from src.services.punctuation import load_glossary
 
@@ -252,7 +253,11 @@ async def _curate_batch_deepseek(batch: list[Segment], attempt: int = 1) -> list
     )
 
     try:
-        result: CuratedBatch | None = await llm.ainvoke(prompt)
+        result: CuratedBatch | None = await invoke_agent_llm(
+            llm,
+            prompt,
+            agent_name="Curator",
+        )
     except Exception as exc:  # lỗi mạng / parse / rate limit
         logger.warning("Curator lô %s lỗi (lần %d): %s", batch[0].id, attempt, exc)
         return await _retry_or_give_up(batch, attempt)

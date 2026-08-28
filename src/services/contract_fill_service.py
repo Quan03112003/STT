@@ -58,6 +58,7 @@ from src.models.contract import PreviewBlock, PreviewPart
 from src.models.voice import CitationItem
 from src.queue import get_queue
 from src.services import meeting_service, meeting_transcript_service
+from src.services.agent_telemetry_service import agent_user_context
 from src.services.minutes_field_resolver import vai_cua_template_field
 from src.services.storage_service import StorageError, get_storage_service
 
@@ -739,9 +740,10 @@ def fill_document_job(filled_document_id: uuid.UUID) -> None:
             mapper = FieldMapper(
                 confidence_threshold=settings.contract_field_confidence_threshold
             )
-            ket_qua = ket_qua + asyncio.run(
-                mapper.dien_cac_truong(truong_can_field_mapper, facts, segments)
-            )
+            with agent_user_context(filled.user_id):
+                ket_qua = ket_qua + asyncio.run(
+                    mapper.dien_cac_truong(truong_can_field_mapper, facts, segments)
+                )
 
         _ghi_ket_qua_dien(db, filled, template_fields, ket_qua)
 

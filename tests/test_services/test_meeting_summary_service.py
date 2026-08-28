@@ -92,6 +92,8 @@ def test_summarize_sap_xep_start_ms_va_luu_json(monkeypatch, tmp_path):
         captured["starts"] = [s.start_ms for s in tr.segments]
         captured["texts"] = [s.text_raw for s in tr.segments]
         captured["source"] = tr.source_type
+        tr.segments[0].text_cleaned = "Nam chốt dùng DeepSeek"
+        tr.segments[1].text_cleaned = "Lan nhận viết tài liệu"
         return {
             "summary": {
                 "overview": "Nhóm chốt DeepSeek, Lan viết docs.",
@@ -129,6 +131,9 @@ def test_summarize_sap_xep_start_ms_va_luu_json(monkeypatch, tmp_path):
     assert captured["starts"] == [0, 5000]
     assert captured["texts"][0].startswith("Nam")
     assert captured["texts"][1].startswith("Lan")
+    cleaned_by_start = {row.start_ms: row.text_cleaned for row in rows}
+    assert cleaned_by_start[0] == "Nam chốt dùng DeepSeek"
+    assert cleaned_by_start[5000] == "Lan nhận viết tài liệu"
     assert (tmp_path / str(meeting.id) / "summary.json").is_file()
 
     again = meeting_summary_service.get_meeting_summary(fake_db, user, meeting.id)

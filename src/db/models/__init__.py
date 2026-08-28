@@ -4,6 +4,7 @@ QUAN TRỌNG: Alembic `--autogenerate` chỉ thấy bảng nào đã được im
 Thêm model mới → nhớ khai báo ở đây.
 """
 
+from src.db.models.agent_telemetry import AgentInvocation
 from src.db.models.ai_memory import Citation, Fact, SummaryItem, UserProfile
 from src.db.models.audio import AudioHighlight, AudioJob, TranscriptSegment
 from src.db.models.chat import Conversation, ConversationMember, Message, MessageSummary
@@ -53,4 +54,5 @@ __all__ = [
     "Person",
     # Vận hành
     "UsageLog",
+    "AgentInvocation",
 ]

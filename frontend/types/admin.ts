@@ -14,6 +14,34 @@ export interface AdminUser {
   createdAt: string;
 }
 
+export interface AdminUserAgentActivity {
+  key: string;
+  label: string;
+  callCount: number;
+  failedCount: number;
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  lastUsedAt: string | null;
+}
+
+export interface AdminUserActivity {
+  userId: string;
+  fullName: string;
+  email: string;
+  totalFiles: number;
+  totalStorageBytes: number;
+  meetingsHosted: number;
+  meetingsJoined: number;
+  totalMeetings: number;
+  totalAgentCalls: number;
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  totalTokens: number;
+  lastActiveAt: string | null;
+  agentUsage: AdminUserAgentActivity[];
+}
+
 export interface ManagedFile {
   id: string;
   name: string;
@@ -47,6 +75,25 @@ export interface AdminUploadPoint {
   count: number;
 }
 
+export interface AdminUserActivityPoint {
+  date: string;
+  newUsers: number;
+  activeUsers: number;
+}
+
+export interface AdminFeatureUsage {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface AdminAgentUsage {
+  key: string;
+  label: string;
+  count: number;
+  failedCount: number;
+}
+
 export interface AdminRecentActivity {
   id: string;
   fileName: string;
@@ -65,5 +112,11 @@ export interface AdminDashboardData {
   pendingJobs: number;
   averageProcessingSec: number;
   uploads7d: AdminUploadPoint[];
+  userActivity14d: AdminUserActivityPoint[];
+  featureUsage: AdminFeatureUsage[];
+  activeUsers7d: number;
+  totalAgents: number;
+  totalAgentCalls: number;
+  agentUsage: AdminAgentUsage[];
   recentActivity: AdminRecentActivity[];
 }

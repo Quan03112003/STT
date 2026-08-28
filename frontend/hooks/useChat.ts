@@ -14,9 +14,11 @@ import type { ChatMessage, ChatTurn, Message } from "@/types/chat";
 
 export function useChat(opts?: {
   jobId?: string | null;
+  meetingId?: string | null;
   conversationId?: string | null;
 }) {
   const jobId = opts?.jobId ?? null;
+  const meetingId = opts?.meetingId ?? null;
   const conversationId = opts?.conversationId ?? null;
   const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -26,7 +28,7 @@ export function useChat(opts?: {
   useEffect(() => {
     setMessages([]);
     setError(null);
-  }, [jobId, conversationId]);
+  }, [jobId, meetingId, conversationId]);
 
   /**
    * Các lượt của CHÍNH panel này để gửi kèm cho QueryRewriter giải đại từ.
@@ -78,6 +80,7 @@ export function useChat(opts?: {
     try {
       const data = await api.sendChat(text, {
         jobId: jobId ?? undefined,
+        meetingId: meetingId ?? undefined,
         conversationId: conversationId ?? undefined,
         history,
       });
@@ -106,7 +109,7 @@ export function useChat(opts?: {
     } finally {
       setIsLoading(false);
     }
-  }, [jobId, conversationId]);
+  }, [jobId, meetingId, conversationId]);
 
   return { messages, isLoading, error, sendMessage };
 }

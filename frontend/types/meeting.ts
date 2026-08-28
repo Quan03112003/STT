@@ -25,6 +25,7 @@ export type MeetingDetail = {
   id: string;
   title: string;
   room_name: string;
+  mode: "online" | "offline" | string;
   status: "scheduled" | "live" | "ended" | string;
   host_id: string;
   has_password: boolean;
@@ -42,6 +43,7 @@ export type MeetingSummary = {
   id: string;
   title: string;
   room_name: string;
+  mode: "online" | "offline" | string;
   status: string;
   is_host: boolean;
   has_transcript: boolean;
@@ -108,6 +110,16 @@ export type MeetingTranscript = {
   progress_pct: number | null;
   speakers: MeetingTranscriptSpeaker[];
   blocks: MeetingTranscriptBlock[];
+};
+
+export type OfflineLiveTranscript = {
+  meeting_id: string;
+  status: "live" | "ready" | string;
+  last_received_sequence: number;
+  last_processed_sequence: number;
+  lag_chunks: number;
+  last_error: string | null;
+  segments: Array<{ start_ms: number; end_ms: number; speaker_label: string; text: string }>;
 };
 
 export type LiveMeetingSummary = {

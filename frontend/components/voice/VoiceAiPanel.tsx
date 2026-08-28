@@ -1128,7 +1128,14 @@ export function VoiceAiPanel({
 
 
         {active?.kind === "meeting" && (
-          <MeetingSourcePanel key={active.meeting.id} meeting={active.meeting} />
+          <MeetingSourcePanel
+            key={active.meeting.id}
+            meeting={active.meeting}
+            expanded={moRongKetQua}
+            onToggleExpanded={() => setMoRongKetQua((current) => !current)}
+            chatOpen={chatOpen}
+            onCloseChat={() => setChatOpen(false)}
+          />
         )}
 
         {active?.kind === "audio_job" && job && (
@@ -2212,7 +2219,7 @@ export function VoiceAiPanel({
           FLOATING CHATBOT
       =================================================== */}
 
-      {active?.kind === "audio_job" && job && (
+      {active && (active.kind === "meeting" || (active.kind === "audio_job" && job)) && (
         <button
           type="button"
           className={`file-chat-floating-button ${chatOpen ? "active" : ""}`}

@@ -23,6 +23,7 @@ from src.db.session import SessionLocal
 from src.models.common import ErrorResponse
 from src.models.meeting import (
     CreateMeetingRequest,
+    CreateOfflineMeetingRequest,
     IngestMeetingTranscriptRequest,
     JoinMeetingRequest,
     LiveKitTokenResponse,
@@ -32,18 +33,26 @@ from src.models.meeting import (
     MeetingSpeakerRecordingItem,
     MeetingSummaryResponse,
     MeetingTranscriptResponse,
+    OfflineLiveTranscriptResponse,
     SendMeetingInviteRequest,
     SendMeetingMessageRequest,
     UpdateMeetingMediaRequest,
 )
 from src.queue import get_queue
-from src.services import livekit_service, meeting_service, meeting_speaker_service, meeting_transcript_service
+from src.services import (
+    livekit_service,
+    meeting_service,
+    meeting_speaker_service,
+    meeting_transcript_service,
+    offline_meeting_stream_service,
+)
 from src.services.meeting_finalization_service import finalize_meeting_job
 from src.services.meeting_live_transcription_service import (
     persist_live_pcm_window,
     transcribe_pcm_audio_window,
     validate_live_transcription_upload,
 )
+from src.services.stt_modal import prewarm_stt_modal
 
 router = APIRouter(prefix="/meetings", tags=["Meetings"])
 
@@ -129,6 +138,79 @@ def list_meetings(
 )
 def create_meeting(payload: CreateMeetingRequest, db: DbSession, user: CurrentUser) -> MeetingResponse:
     return meeting_service.create_meeting(db, user, payload.title, payload.password)
+
+
+@router.post("/offline", response_model=MeetingResponse, status_code=status.HTTP_201_CREATED)
+def create_offline_meeting(
+    payload: CreateOfflineMeetingRequest, db: DbSession, user: CurrentUser
+) -> MeetingResponse:
+    """Plan B: một laptop/microphone chung, không tạo phòng LiveKit."""
+    return offline_meeting_stream_service.create_offline_meeting(db, user, payload.title)
+
+
+@router.post("/offline/prewarm")
+def prewarm_offline_stt(user: CurrentUser) -> dict[str, str]:
+    """Start PhoWhisper before recording to reduce first-window cold start."""
+    _ = user
+    return {"call_id": prewarm_stt_modal()}
+
+
+@router.post("/{meeting_id}/offline/recording-chunk", status_code=status.HTTP_204_NO_CONTENT)
+async def upload_offline_recording_chunk(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    sequence: int = Query(..., ge=0),
+    audio: UploadFile = File(..., description="MediaRecorder archive chunk"),
+) -> None:
+    """Durable branch: ACK chỉ sau khi chunk archive đã ghi xuống disk."""
+    offline_meeting_stream_service.ingest_recording_chunk(
+        db, user, meeting_id, sequence=sequence, payload=await audio.read()
+    )
+
+
+@router.post("/{meeting_id}/offline/pcm", status_code=status.HTTP_202_ACCEPTED)
+async def upload_offline_pcm_chunk(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    sequence: int = Query(..., ge=0),
+    start_ms: int = Query(..., ge=0),
+    end_ms: int = Query(..., ge=0),
+    sample_rate: int = Query(..., ge=8000, le=48000),
+    audio: UploadFile = File(..., description="float32 mono PCM"),
+) -> dict[str, str]:
+    """AI branch: transport chunk vào Redis Stream, consumer STT/DIA xử lý sau."""
+    stream_id = offline_meeting_stream_service.ingest_pcm_chunk(
+        db,
+        user,
+        meeting_id,
+        sequence=sequence,
+        start_ms=start_ms,
+        end_ms=end_ms,
+        sample_rate=sample_rate,
+        pcm=await audio.read(),
+    )
+    return {"stream_id": stream_id}
+
+
+@router.post("/{meeting_id}/offline/end", response_model=MeetingResponse)
+def end_offline_meeting(
+    meeting_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+    final_sequence: int = Query(..., ge=-1),
+) -> MeetingResponse:
+    return offline_meeting_stream_service.request_end(
+        db, user, meeting_id, final_sequence=final_sequence
+    )
+
+
+@router.get("/{meeting_id}/offline/live-transcript", response_model=OfflineLiveTranscriptResponse)
+def get_offline_live_transcript(
+    meeting_id: uuid.UUID, db: DbSession, user: CurrentUser
+) -> OfflineLiveTranscriptResponse:
+    return offline_meeting_stream_service.get_live_transcript(db, user, meeting_id)
 
 
 @router.post(

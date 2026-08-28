@@ -98,6 +98,27 @@ export function AdminDashboard() {
     };
   }, [data]);
 
+  const userChartMax = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...(data?.userActivity14d ?? []).flatMap((item) => [
+          item.newUsers,
+          item.activeUsers,
+        ]),
+      ),
+    [data],
+  );
+
+  const featureMax = Math.max(
+    1,
+    ...(data?.featureUsage ?? []).map((item) => item.count),
+  );
+  const agentMax = Math.max(
+    1,
+    ...(data?.agentUsage ?? []).map((item) => item.count),
+  );
+
   if (!data) {
     return (
       <div>
@@ -252,6 +273,132 @@ export function AdminDashboard() {
             </p>
           </div>
         </aside>
+      </section>
+
+      <section className="admin-insights-grid">
+        <div className="panel user-activity-panel">
+          <div className="panel-head">
+            <div>
+              <span className="eyebrow">USER MONITORING</span>
+              <h3>Người dùng mới &amp; hoạt động</h3>
+            </div>
+            <span>14 ngày gần nhất</span>
+          </div>
+
+          <div className="chart-legend" aria-label="Chú thích biểu đồ">
+            <span><i className="new-user-color" /> Người dùng mới</span>
+            <span><i className="active-user-color" /> Đang hoạt động</span>
+          </div>
+
+          <div
+            className="user-bar-chart"
+            role="img"
+            aria-label="Biểu đồ cột người dùng mới và người dùng hoạt động theo ngày"
+          >
+            {data.userActivity14d.map((point) => (
+              <div className="user-bar-column" key={point.date}>
+                <div className="user-bar-values">
+                  <span
+                    className="user-bar new-user-bar"
+                    style={{
+                      height: `${Math.max(3, (point.newUsers / userChartMax) * 100)}%`,
+                    }}
+                    title={`${point.newUsers} người dùng mới`}
+                  >
+                    {point.newUsers > 0 && <b>{point.newUsers}</b>}
+                  </span>
+                  <span
+                    className="user-bar active-user-bar"
+                    style={{
+                      height: `${Math.max(3, (point.activeUsers / userChartMax) * 100)}%`,
+                    }}
+                    title={`${point.activeUsers} người dùng hoạt động`}
+                  >
+                    {point.activeUsers > 0 && <b>{point.activeUsers}</b>}
+                  </span>
+                </div>
+                <small>
+                  {new Date(`${point.date}T00:00:00`).toLocaleDateString(
+                    "vi-VN",
+                    { day: "2-digit", month: "2-digit" },
+                  )}
+                </small>
+              </div>
+            ))}
+          </div>
+
+          <p className="chart-note">
+            <b>{data.activeUsers7d.toLocaleString("vi-VN")}</b> tài khoản
+            duy nhất có hoạt động trong 7 ngày qua.
+          </p>
+        </div>
+
+        <aside className="panel feature-usage-panel">
+          <div className="panel-head">
+            <div>
+              <span className="eyebrow">FEATURE ADOPTION</span>
+              <h3>Tính năng dùng nhiều nhất</h3>
+            </div>
+          </div>
+
+          <div className="feature-ranking">
+            {data.featureUsage.map((feature, index) => (
+              <div className="feature-rank" key={feature.key}>
+                <span className="feature-rank-index">{index + 1}</span>
+                <div>
+                  <p>
+                    <b>{feature.label}</b>
+                    <span>{feature.count.toLocaleString("vi-VN")} lượt</span>
+                  </p>
+                  <div className="feature-progress">
+                    <span
+                      style={{ width: `${(feature.count / featureMax) * 100}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </aside>
+      </section>
+
+      <section className="panel agent-usage-panel">
+        <div className="panel-head">
+          <div>
+            <span className="eyebrow">AGENT OPERATIONS</span>
+            <h3>Thống kê hệ thống Agent</h3>
+          </div>
+          <div className="agent-totals">
+            <span><b>{data.totalAgents}</b> agent</span>
+            <span><b>{data.totalAgentCalls.toLocaleString("vi-VN")}</b> lượt gọi</span>
+          </div>
+        </div>
+
+        <div className="agent-ranking">
+          {data.agentUsage.map((agent, index) => (
+            <article className="agent-rank" key={agent.key}>
+              <span className="agent-rank-index">{index + 1}</span>
+              <div>
+                <p>
+                  <b>{agent.label}</b>
+                  <span>
+                    {agent.count.toLocaleString("vi-VN")} lượt
+                    {agent.failedCount > 0 && (
+                      <em> · {agent.failedCount} lỗi</em>
+                    )}
+                  </span>
+                </p>
+                <div className="agent-progress">
+                  <span style={{ width: `${(agent.count / agentMax) * 100}%` }} />
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+        <p className="agent-telemetry-note">
+          Mỗi lượt là một request thực tế từ agent tới LLM provider; các lần retry
+          được tính riêng.
+        </p>
       </section>
 
       <section className="panel">
