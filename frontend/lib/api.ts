@@ -800,12 +800,14 @@ sendVoiceMessage: async (
       method: "POST",
     }),
 
-  listMeetings: async (params?: { q?: string; recordings_only?: boolean }) => {
+  listMeetings: async (params?: { q?: string; recordings_only?: boolean; signal?: AbortSignal }) => {
     const query = new URLSearchParams();
     if (params?.q?.trim()) query.set("q", params.q.trim());
     if (params?.recordings_only) query.set("recordings_only", "true");
     const qs = query.toString();
-    return apiFetch<MeetingSummary[]>(qs ? `/api/v1/meetings?${qs}` : "/api/v1/meetings");
+    return apiFetch<MeetingSummary[]>(qs ? `/api/v1/meetings?${qs}` : "/api/v1/meetings", {
+      signal: params?.signal,
+    });
   },
   createMeeting: async (payload: { title?: string; password?: string }) =>
     apiFetch<MeetingDetail>("/api/v1/meetings", { method: "POST", body: JSON.stringify(payload) }),
@@ -835,6 +837,8 @@ sendVoiceMessage: async (
     apiFetch<LiveKitToken>(`/api/v1/meetings/${id}/livekit-token`),
   getMeetingTranscript: async (id: string) =>
     apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript`),
+  getMeetingRecordingBlob: async (id: string) =>
+    apiFetchBlob(`/api/v1/meetings/${id}/recording`),
   /** Gửi PCM mix theo cửa sổ ngắn để transcript xuất hiện ngay khi đang họp. */
   uploadLiveMeetingPcm: async (
     id: string,
@@ -897,6 +901,15 @@ sendVoiceMessage: async (
       `/api/v1/meetings/${id}/stream/recording-finalize`,
       { method: "POST" },
     ),
+  /** Hâm nóng container QueryRewriter trên Modal khi người dùng MỞ khung chat AI.
+   *  Cố ý nuốt lỗi: đây là tối ưu độ trễ, hỏng thì chat vẫn chạy như cũ. */
+  prewarmRewriter: async () => {
+    try {
+      await apiFetch<{ status: string }>("/api/v1/chat/prewarm", { method: "POST" });
+    } catch {
+      /* im lặng */
+    }
+  },
   getMeetingSummary: async (id: string) =>
     apiFetch<LiveMeetingSummary>(`/api/v1/meetings/${id}/summary`),
   runMeetingSummary: async (id: string) =>

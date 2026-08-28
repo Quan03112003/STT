@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 import { Icon } from "@/components/ui/Icon";
 import { useAudioSnippet } from "@/hooks/useAudioSnippet";
 import { useChat } from "@/hooks/useChat";
+import { api } from "@/lib/api";
 import { formatDuration } from "@/lib/utils";
 
 import type { FactHit } from "@/types/chat";
@@ -49,6 +50,12 @@ export function FileJobChat({
     new Map(),
   );
   const revealedAssistantIdRef = useRef<string | null>(null);
+
+  // Mở khung chat theo file = sắp có câu hỏi về file đó. Đánh thức container Modal
+  // trước để câu hỏi đầu tiên không phải chờ cold start. Server tự chặn gọi dồn.
+  useEffect(() => {
+    void api.prewarmRewriter();
+  }, []);
 
   /**
    * Xem giải thích đầy đủ ở `components/chat/MessageList.tsx` — cùng một lỗi:

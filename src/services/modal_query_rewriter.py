@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+import time
 from typing import Any
 
 from src.config import get_settings
@@ -58,6 +60,67 @@ def _lay_lop_rewriter() -> Any:
             "(`modal profile list`) rồi deploy: modal deploy deploy/modal_query_rewriter.py"
         ) from exc
     return _lop_cache
+
+
+# ---------------------------------------------------------------------------
+# KHỞI ĐỘNG ẤM — trả tiền cold start TRƯỚC khi người dùng hỏi
+# ---------------------------------------------------------------------------
+
+# Container ngủ sau `scaledown_window` (300s). Câu hỏi đầu tiên sau đó phải chờ nạp
+# Qwen 7B 4-bit — đo thật ~30-60s. Nhưng ta BIẾT TRƯỚC vài giây "sắp có người hỏi":
+# vừa tóm tắt xong một file, hoặc vừa mở khung chat. Gọi trước ở đúng hai lúc đó thì
+# lúc người dùng gõ xong câu hỏi, model đã sẵn sàng.
+_KHOANG_CACH_TOI_THIEU_S = 120.0
+_lan_cuoi = 0.0
+_khoa = threading.Lock()
+
+
+def _nen_ham_nong() -> bool:
+    """Chỉ hâm khi Modal thật sự nằm trên đường chạy, và không hâm dồn dập.
+
+    Chặn theo thời gian vì mỗi lần gọi là dựng một container GPU. Người dùng mở đi mở
+    lại khung chat 10 lần trong một phút không được biến thành 10 lần thuê GPU.
+    """
+    global _lan_cuoi
+    settings = get_settings()
+    dung_modal = settings.query_rewriter_backend == "modal" or settings.query_rewriter_compare
+    if not dung_modal:
+        return False
+    with _khoa:
+        bay_gio = time.monotonic()
+        if bay_gio - _lan_cuoi < _KHOANG_CACH_TOI_THIEU_S:
+            return False
+        _lan_cuoi = bay_gio
+        return True
+
+
+def prewarm_modal(ly_do: str = "") -> None:
+    """Đánh thức container QueryRewriter, KHÔNG chặn và KHÔNG bao giờ ném lỗi.
+
+    Gọi được từ cả code đồng bộ (RQ worker) lẫn async (endpoint FastAPI): toàn bộ phần
+    đi mạng nằm trong một thread nền, nên chỗ gọi trả về ngay lập tức.
+
+    Hâm hỏng thì im lặng bỏ qua — đây là tối ưu độ trễ, không phải tính năng. Người dùng
+    vẫn hỏi được, chỉ là phải chờ cold start như trước.
+    """
+    if not _nen_ham_nong():
+        return
+
+    def _chay() -> None:
+        try:
+            lop = _lay_lop_rewriter()
+            lop().health.spawn()  # spawn: đặt lịch chạy rồi trả về ngay, không đợi kết quả
+            logger.info("QueryRewriter | đã hâm nóng container Modal (%s)", ly_do or "không rõ")
+        except Exception as exc:
+            logger.debug("QueryRewriter | hâm nóng thất bại, bỏ qua: %s", exc)
+
+    threading.Thread(target=_chay, name="prewarm-query-rewriter", daemon=True).start()
+
+
+def reset_prewarm_throttle() -> None:
+    """Cho test: quên mốc hâm nóng lần cuối."""
+    global _lan_cuoi
+    _lan_cuoi = 0.0
 
 
 async def rewrite_query_modal(message: str, history: str = "") -> str:

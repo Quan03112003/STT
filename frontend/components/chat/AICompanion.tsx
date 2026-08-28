@@ -40,6 +40,13 @@ export function AICompanion({
   const [activeTab, setActiveTab] = useState<"summary" | "transcript">("summary");
   const [refreshToken, setRefreshToken] = useState(0);
 
+  // Mở khung chat = tín hiệu sớm "sắp có câu hỏi". Đánh thức container Modal ngay để
+  // người dùng không phải chờ cold start (~30-60s nạp Qwen 7B) ở câu hỏi đầu tiên.
+  // Chạy đúng một lần khi mount; phía server đã tự chặn gọi dồn trong 2 phút.
+  useEffect(() => {
+    void api.prewarmRewriter();
+  }, []);
+
   useEffect(() => {
     setQuestion("");
     setActiveTab("summary");

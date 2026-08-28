@@ -764,6 +764,13 @@ def _chay_mot_giai_doan(
         job.completed_at = datetime.now(UTC)
         db.commit()
 
+        # Tóm tắt xong gần như luôn kéo theo người dùng mở chat hỏi về file vừa xử lý.
+        # Đánh thức container QueryRewriter ngay từ đây để họ không phải chờ cold start
+        # (~30-60s nạp Qwen 7B). Không chặn, không ném lỗi — xem `prewarm_modal`.
+        from src.services.modal_query_rewriter import prewarm_modal
+
+        prewarm_modal(f"xong audio_job {job_id}")
+
     except Exception as exc:
         db.rollback()
         logger.exception("Bước %s của audio_job %s thất bại", ten, job_id)

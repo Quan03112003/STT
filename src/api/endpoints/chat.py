@@ -176,6 +176,28 @@ def create_conversation(
     )
 
 
+@router.post(
+    "/prewarm",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Hâm nóng trước container QueryRewriter trên Modal",
+)
+def prewarm_rewriter(user: CurrentUser) -> dict:
+    """Gọi khi người dùng MỞ khung chat AI, trước lúc họ kịp gõ câu hỏi.
+
+    Container Modal ngủ sau 5 phút không dùng, và câu hỏi đầu tiên sau đó phải chờ nạp
+    Qwen 7B (~30-60s). Mở khung chat là tín hiệu sớm đáng tin: gần như luôn có câu hỏi
+    theo sau, và người dùng còn mất vài giây gõ — đủ để model kịp sẵn sàng.
+
+    Trả 202 ngay lập tức, KHÔNG chờ container lên. Hâm hỏng cũng không báo lỗi: đây là
+    tối ưu độ trễ, hỏng thì chat vẫn chạy như cũ. Bên trong đã tự chặn gọi dồn (2 phút)
+    nên bấm đóng/mở liên tục không biến thành nhiều lần thuê GPU.
+    """
+    from src.services.modal_query_rewriter import prewarm_modal
+
+    prewarm_modal("mở khung chat AI")
+    return {"status": "accepted"}
+
+
 @router.get(
     "/conversations/{conversation_id}/members",
     response_model=ConversationMembersResponse,

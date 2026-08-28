@@ -131,7 +131,7 @@ def main() -> int:
 
     chay("p034-curator-qwen (L4) — health + curate", curator, chi_chay)
     chay("p034-templateparser-v5 (T4) — health + predict", tpv5, chi_chay)
-    chay("p034-query-rewriter (L4) — health + rewrite", qr, chi_chay)
+    chay("p034-query-rewriter (T4) — health + rewrite", qr, chi_chay)
     chay("p034-embed — encode", embed, chi_chay)
     chay("p034-libreoffice — docx→pdf", libre, chi_chay)
     if not args.skip_stt:
