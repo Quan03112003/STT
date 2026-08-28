@@ -65,6 +65,7 @@ from src.models.chat import (
     MessageResponse,
     RewriteVariantResponse,
     SendMessageRequest,
+    SourceCard,
     VoiceMessageInsightResponse,
     VoiceSummaryItem,
 )
@@ -203,6 +204,7 @@ async def _handle_rag_chat(
             response=KHONG_CO_FACT_FILE if job_id is not None else KHONG_CO_FACT,
             analysis=analysis,
             citations=[],
+            sources=[],
             rewrite_variants=rewrite_variants,
             rewrite_history=history,
         )
@@ -227,6 +229,9 @@ async def _handle_rag_chat(
         response=response,
         analysis=analysis,
         citations=citations,
+        # `citations` giữ NGUYÊN đủ fact (RAG vẫn dùng F1/F2/F3); `sources` là cùng bằng
+        # chứng đó đã gom lại để hiển thị, không có fact nào bị bỏ đi.
+        sources=gom_nguon_bang_chung(citations, citation_theo_fact),
         rewrite_variants=rewrite_variants,
         rewrite_history=history,
     )
@@ -1141,9 +1146,78 @@ def _lay_citation_theo_fact(db: Session, fact_ids: list[uuid.UUID]) -> dict[uuid
                 text_raw=goc_theo_doan.get(row.source_id),
                 start_ms=row.start_ms,
                 end_ms=row.end_ms,
+                source_type=row.source_type,
+                source_id=row.source_id,
             )
         )
     return ket_qua
+
+
+def gom_nguon_bang_chung(hits, citation_theo_fact: dict[uuid.UUID, list[CitationItem]]) -> list[SourceCard]:
+    """Gom citation của NHIỀU fact thành danh sách vị trí bằng chứng DUY NHẤT.
+
+    Khoá gom là `(source_type, source_id)` — danh tính bản ghi nguồn. Cố ý KHÔNG dùng:
+
+    - nội dung/độ giống nhau của text: hai lượt nói khác nhau có thể trùng chữ;
+    - mốc hiển thị MM:SS: 06:13,050 và 06:13,850 cùng hiện "06:13" nhưng là hai đoạn khác.
+
+    Citation không có `source_id` (bản ghi cũ) được giữ RIÊNG từng cái thay vì gộp chung vào
+    một rổ — thà hiện thừa thẻ còn hơn nhập nhằng hai bằng chứng thật thành một.
+    """
+    theo_nguon: dict[tuple, dict] = {}
+    for thu_tu, hit in enumerate(hits):
+        for vi_tri, citation in enumerate(citation_theo_fact.get(hit.id, [])):
+            if citation.source_id is not None:
+                khoa = (citation.source_type, citation.source_id)
+            else:
+                khoa = ("__khong_co_nguon__", hit.id, vi_tri)
+
+            nhom = theo_nguon.get(khoa)
+            if nhom is None:
+                theo_nguon[khoa] = {
+                    "source_type": citation.source_type,
+                    "source_id": citation.source_id,
+                    "type": hit.type,
+                    "quote": citation.quote,
+                    "text_raw": citation.text_raw,
+                    "start_ms": citation.start_ms,
+                    "end_ms": citation.end_ms,
+                    "audio_job_id": getattr(hit, "audio_job_id", None),
+                    "fact_ids": [hit.id],
+                    "thu_tu": thu_tu,
+                }
+                continue
+
+            # Cùng một nguồn nhưng các fact trích khoảng lệch nhau đôi chút -> lấy HỢP tối
+            # thiểu, đủ nghe trọn bằng chứng mà không phát lan sang đoạn khác.
+            nhom["start_ms"] = min(nhom["start_ms"], citation.start_ms)
+            nhom["end_ms"] = max(nhom["end_ms"], citation.end_ms)
+            if nhom["text_raw"] is None:
+                nhom["text_raw"] = citation.text_raw
+            if hit.id not in nhom["fact_ids"]:
+                nhom["fact_ids"].append(hit.id)
+            if nhom["audio_job_id"] is None:
+                nhom["audio_job_id"] = getattr(hit, "audio_job_id", None)
+
+    return [
+        SourceCard(
+            source_type=nhom["source_type"],
+            source_id=nhom["source_id"],
+            type=nhom["type"],
+            # Ưu tiên lời nói GỐC: thẻ này đại diện cho NGUỒN, không phải cho câu fact do LLM
+            # diễn đạt lại. Không có text gốc thì mới lùi về `quote`.
+            quote=(nhom["text_raw"] or nhom["quote"]),
+            text_raw=nhom["text_raw"],
+            start_ms=nhom["start_ms"],
+            end_ms=nhom["end_ms"],
+            audio_job_id=nhom["audio_job_id"],
+            fact_ids=nhom["fact_ids"],
+        )
+        for nhom in sorted(
+            theo_nguon.values(),
+            key=lambda n: (n["start_ms"], n["end_ms"], n["thu_tu"]),
+        )
+    ]
 
 
 def _get_group_conversation_for_user(db: Session, user_id: uuid.UUID, conversation_id: uuid.UUID) -> Conversation:

@@ -35,11 +35,32 @@ export interface FactHit {
   citations?: CitationItem[];
 }
 
+/**
+ * MỘT vị trí bằng chứng duy nhất trong file — khớp `SourceCard` ở src/models/chat.py.
+ *
+ * Khác `FactHit`: nhiều fact có thể cùng trích một đoạn transcript, nên số thẻ nguồn
+ * thường ÍT HƠN số fact. Panel "Nguồn trong file" phải render mảng này, không render
+ * `citations` — render theo fact là lý do cùng một đoạn ghi âm hiện lặp lại nhiều lần.
+ */
+export interface SourceCard {
+  source_type?: string | null;
+  source_id?: string | null;
+  type: string;
+  quote: string;
+  text_raw?: string | null;
+  start_ms: number;
+  end_ms: number;
+  audio_job_id?: string | null;
+  /** Các fact cùng dựa trên bằng chứng này — không fact nào bị mất khi gom thẻ. */
+  fact_ids?: string[];
+}
+
 /** Khớp với `ChatResponse` trong src/models/chat.py */
 export interface ChatResponse {
   response: string;
   analysis: string;
   citations?: FactHit[];
+  sources?: SourceCard[];
 }
 
 export interface ConversationParticipant {
@@ -74,6 +95,7 @@ export interface ChatMessage {
   type: "text" | "voice";
   content: string | null;
   citations?: FactHit[];
+  sources?: SourceCard[];
 
   /**
    * URL tạm thời do backend tạo từ Cloudflare R2.

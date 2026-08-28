@@ -122,6 +122,11 @@ export interface CitationItem {
   text_raw?: string | null;
   start_ms: number;
   end_ms: number;
+  source_type?: string | null;
+  /** DANH TÍNH ỔN ĐỊNH của bằng chứng (vd id đoạn transcript). Nhiều fact cùng trích một
+   *  đoạn sẽ dùng chung giá trị này — đây là khoá để gom thẻ nguồn, KHÔNG dùng nội dung
+   *  hay mốc MM:SS. Null với bản ghi cũ. */
+  source_id?: string | null;
 }
 
 

@@ -341,6 +341,19 @@ class CitationItem(BaseModel):
     )
     start_ms: int
     end_ms: int
+    source_type: str | None = Field(
+        default=None,
+        description="Loại nguồn bằng chứng ('transcript_segment'...) — xem bảng `citations`.",
+    )
+    source_id: uuid.UUID | None = Field(
+        default=None,
+        description=(
+            "ID BẢN GHI NGUỒN (vd `transcript_segments.id`). Đây là DANH TÍNH ỔN ĐỊNH của "
+            "bằng chứng: nhiều fact khác nhau cùng trích một đoạn transcript sẽ dùng chung "
+            "`source_id`, nhờ đó gom được thành MỘT thẻ nguồn thay vì lặp lại một đoạn ghi âm. "
+            "None với bản ghi cũ chưa kèm nguồn."
+        ),
+    )
 
 
 class SummaryItemResponse(BaseModel):

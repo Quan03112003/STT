@@ -11,7 +11,7 @@ import { useChat } from "@/hooks/useChat";
 import { api } from "@/lib/api";
 import { formatDuration } from "@/lib/utils";
 
-import type { FactHit } from "@/types/chat";
+import type { ChatMessage, SourceCard } from "@/types/chat";
 
 type Props = {
   jobId?: string;
@@ -25,15 +25,50 @@ type Props = {
  * Một fact chỉ có một nút nghe lại ok.
  * Khoảng phát = citation sớm nhất -> citation muộn nhất.
  */
-function khoangPhat(hit: FactHit): { startMs: number; endMs: number } | null {
-  if (!hit.audio_job_id || !hit.citations || hit.citations.length === 0) {
-    return null;
-  }
+function khoangPhat(nguon: SourceCard): { startMs: number; endMs: number } | null {
+  if (!nguon.audio_job_id) return null;
+  return { startMs: nguon.start_ms, endMs: nguon.end_ms };
+}
 
-  const startMs = Math.min(...hit.citations.map((citation) => citation.start_ms));
-  const endMs = Math.max(...hit.citations.map((citation) => citation.end_ms));
+/**
+ * Danh sách thẻ nguồn để hiển thị.
+ *
+ * Backend đã gom sẵn theo danh tính bản ghi nguồn (`sources`). Chỗ này chỉ lo đường LÙI cho
+ * tin nhắn cũ trong phiên hoặc backend chưa cập nhật: dựng thẻ từ `citations` rồi khử trùng
+ * theo `source_id`. Khử ở FE là lớp phòng thủ, KHÔNG phải chỗ sửa lỗi chính — bản ghi thiếu
+ * `source_id` được giữ riêng từng cái thay vì gộp bừa vào một thẻ.
+ */
+function nguonHienThi(message: ChatMessage): SourceCard[] {
+  if (message.sources && message.sources.length > 0) return message.sources;
+  if (!message.citations) return [];
 
-  return { startMs, endMs };
+  const theoNguon = new Map<string, SourceCard>();
+  message.citations.forEach((hit, thuTuFact) => {
+    (hit.citations ?? []).forEach((citation, viTri) => {
+      const khoa = citation.source_id
+        ? `${citation.source_type ?? ""}:${citation.source_id}`
+        : `__khong_co_nguon__:${thuTuFact}:${viTri}`;
+      const daCo = theoNguon.get(khoa);
+      if (!daCo) {
+        theoNguon.set(khoa, {
+          source_type: citation.source_type ?? null,
+          source_id: citation.source_id ?? null,
+          type: hit.type,
+          quote: citation.text_raw || citation.quote,
+          text_raw: citation.text_raw ?? null,
+          start_ms: citation.start_ms,
+          end_ms: citation.end_ms,
+          audio_job_id: hit.audio_job_id ?? null,
+          fact_ids: [hit.id],
+        });
+        return;
+      }
+      daCo.start_ms = Math.min(daCo.start_ms, citation.start_ms);
+      daCo.end_ms = Math.max(daCo.end_ms, citation.end_ms);
+      if (!daCo.fact_ids?.includes(hit.id)) daCo.fact_ids?.push(hit.id);
+    });
+  });
+  return Array.from(theoNguon.values()).sort((a, b) => a.start_ms - b.start_ms);
 }
 
 export function FileJobChat({
@@ -349,7 +384,7 @@ export function FileJobChat({
                     </div>
                   )}
 
-                  {!isUser && message.citations && message.citations.length > 0 ? (
+                  {!isUser && nguonHienThi(message).length > 0 ? (
                     <div className="file-chat-citations">
                       <div className="file-chat-citations-title">
                         <Icon name="files" size={13} />
@@ -357,8 +392,11 @@ export function FileJobChat({
                       </div>
 
                       <ul>
-                        {message.citations.map((citation, index) => {
-                          const doan = khoangPhat(citation);
+                        {/* Đánh số lại theo THẺ NGUỒN. Số cũ là số thứ tự fact, mà nhiều fact
+                            dùng chung một nguồn -> đánh số theo fact sẽ nhảy cóc và gợi ý sai
+                            rằng đây là những bằng chứng khác nhau. */}
+                        {nguonHienThi(message).map((nguon, index) => {
+                          const doan = khoangPhat(nguon);
                           const dangPhatDung =
                             doan !== null &&
                             doanDangPhat !== null &&
@@ -366,15 +404,23 @@ export function FileJobChat({
                             doanDangPhat.endMs === doan.endMs;
 
                           return (
-                            <li key={citation.id} className="file-chat-citation">
+                            <li
+                              key={nguon.source_id ?? `${nguon.start_ms}-${nguon.end_ms}-${index}`}
+                              className="file-chat-citation"
+                            >
                               <div className="file-chat-citation-content">
                                 <span className="file-chat-citation-number">
                                   F{index + 1}
                                 </span>
 
                                 <div>
-                                  <b>{citation.type}</b>
-                                  <p>{citation.content}</p>
+                                  <b>{nguon.type}</b>
+                                  {(nguon.fact_ids?.length ?? 0) > 1 ? (
+                                    <span className="file-chat-citation-facts">
+                                      {nguon.fact_ids?.length} dữ kiện
+                                    </span>
+                                  ) : null}
+                                  <p>{nguon.quote}</p>
                                 </div>
                               </div>
 

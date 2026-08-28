@@ -82,6 +82,39 @@ class FactHit(BaseModel):
     )
 
 
+class SourceCard(BaseModel):
+    """MỘT vị trí bằng chứng duy nhất trong file — nguyên liệu cho panel "Nguồn trong file".
+
+    Vì sao tách khỏi `FactHit`: fact và bằng chứng KHÔNG phải một. Ba fact độc lập
+    ("đề nghị rà soát...", "kiến nghị tăng hỗ trợ...", "đề xuất năm 2026...") có thể cùng
+    trích một đoạn transcript ở 06:13. Hiển thị theo fact thì người dùng thấy đúng một đoạn
+    ghi âm lặp lại ba lần với ba nút "Nghe" giống hệt nhau.
+
+    Gom theo `(source_type, source_id)` — danh tính bản ghi, KHÔNG theo nội dung hay theo mốc
+    thời gian hiển thị: 06:13,050 và 06:13,850 cùng hiện "06:13" nhưng có thể là hai bằng
+    chứng khác nhau thật.
+    """
+
+    source_type: str | None = Field(default=None, description="Loại nguồn bằng chứng")
+    source_id: uuid.UUID | None = Field(default=None, description="ID bản ghi nguồn")
+    type: str = Field(..., description="Loại của fact đầu tiên trích đoạn này (badge INFO...)")
+    quote: str = Field(..., description="Trích đoạn bằng chứng để hiển thị trên thẻ")
+    text_raw: str | None = Field(default=None, description="Lời nói gốc PhoWhisper của đoạn")
+    start_ms: int = Field(..., description="Mốc bắt đầu để phát lại")
+    end_ms: int = Field(..., description="Mốc kết thúc để phát lại")
+    audio_job_id: uuid.UUID | None = Field(
+        default=None,
+        description="File MP3 chứa đoạn này; None thì không có gì để nghe lại.",
+    )
+    fact_ids: list[uuid.UUID] = Field(
+        default_factory=list,
+        description=(
+            "Các fact cùng dựa trên bằng chứng này. GIỮ NGUYÊN quan hệ nhiều-fact-một-nguồn "
+            "để FE hiện được 'N dữ kiện'; KHÔNG có fact nào bị xoá khi gom thẻ."
+        ),
+    )
+
+
 class RewriteVariantResponse(BaseModel):
     """Câu viết lại của MỘT backend QueryRewriter.
 
@@ -111,6 +144,14 @@ class ChatResponse(BaseModel):
     citations: list[FactHit] = Field(
         default_factory=list,
         description="Fact dùng để trả lời, đúng thứ tự [F1], [F2], ...",
+    )
+    sources: list[SourceCard] = Field(
+        default_factory=list,
+        description=(
+            "Các VỊ TRÍ BẰNG CHỨNG duy nhất, đã gom từ `citations` và sắp theo `start_ms`. "
+            "Đây là thứ panel 'Nguồn trong file' nên hiển thị. `citations` ở trên vẫn giữ "
+            "nguyên đủ fact cho RAG và cho client cũ."
+        ),
     )
     rewrite_variants: list[RewriteVariantResponse] = Field(
         default_factory=list,

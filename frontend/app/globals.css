@@ -5573,6 +5573,19 @@
   gap: 7px;
 }
 
+/* Huy hiệu "N dữ kiện": một nguồn có thể chống lưng cho nhiều fact — nói rõ điều đó
+   thay vì lặp lại cùng một đoạn ghi âm thành N thẻ. */
+.file-chat-citation-facts {
+  margin-left: .4rem;
+  padding: .05rem .35rem;
+  border-radius: 999px;
+  background: #eeecff;
+  color: #6255c8;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .file-chat-citation-number {
   min-width: 25px;
   height: 22px;
