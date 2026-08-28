@@ -270,9 +270,8 @@ def _run_summary_job(
         user = db.get(User, user_id)
         if user is None:
             raise BadRequestError("Không tìm thấy người dùng để tóm tắt")
-        from src.security.transcript_review import require_reviewed_or_400
-
-        require_reviewed_or_400(db, meeting_id)
+        # Không chặn theo trạng thái soát transcript: cảnh báo độ tin cậy thấp chỉ là gợi ý
+        # chất lượng, người dùng có quyền tóm tắt ngay trên transcript chưa soát.
         summarize_meeting(db, user, meeting_id)
         meeting = db.get(Meeting, meeting_id)
         if meeting is not None:

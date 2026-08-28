@@ -120,7 +120,6 @@ def test_summarize_sap_xep_start_ms_va_luu_json(monkeypatch, tmp_path):
     monkeypatch.setattr(meeting_summary_service, "extract_facts", fake_facts)
     monkeypatch.setattr(meeting_summary_service, "_ghi_ket_qua", lambda *args: None)
     monkeypatch.setattr(meeting_summary_service, "_xoa_ket_qua_meeting", lambda *args: None)
-    monkeypatch.setattr("src.security.install.require_reviewed_or_400", lambda db, mid: None)
     monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
 
     fake_db = SimpleNamespace(commit=lambda: None)
@@ -160,7 +159,6 @@ def test_start_xep_hang_processing_khong_chan_request(monkeypatch, tmp_path):
     monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
     monkeypatch.setattr(meeting_summary_service, "get_queue", lambda: FakeQueue())
     monkeypatch.setattr(meeting_summary_service, "get_settings", lambda: SimpleNamespace(rq_max_retry=2))
-    monkeypatch.setattr("src.security.install.is_reviewed", lambda db, mid: True)
 
     fake_db = SimpleNamespace(get=lambda *args: None, commit=lambda: None)
 

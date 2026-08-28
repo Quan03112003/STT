@@ -28,7 +28,7 @@ from src.api.deps import (
     DbSession,
 )
 from src.config import get_settings
-from src.core.exceptions import BadRequestError, ConflictError, ExternalServiceError
+from src.core.exceptions import BadRequestError, ExternalServiceError
 from src.db.enums import AudioJobStatus
 from src.db.models import AudioJob
 from src.models.voice import (
@@ -380,28 +380,9 @@ def start_summarize(
     if not job.has_transcript:
         raise BadRequestError("Cần chạy voice-to-text trước khi tóm tắt")
 
-    # HITL #1 (docs/planning/contract_autofill_plan.md §1/§4) — CHỈ chặn job đánh dấu
-    # for_contract=True, luồng tóm tắt thường không đổi hành vi.
-    if job.for_contract:
-        tong_doan, so_doan_do_duoc, so_doan_can_xem_lai = (
-            voice_service.thong_ke_do_tin_cay(db, job_id)
-        )
-        if (
-            tong_doan > 0
-            and so_doan_do_duoc == 0
-            and not job.stt_confidence_bypassed
-        ):
-            raise ConflictError(
-                "Không có dữ liệu độ tin cậy STT cho transcript này. Không thể tự động xác "
-                "minh chất lượng nhận dạng; hãy kiểm tra transcript hoặc chủ động bỏ qua "
-                "kiểm tra để tiếp tục.",
-                code="stt_confidence_unavailable",
-            )
-        if so_doan_can_xem_lai > 0:
-            raise ConflictError(
-                "Còn đoạn transcript độ tin cậy thấp cần xác nhận trước khi tóm tắt",
-                code="transcript_review_required",
-            )
+    # Độ tin cậy thấp là CẢNH BÁO, không phải cổng chặn: người dùng tự quyết định soát lại
+    # trước hay tóm tắt ngay. Chỉ chặn vì lý do kỹ thuật thật (chưa có transcript, đang chạy).
+    # `for_contract` / `stt_confidence_bypassed` vẫn được lưu cho UI + audit, không còn gác cửa.
 
     return _dat_vao_hang_doi(
         db,

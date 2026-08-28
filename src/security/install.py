@@ -1,6 +1,9 @@
 """Gắn guard bằng cách bọc hàm sẵn có — không sửa chat_service / meeting_service / routes.
 
 Gọi một lần từ meeting_summary endpoint (file chỉ có trên quanhm).
+
+LƯU Ý: soát transcript độ tin cậy thấp là bước TỰ CHỌN, không còn chặn tóm tắt. Route
+duyệt transcript vẫn được gắn (`bind_review_routes`) để người dùng sửa nội dung khi muốn.
 """
 
 from __future__ import annotations
@@ -13,7 +16,6 @@ from src.security.acl_404 import wrap_member_check
 from src.security.paths import assert_under_recordings, parse_meeting_id
 from src.security.prompt_guard import assert_safe_prompt
 from src.security.recording_store import after_mix_saved, after_speaker_saved, download_to_local, r2_key_mix
-from src.security.transcript_review import is_reviewed, require_reviewed_or_400
 
 logger = get_logger(__name__)
 
@@ -25,7 +27,6 @@ def install_security_hooks(summary_router=None) -> None:
     global _installed, _routes_bound
     if not _installed:
         _patch_chat()
-        _patch_summary()
         _patch_acl()
         _patch_storage()
         _installed = True
@@ -58,40 +59,6 @@ def _patch_chat() -> None:
 
     chat_service.handle_chat = guarded
     chat_service.generate_rag_answer = guarded_answer
-
-
-def _patch_summary() -> None:
-    from src.services import meeting_summary_service
-
-    orig_get = meeting_summary_service.get_meeting_summary
-    orig_start = meeting_summary_service.start_meeting_summary
-    orig_run = meeting_summary_service.summarize_meeting
-
-    def guarded_get(db, user, meeting_id):
-        out = orig_get(db, user, meeting_id)
-        if out.status == "ready" and not is_reviewed(db, meeting_id):
-            return out.model_copy(
-                update={
-                    "status": "waiting_review",
-                    "progress_stage": "Chờ host duyệt transcript",
-                    "progress_pct": 0,
-                }
-            )
-        return out
-
-    def guarded_start(db, user, meeting_id):
-        current = guarded_get(db, user, meeting_id)
-        if current.status == "waiting_review":
-            return current
-        return orig_start(db, user, meeting_id)
-
-    def guarded_run(db, user, meeting_id):
-        require_reviewed_or_400(db, meeting_id)
-        return orig_run(db, user, meeting_id)
-
-    meeting_summary_service.get_meeting_summary = guarded_get
-    meeting_summary_service.start_meeting_summary = guarded_start
-    meeting_summary_service.summarize_meeting = guarded_run
 
 
 def _patch_acl() -> None:

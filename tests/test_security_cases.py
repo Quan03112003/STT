@@ -236,9 +236,23 @@ def test_stt_nghe_sai_500_trieu_host_sua_truoc_khi_tom_tat(db_session, monkeypat
         ),
     )
 
-    assert meeting_summary_service.get_meeting_summary(db_session, host, meeting.id).status == "waiting_review"
-    assert meeting_summary_service.start_meeting_summary(db_session, host, meeting.id).status == "waiting_review"
+    enqueued: dict = {}
 
+    class FakeQueue:
+        def enqueue(self, function, *args, **kwargs):
+            enqueued["function"] = function
+            enqueued["args"] = args
+            return SimpleNamespace(id="rq-summary-security")
+
+    monkeypatch.setattr(meeting_summary_service, "get_queue", lambda: FakeQueue())
+    monkeypatch.setattr(meeting_summary_service, "get_settings", lambda: SimpleNamespace(rq_max_retry=2))
+
+    # QUY TẮC MỚI: đoạn 500 triệu có needs_review=True vẫn KHÔNG chặn tóm tắt. Người dùng
+    # được quyền tóm tắt ngay trên transcript chưa soát; soát lại là bước tự chọn.
+    assert meeting_summary_service.get_meeting_summary(db_session, host, meeting.id).status == "ready"
+    assert meeting_summary_service.start_meeting_summary(db_session, host, meeting.id).status == "processing"
+
+    # Nhưng giá trị của bước soát thì không mất: sửa xong phải thực sự ghi đè transcript.
     review_transcript(
         db_session,
         host,
@@ -258,16 +272,6 @@ def test_stt_nghe_sai_500_trieu_host_sua_truoc_khi_tom_tat(db_session, monkeypat
     assert "500" not in row.text_raw
     assert is_reviewed(db_session, meeting.id) is True
 
-    enqueued: dict = {}
-
-    class FakeQueue:
-        def enqueue(self, function, *args, **kwargs):
-            enqueued["function"] = function
-            enqueued["args"] = args
-            return SimpleNamespace(id="rq-summary-security")
-
-    monkeypatch.setattr(meeting_summary_service, "get_queue", lambda: FakeQueue())
-    monkeypatch.setattr(meeting_summary_service, "get_settings", lambda: SimpleNamespace(rq_max_retry=2))
     out = meeting_summary_service.start_meeting_summary(db_session, host, meeting.id)
     assert out.status == "processing"
     assert enqueued["function"] is meeting_summary_service._run_summary_job

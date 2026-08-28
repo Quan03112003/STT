@@ -6,13 +6,11 @@ import {
   NGUONG_TIN_CAY_MAC_DINH,
   chamTungTu,
   demTuTe,
-  STT_CONFIDENCE_BYPASS_LABEL,
   countFieldsNeedingReview,
   doanNgheKhongRo,
   locDoanHienThi,
   mocDungPhat,
   mucCanhBao,
-  shouldShowSttConfidenceBypass,
 } from "../lib/hitlUi.ts";
 
 
@@ -37,34 +35,33 @@ test("ApiError preserves the backend error code", async () => {
 });
 
 
-test("zero-confidence HITL exposes bypass even with zero review segments", () => {
-  assert.equal(
-    shouldShowSttConfidenceBypass({
-      forContract: true,
-      hasTranscript: true,
-      confidenceCoverage: 0,
-      reviewSegmentCount: 0,
-      bypassed: false,
-      errorCode: null,
-    }),
-    true,
-  );
-  assert.equal(STT_CONFIDENCE_BYPASS_LABEL, "Bỏ qua kiểm tra và tiếp tục");
+/*
+ * Cảnh báo độ tin cậy thấp là TƯ VẤN, không phải cổng chặn.
+ *
+ * `hitlUi` không còn export hàm quyết định "có chặn/có cần bỏ qua không" — đó chính là
+ * bằng chứng của quy tắc mới. Test dưới đây khoá lại: module chỉ còn các hàm ĐO ĐẾM và
+ * HIỂN THỊ, không có hàm nào sinh ra trạng thái chặn.
+ */
+test("hitlUi exposes no gating helper — warnings are advisory only", async () => {
+  const hitlUi = await import("../lib/hitlUi.ts");
+  for (const ten of ["shouldShowSttConfidenceBypass", "STT_CONFIDENCE_BYPASS_LABEL"]) {
+    assert.equal(
+      ten in hitlUi,
+      false,
+      `${ten} vẫn còn — cổng chặn tóm tắt theo độ tin cậy đã bị dựng lại`,
+    );
+  }
 });
 
 
-test("measured low-confidence review takes precedence over bypass UI", () => {
-  assert.equal(
-    shouldShowSttConfidenceBypass({
-      forContract: true,
-      hasTranscript: true,
-      confidenceCoverage: 0,
-      reviewSegmentCount: 1,
-      bypassed: false,
-      errorCode: "stt_confidence_unavailable",
-    }),
-    false,
-  );
+test("counting low-confidence segments never implies blocking", () => {
+  const segments = [
+    { confidence: 0.1, needs_review: true },
+    { confidence: 0.2, needs_review: true },
+    { confidence: 0.9, needs_review: false },
+  ];
+  assert.equal(countFieldsNeedingReview(segments), 2);
+  assert.equal(locDoanHienThi(segments, true).length, 2);
 });
 
 
@@ -225,4 +222,40 @@ test("giu nguyen moc thoi gian de nghe lai dung tu do", () => {
   assert.equal(cham[0].end_ms, 1450);
   // Nut nghe dung chinh hai moc nay -> phai song sot qua chamTungTu.
   assert.equal(mocDungPhat(cham[0].start_ms, cham[0].end_ms), 1450);
+});
+
+
+/*
+ * Toggle "Xuất biên bản/hợp đồng từ mẫu" phải biến mất khỏi UX.
+ *
+ * Dự án chưa có bộ render DOM cho component, nên khoá ở mức MÃ NGUỒN: kiểm tra chính file
+ * component không còn dựng ô bật/tắt lẫn câu chữ chặn tóm tắt. Kém hơn test render thật,
+ * nhưng vẫn bắt được lỗi "gỡ chữ mà quên gỡ logic" và ngược lại.
+ */
+test("contract-mode toggle and blocking copy are gone from the audio panel", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const nguon = await readFile(
+    new URL("../components/voice/VoiceAiPanel.tsx", import.meta.url),
+    "utf8",
+  );
+
+  for (const dauHieu of [
+    "voice-for-contract",
+    "voice-contract-switch",
+    "bật kiểm tra độ tin cậy AI",
+    "xác nhận trước khi tóm tắt",
+    "chặn bước tóm tắt",
+  ]) {
+    assert.equal(
+      nguon.includes(dauHieu),
+      false,
+      `"${dauHieu}" vẫn còn trong VoiceAiPanel — toggle chế độ hợp đồng đã quay lại`,
+    );
+  }
+
+  assert.equal(
+    /job\.for_contract/.test(nguon),
+    false,
+    "VoiceAiPanel còn rẽ nhánh theo job.for_contract — tài liệu từ mẫu lại bị khoá sau một chế độ",
+  );
 });

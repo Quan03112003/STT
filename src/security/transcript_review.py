@@ -1,4 +1,8 @@
-"""HITL: host soát transcript trước khi tóm tắt. Bảng mới, không sửa meetings."""
+"""HITL: host soát transcript. Bảng riêng, không sửa `meetings`.
+
+Soát transcript là bước TỰ CHỌN để nâng chất lượng — KHÔNG phải cổng chặn tóm tắt.
+`is_reviewed` chỉ còn dùng cho hiển thị/audit; đừng dựng lại cổng chặn trên nó.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +13,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
+from src.core.exceptions import ForbiddenError, NotFoundError
 from src.db.models import Meeting, TranscriptSegment, User
 from src.db.models.meeting_security import MeetingTranscriptReview
 
@@ -98,8 +102,3 @@ def review_transcript(
         reviewed_by=user.id,
         updated_segments=updated,
     )
-
-
-def require_reviewed_or_400(db: Session | None, meeting_id: uuid.UUID) -> None:
-    if not is_reviewed(db, meeting_id):
-        raise BadRequestError("Host chưa duyệt transcript. Soát lại rồi bấm duyệt trước khi tóm tắt.")

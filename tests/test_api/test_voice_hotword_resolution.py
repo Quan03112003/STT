@@ -4,7 +4,6 @@ from types import SimpleNamespace
 import pytest
 
 from src.api.endpoints import voice
-from src.core.exceptions import ConflictError
 from src.db.enums import AudioJobStatus
 from src.db.models import AudioJob
 
@@ -68,7 +67,9 @@ def test_start_transcribe_resolves_title_and_explicit_hotwords(monkeypatch) -> N
     assert db.committed is True
 
 
-def test_start_summarize_contract_khong_do_duoc_confidence_tra_409(monkeypatch) -> None:
+def test_start_summarize_khong_do_duoc_confidence_van_xep_hang(monkeypatch) -> None:
+    """Từng trả 409 `stt_confidence_unavailable`. Nay không đo được độ tin cậy KHÔNG còn là
+    lý do chặn — người dùng tự chịu rủi ro tóm tắt trên transcript chưa kiểm."""
     job_id = uuid.uuid4()
     job = SimpleNamespace(
         status=AudioJobStatus.DONE,
@@ -76,24 +77,20 @@ def test_start_summarize_contract_khong_do_duoc_confidence_tra_409(monkeypatch) 
         for_contract=True,
         stt_confidence_bypassed=False,
     )
+    response = SimpleNamespace(status=AudioJobStatus.PENDING)
     monkeypatch.setattr(voice.voice_service, "get_job", lambda *_args: job)
     monkeypatch.setattr(
         voice.voice_service,
         "thong_ke_do_tin_cay",
-        lambda *_args: (2, 0, 0),
+        lambda *_args: pytest.fail("summarize không được đọc thống kê độ tin cậy nữa"),
     )
+    monkeypatch.setattr(voice, "_dat_vao_hang_doi", lambda *_args: response)
 
-    with pytest.raises(ConflictError) as exc_info:
-        voice.start_summarize(
-            db=SimpleNamespace(),
-            user=SimpleNamespace(id=uuid.uuid4()),
-            job_id=job_id,
-        )
-
-    assert exc_info.value.status_code == 409
-    assert exc_info.value.code == "stt_confidence_unavailable"
-    assert "worker STT đang chạy bản cũ" not in exc_info.value.message
-    assert "Không có dữ liệu độ tin cậy STT" in exc_info.value.message
+    assert voice.start_summarize(
+        db=SimpleNamespace(),
+        user=SimpleNamespace(id=uuid.uuid4()),
+        job_id=job_id,
+    ) is response
 
 
 def test_start_summarize_contract_khong_do_duoc_confidence_da_bypass_thi_xep_hang(
@@ -124,31 +121,24 @@ def test_start_summarize_contract_khong_do_duoc_confidence_da_bypass_thi_xep_han
     assert result is response
 
 
-def test_start_summarize_doan_confidence_thap_van_bi_chan_du_da_bypass(
-    monkeypatch,
-) -> None:
+def test_start_summarize_doan_confidence_thap_van_xep_hang(monkeypatch) -> None:
+    """Từng trả 409 `transcript_review_required`. Đây là cổng chặn chính đã bị gỡ."""
     job_id = uuid.uuid4()
     job = SimpleNamespace(
         status=AudioJobStatus.DONE,
         has_transcript=True,
         for_contract=True,
-        stt_confidence_bypassed=True,
+        stt_confidence_bypassed=False,
     )
+    response = SimpleNamespace(status=AudioJobStatus.PENDING)
     monkeypatch.setattr(voice.voice_service, "get_job", lambda *_args: job)
-    monkeypatch.setattr(
-        voice.voice_service,
-        "thong_ke_do_tin_cay",
-        lambda *_args: (2, 2, 1),
-    )
+    monkeypatch.setattr(voice, "_dat_vao_hang_doi", lambda *_args: response)
 
-    with pytest.raises(ConflictError) as exc_info:
-        voice.start_summarize(
-            db=SimpleNamespace(),
-            user=SimpleNamespace(id=uuid.uuid4()),
-            job_id=job_id,
-        )
-
-    assert exc_info.value.code == "transcript_review_required"
+    assert voice.start_summarize(
+        db=SimpleNamespace(),
+        user=SimpleNamespace(id=uuid.uuid4()),
+        job_id=job_id,
+    ) is response
 
 
 def test_start_summarize_khong_phai_contract_van_thanh_cong(monkeypatch) -> None:

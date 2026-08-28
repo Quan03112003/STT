@@ -1,24 +1,10 @@
-export const STT_CONFIDENCE_BYPASS_LABEL = "Bỏ qua kiểm tra và tiếp tục";
-
-type SttConfidenceState = {
-  forContract: boolean;
-  hasTranscript: boolean;
-  confidenceCoverage: number | null;
-  reviewSegmentCount: number;
-  bypassed: boolean;
-  errorCode: string | null;
-};
-
-
-export function shouldShowSttConfidenceBypass(state: SttConfidenceState): boolean {
-  if (!state.forContract || !state.hasTranscript || state.bypassed) return false;
-  if (state.reviewSegmentCount > 0) return false;
-  return (
-    state.confidenceCoverage === 0
-    || state.errorCode === "stt_confidence_unavailable"
-  );
-}
-
+/*
+ * Không còn hàm "bỏ qua kiểm tra độ tin cậy" ở đây.
+ *
+ * Trước đây tóm tắt bị chặn khi transcript thiếu metadata độ tin cậy, nên cần một lối
+ * thoát cho người dùng. Nay tóm tắt không bị chặn vì bất kỳ lý do độ tin cậy nào, nên
+ * không còn gì để "bỏ qua". Các hàm dưới đây chỉ phục vụ HIỂN THỊ cảnh báo.
+ */
 
 export function countFieldsNeedingReview(
   fields: ReadonlyArray<{ needs_review: boolean }>,

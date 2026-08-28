@@ -39,7 +39,11 @@ def _meeting(db, host: User) -> Meeting:
     return meeting
 
 
-def test_chua_duyet_thi_summary_waiting_review(db_session, monkeypatch, tmp_path):
+def test_chua_duyet_van_tom_tat_duoc(db_session, monkeypatch, tmp_path):
+    """Soát transcript là TỰ CHỌN: chưa duyệt vẫn phải tóm tắt được.
+
+    Trước đây trạng thái trả về là `waiting_review` và nút tóm tắt bị khoá. Test này khoá
+    lại quy tắc mới để không ai vô tình dựng lại cổng chặn qua `install_security_hooks`."""
     install_security_hooks()
     host = _user(db_session, "host-hitl@example.com")
     meeting = _meeting(db_session, host)
@@ -67,11 +71,12 @@ def test_chua_duyet_thi_summary_waiting_review(db_session, monkeypatch, tmp_path
     )
 
     out = meeting_summary_service.get_meeting_summary(db_session, host, meeting.id)
-    assert out.status == "waiting_review"
+    assert out.status == "ready"
     assert out.is_host is True
 
     started = meeting_summary_service.start_meeting_summary(db_session, host, meeting.id)
-    assert started.status == "waiting_review"
+    assert started.status == "processing"
+    # Vẫn chưa duyệt — trạng thái duyệt được LƯU cho audit/UI, nhưng không gác cửa tóm tắt.
     assert is_reviewed(db_session, meeting.id) is False
 
 

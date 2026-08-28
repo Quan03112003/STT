@@ -14,10 +14,6 @@ import { FileJobChat } from "@/components/voice/FileJobChat";
 import { MeetingSourcePanel } from "@/components/voice/MeetingSourcePanel";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
 import { api, ApiError } from "@/lib/api";
-import {
-  STT_CONFIDENCE_BYPASS_LABEL,
-  shouldShowSttConfidenceBypass,
-} from "@/lib/hitlUi";
 import { tuAudioJob, tuMeeting } from "@/lib/sidebarItems";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
 
@@ -272,16 +268,6 @@ export function VoiceAiPanel({
   ] = useState("");
 
   /**
-   * Bật "Dùng làm hợp đồng" trước khi chạy STT — gửi qua
-   * `PATCH /voice/jobs/{id}/for-contract` lúc bấm "Chuyển thành văn bản"
-   * (xem `handleStartTranscribe`), vì endpoint bắt đầu STT không nhận cờ này.
-   */
-  const [
-    duLamHopDong,
-    setDuLamHopDong,
-  ] = useState(false);
-
-  /**
    * "Tạo tài liệu từ mẫu" — mẫu .docx vừa upload/đang được parse cho job hiện tại.
    * null = chưa upload mẫu nào ở phiên này.
    */
@@ -342,9 +328,6 @@ export function VoiceAiPanel({
     dangSuaTranscript,
     setDangSuaTranscript,
   ] = useState(false);
-
-  const [dangBoQuaDoTinCay, setDangBoQuaDoTinCay] = useState(false);
-  const [loiBoQuaDoTinCay, setLoiBoQuaDoTinCay] = useState<string | null>(null);
 
   const [
     deletingId,
@@ -653,18 +636,6 @@ export function VoiceAiPanel({
   );
 
 
-  /* =======================================================
-     HỢP ĐỒNG (for_contract)
-  ======================================================= */
-
-  function handleToggleForContract(
-    event: ChangeEvent<HTMLInputElement>,
-  ) {
-    setDuLamHopDong(
-      event.target.checked,
-    );
-  }
-
   async function handleStartTranscribe() {
     if (!job) {
       return;
@@ -688,20 +659,6 @@ export function VoiceAiPanel({
       }
 
       n = parsed;
-    }
-
-    if (duLamHopDong !== job.for_contract) {
-      try {
-        await api.updateForContract(
-          job.id,
-          duLamHopDong,
-        );
-      } catch {
-        window.alert(
-          "Không cập nhật được cờ \"Dùng làm hợp đồng\". Vui lòng thử lại.",
-        );
-        return;
-      }
     }
 
     void runTranscribe(job.id, n, hotwordsInput);
@@ -794,29 +751,12 @@ export function VoiceAiPanel({
   }
 
 
-  async function handleBoQuaDoTinCayStt() {
-    if (!job) return;
-    setDangBoQuaDoTinCay(true);
-    setLoiBoQuaDoTinCay(null);
-    try {
-      await api.bypassSttConfidence(job.id);
-      await runSummarize(job.id);
-    } catch (loi) {
-      setLoiBoQuaDoTinCay(
-        loi instanceof ApiError
-          ? loi.message
-          : "Không ghi nhận được lựa chọn bỏ qua kiểm tra STT.",
-      );
-    } finally {
-      setDangBoQuaDoTinCay(false);
-    }
-  }
-
-
   /*
-   * HITL #1: số đoạn máy nghe không rõ, chưa được người dùng xác nhận.
-   * Chỉ CHẶN thật khi job bật "Dùng làm hợp đồng" — job thường vẫn tóm tắt bình thường,
-   * đúng phạm vi đã chốt ở kế hoạch §0 (không đổi hành vi luồng tóm tắt đang chạy production).
+   * Số đoạn máy nghe không rõ — THUẦN CẢNH BÁO.
+   *
+   * Không được đưa biến này vào điều kiện `disabled` của nút "Tóm tắt bằng AI". Soát lại là
+   * bước tự chọn giúp tăng độ chính xác; người dùng có quyền chấp nhận transcript chưa hoàn
+   * hảo và tóm tắt ngay. Backend cũng đã bỏ cổng chặn tương ứng.
    */
   const soDoanCanXemLai = (transcript?.segments ?? []).filter(
     function laDoanCanXemLai(s) {
@@ -824,15 +764,6 @@ export function VoiceAiPanel({
     },
   ).length;
 
-  const biChanTomTat = Boolean(job?.for_contract) && soDoanCanXemLai > 0;
-  const biChanDoThieuConfidence = shouldShowSttConfidenceBypass({
-    forContract: Boolean(job?.for_contract),
-    hasTranscript: Boolean(job?.has_transcript),
-    confidenceCoverage: transcript?.confidence_coverage ?? null,
-    reviewSegmentCount: soDoanCanXemLai,
-    bypassed: Boolean(job?.stt_confidence_bypassed),
-    errorCode,
-  });
 
 
   /* =======================================================
@@ -1447,36 +1378,6 @@ export function VoiceAiPanel({
                 </div>
               </div>
 
-              <div className="voice-speakers-bar voice-contract-bar">
-                <div className="voice-speakers-main">
-                  <div className="voice-speakers-copy">
-                    <label htmlFor="voice-for-contract">
-                      Xuất biên bản/hợp đồng từ mẫu
-                      <em>bật kiểm tra độ tin cậy AI</em>
-                    </label>
-                    <p>
-                      Khi bật, hệ thống chặn bước tóm tắt tới khi mọi
-                      đoạn transcript có độ tin cậy thấp được bạn
-                      xác nhận hoặc sửa lại (HITL #1).
-                    </p>
-                  </div>
-
-                  <label className="voice-contract-switch">
-                    <input
-                      id="voice-for-contract"
-                      type="checkbox"
-                      checked={duLamHopDong}
-                      disabled={busy}
-                      onChange={handleToggleForContract}
-                    />
-                    <span
-                      className="voice-contract-switch-track"
-                      aria-hidden="true"
-                    />
-                  </label>
-                </div>
-              </div>
-
               <div className="voice-speakers-bar">
                 <div className="voice-speakers-copy">
                   <label htmlFor="voice-hotwords">
@@ -1526,18 +1427,11 @@ export function VoiceAiPanel({
                       job.id,
                     )
                   }
+                  /* Chỉ chặn vì lý do KỸ THUẬT: đang chạy, hoặc chưa có transcript để tóm.
+                     Cảnh báo độ tin cậy thấp KHÔNG được thêm vào đây. */
                   disabled={
                     busy
                     || !job.has_transcript
-                    || biChanTomTat
-                    || biChanDoThieuConfidence
-                  }
-                  title={
-                    biChanDoThieuConfidence
-                      ? "Transcript không có metadata độ tin cậy — hãy kiểm tra hoặc chủ động bỏ qua"
-                      : biChanTomTat
-                      ? `Còn ${soDoanCanXemLai} đoạn cần xác nhận — mở "Sửa transcript" để xem lại`
-                      : undefined
                   }
                 >
                   <Icon
@@ -1551,60 +1445,28 @@ export function VoiceAiPanel({
                 </Button>
               </div>
 
-              {biChanTomTat && (
+              {soDoanCanXemLai > 0 && (
                 <p className="voice-contract-hint">
                   <Icon
                     name="bell"
                     size={14}
                   />
-                  Còn {soDoanCanXemLai} đoạn máy nghe không rõ. Vì file này dùng làm
-                  hợp đồng, hãy mở "Sửa transcript" để nghe lại và xác nhận trước khi tóm tắt.
+                  Còn {soDoanCanXemLai} đoạn có độ tin cậy thấp. Bạn có thể soát lại để
+                  tăng độ chính xác, hoặc tóm tắt ngay.
                 </p>
               )}
 
-              {biChanDoThieuConfidence && (
-                <div className="voice-contract-hint">
-                  <p>
-                    <Icon name="bell" size={14} />
-                    Không có dữ liệu độ tin cậy STT cho transcript này. Không thể tự động
-                    xác minh chất lượng nhận dạng; bạn có thể kiểm tra transcript thủ công
-                    trước khi tiếp tục.
-                  </p>
-                  <div className="voice-ai-action-buttons">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      onClick={() => setDangSuaTranscript(true)}
-                    >
-                      Kiểm tra transcript
-                    </Button>
-                    <Button
-                      type="button"
-                      disabled={dangBoQuaDoTinCay || busy}
-                      onClick={() => void handleBoQuaDoTinCayStt()}
-                    >
-                      {dangBoQuaDoTinCay
-                        ? "Đang tiếp tục..."
-                        : STT_CONFIDENCE_BYPASS_LABEL}
-                    </Button>
-                  </div>
-                  {loiBoQuaDoTinCay ? (
-                    <p className="voice-ai-error">{loiBoQuaDoTinCay}</p>
-                  ) : null}
-                </div>
-              )}
 
             </div>
 
 
             {/* =============================================
                 TẠO TÀI LIỆU TỪ MẪU (hợp đồng/biên bản)
-                Chỉ hiện khi đã có transcript VÀ job này bật
-                "Dùng làm hợp đồng".
+                Năng lực CHUẨN của mọi job đã có transcript — không còn
+                "chế độ hợp đồng" phải bật trước. Việc ĐIỀN vẫn cần tóm tắt.
             ============================================= */}
 
             {job.has_transcript
-              && job.for_contract
               && (
                 <div className="voice-contract-fill">
 
@@ -1635,20 +1497,21 @@ export function VoiceAiPanel({
                     </p>
                   )}
 
-                  {/* Chưa tóm tắt -> chưa có fact nào -> điền ra tài liệu trống trơn. Chặn
-                      ngay tại đây thay vì để backend trả 400 sau vài cú bấm. */}
+                  {/* Chưa tóm tắt -> chưa có fact nào -> điền ra tài liệu trống trơn.
+                      Chỉ chặn HÀNH ĐỘNG ĐIỀN, không ẩn tính năng: mẫu vẫn tải lên được
+                      trước, người dùng tóm tắt sau rồi bấm điền. */}
                   {!job.has_summary && (
                     <p className="voice-contract-hint">
                       <Icon
                         name="clock"
                         size={14}
                       />
-                      Cần bấm "Tóm tắt bằng AI" ở trên trước — AI lấy dữ liệu điền từ
-                      kết quả phân tích cuộc họp, chưa tóm tắt thì chưa có gì để điền.
+                      Vui lòng tạo tóm tắt để hệ thống có dữ liệu điền vào mẫu. Bạn vẫn
+                      có thể tải mẫu lên trước.
                     </p>
                   )}
 
-                  {job.has_summary && !contractTemplate && (
+                  {!contractTemplate && (
                     <div className="voice-contract-upload-row">
                       <label className="voice-contract-upload">
                         <input
@@ -1727,7 +1590,12 @@ export function VoiceAiPanel({
 
                         <Button
                           onClick={handleDienTuDong}
-                          disabled={dangDienTuDong}
+                          disabled={dangDienTuDong || !job.has_summary}
+                          title={
+                            job.has_summary
+                              ? undefined
+                              : "Cần tóm tắt trước để có dữ liệu điền vào mẫu"
+                          }
                         >
                           <Icon
                             name="sparkles"

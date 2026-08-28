@@ -1061,7 +1061,6 @@ export function MeetingWorkspace() {
     let summary = await api.runMeetingSummary(meetingId);
     setWait(summary.progress_stage || "Đang chờ trong hàng đợi tóm tắt", summary.progress_pct ?? 50);
     for (let i = 0; i < 90; i += 1) {
-      if (summary.status === "waiting_review") return summary;
       if (summary.status === "done" || summary.status === "error") return summary;
       await new Promise((resolve) => setTimeout(resolve, 1000));
       summary = await api.getMeetingSummary(meetingId);
@@ -1182,11 +1181,6 @@ export function MeetingWorkspace() {
         setPhase("summary");
         return;
       }
-      if (summary.status === "waiting_review") {
-        setToast("Chủ phòng cần duyệt transcript trước khi tóm tắt");
-        setPhase("lobby");
-        return;
-      }
       await api.runMeetingSummary(meetingId);
       setToast("Đã xếp hàng tóm tắt. Bạn có thể đóng trình duyệt và quay lại sau.");
       setPhase("lobby");
@@ -1249,7 +1243,6 @@ export function MeetingWorkspace() {
   }
 
   if (phase === "summarizing") {
-    const waitingReview = lastSummary?.status === "waiting_review";
     return (
       <div className="zoom-root">
         {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
@@ -1257,35 +1250,18 @@ export function MeetingWorkspace() {
           <div className={`zoom-card ${isTranscribing ? "zoom-transcription-card" : ""}`} style={{ maxWidth: isTranscribing ? 640 : 520, margin: "2rem auto" }}>
             <div className={`zoom-card-head ${isTranscribing ? "zoom-transcription-head" : ""}`}>
               <div className={`emoji ${isTranscribing ? "zoom-transcription-icon" : ""}`}>
-                {waitingReview ? <Icon name="files" size={36}/> : isTranscribing ? (
+                {isTranscribing ? (
                   <span className="zoom-transcription-wave" aria-label="Đang xử lý voice-to-text"><i/><i/><i/><i/></span>
                 ) : <Icon name="loader" size={36} className="zoom-spin"/>}
               </div>
               {isTranscribing && <span className="zoom-transcription-kicker">AI TRANSCRIPTION · MODAL GPU</span>}
-              <h1>{waitingReview ? "Transcript cần được duyệt" : isTranscribing ? "Đang chuyển giọng nói thành văn bản" : "Đang xử lý cuộc họp"}</h1>
+              <h1>{isTranscribing ? "Đang chuyển giọng nói thành văn bản" : "Đang xử lý cuộc họp"}</h1>
               <p>
-                {waitingReview
-                  ? "Tóm tắt chỉ chạy sau khi chủ phòng xác nhận transcript."
-                  : endingHint || (isTranscribing ? "Đang xếp hàng voice-to-text..." : "Đang xếp hàng tóm tắt...")}
+                {endingHint || (isTranscribing ? "Đang xếp hàng voice-to-text..." : "Đang xếp hàng tóm tắt...")}
               </p>
             </div>
             <div className={`zoom-card-body ${isTranscribing ? "zoom-transcription-body" : ""}`}>
-              {waitingReview ? (
-                lastSummary.is_host ? (
-                  <button
-                    type="button"
-                    className="zoom-primary"
-                    onClick={() => router.push(`/dashboard/meetings/${lastSummary.meeting_id}/review`)}
-                  >
-                    <Icon name="files" size={16}/> Duyệt transcript
-                  </button>
-                ) : (
-                  <p style={{ margin: 0, textAlign: "center", color: "var(--zoom-muted)" }}>
-                    Đang chờ chủ phòng duyệt transcript
-                  </p>
-                )
-              ) : (
-                <>
+              <>
                   {isTranscribing && (
                     <div className="zoom-transcription-live">
                       <span /> PhoWhisper đang xử lý bản ghi
@@ -1326,8 +1302,7 @@ export function MeetingWorkspace() {
                       Về lịch sử cuộc họp
                     </button>
                   )}
-                </>
-              )}
+              </>
             </div>
           </div>
         </div>
