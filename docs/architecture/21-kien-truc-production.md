@@ -136,6 +136,45 @@ chuyen .doc -> .docx    921 ms tai cho   |  ~9,8 s neu di vong Modal
 
 ---
 
+## Lớp phòng thủ sau sự cố chèn mã độc (28/08/2026)
+
+Ngày 27/08 site bị chèn mã độc ClickFix vào bộ nhớ đệm SSR của Next.js: một thẻ
+`<script src="data:text/javascript;base64,...">` nằm trong `<head>` của trang `/login`, tải
+tiếp mã từ hợp đồng trên BSC testnet rồi đầu độc clipboard người dùng. Bốn thay đổi độc lập,
+mỗi cái chặn một khâu khác nhau:
+
+| Lớp | Việc đã làm | Chặn được gì |
+|---|---|---|
+| Vá gốc | Next.js `15.5.2` → `15.5.24` | 7 advisory cache poisoning, tất cả có cận trên ≤ 15.5.21 |
+| Chặn thi hành | CSP không cho `data:` trong `script-src` | Đúng dạng mã đã bị chèn, kể cả lỗ hổng chưa biết |
+| Giới hạn thiệt hại | `s-maxage` 31536000 → 300 giây | Bản nhiễm tự hết sau 5 phút thay vì nằm một năm |
+| Truy vết | Bật log truy cập Caddy | Lần sau còn biết request nào, từ IP nào |
+
+**CSP đã đo bằng phép thử đối chứng, không phải tin suông.** Dựng lại đúng đòn tấn công —
+cùng một trang, cùng payload `data:` trong `<head>` — rồi chạy Chrome headless hai lần:
+
+```
+khong CSP : payload CHAY     (beacon ve server: 1 lan)
+co CSP    : payload BI CHAN  (beacon ve server: 0 lan)
+```
+
+Phép thử đầu tiên của tôi cho kết quả 0/0 — tưởng CSP có tác dụng, thật ra là khung đo hỏng,
+payload không chạy ngay cả khi không có CSP. Chỉ khi dựng lại trên trang tối giản mới ra được
+cặp số 1/0 nói trên. **Số 0 một mình không chứng minh được gì; phải có nhóm đối chứng.**
+
+`'unsafe-inline'` vẫn phải để ở cả `script-src` lẫn `style-src`: mã nguồn có 74 chỗ
+`style={{...}}`, và Next.js nhúng dữ liệu hydrate bằng thẻ script inline. Siết nốt phải dựng
+nonce theo từng request. Dù vậy vẫn chặn được `data:` — tức chặn đúng đòn đã dính.
+
+**Việc "tắt cache theo query string" hoá ra không cần.** Đo lại thì `/login` và
+`/login?utm_source=zalo` trả về **cùng một ETag** `9wjqagt0b2azr`, tức query string không hề
+tạo bản ghi cache riêng. Vấn đề thật chỉ là thời hạn một năm.
+
+Header tĩnh `/_next/static/*` vẫn giữ `max-age=31536000, immutable` — tên file có mã băm nên
+đệm dài là đúng, chỉ hạ đệm của trang HTML.
+
+---
+
 ## Hai vấn đề đã biết, chưa sửa
 
 **Backend phình lên ~1 GB.** Đo được: khởi động sạch 172 MB, `torch` không có trong bản đồ bộ

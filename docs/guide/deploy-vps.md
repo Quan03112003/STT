@@ -289,7 +289,12 @@ cd ~/p034
 docker compose -f docker-compose.vps.yml logs -f backend worker
 
 # Khởi động lại sau khi sửa .env
-docker compose -f docker-compose.vps.yml up -d
+#
+# PHẢI là `up -d`, KHÔNG dùng `restart`. `restart` dùng lại container cũ với biến môi trường
+# đã nướng sẵn lúc tạo, nên sửa .env xong `restart` là biến CŨ vẫn còn — đã dính đúng bẫy này
+# ngày 28/08/2026 khi đổi MODAL_TOKEN_ID: file đã đổi mà trong container vẫn là token cũ.
+# Kiểm chứng:  docker compose -f docker-compose.vps.yml exec backend printenv TEN_BIEN
+docker compose -f docker-compose.vps.yml up -d --force-recreate backend worker
 
 # Quay lui bản cũ: ghim SHA trong .env rồi up lại
 echo 'BACKEND_IMAGE=ghcr.io/ai20k-build-phase-cohort-3/p-034:<sha>' >> .env
@@ -297,6 +302,13 @@ docker compose -f docker-compose.vps.yml up -d backend worker
 
 # Dọn image cũ khi đĩa đầy dần
 docker image prune -a -f
+
+# Log truy cập (bật từ 28/08/2026, sau sự cố chèn mã độc). Nằm trong volume `caddy-logs`
+# nên còn nguyên qua các lần dựng lại container. Xoay vòng: 10 file × 10 MB, giữ 30 ngày.
+docker compose -f docker-compose.vps.yml exec caddy tail -f /var/log/caddy/access.log
+
+# Tìm theo IP hoặc đường dẫn — mỗi dòng là một JSON
+docker compose -f docker-compose.vps.yml exec caddy   sh -c 'grep "\"uri\":\"/login" /var/log/caddy/access.log | tail -20'
 ```
 
 **Sửa `src/` xong phải khởi động lại CẢ backend LẪN worker** — worker là tiến trình riêng,
