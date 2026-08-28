@@ -23,7 +23,9 @@ DOCX = ROOT / ".venv/lib/python3.13/site-packages/docx/templates/default.docx"
 ket_qua: list[tuple[str, str, float, str]] = []
 
 
-def chay(ten: str, fn) -> None:
+def chay(ten: str, fn, chi_chay: list[str] | None = None) -> None:
+    if chi_chay and not any(x in ten.lower() for x in chi_chay):
+        return
     print(f"\n{'=' * 70}\n>>> {ten}\n{'=' * 70}", flush=True)
     t0 = time.perf_counter()
     try:
@@ -41,7 +43,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Smoke toàn bộ app Modal của P-034")
     ap.add_argument("--profile", required=True)
     ap.add_argument("--skip-stt", action="store_true", help="Bỏ STT (chậm nhất)")
+    ap.add_argument(
+        "--only",
+        default="",
+        help="Chỉ chạy các bài có tên khớp (ngăn bằng dấu phẩy), vd: --only curator,embed. "
+        "Dùng khi chỉ vừa deploy lại vài app và không muốn tốn GPU cho phần còn lại.",
+    )
     args = ap.parse_args()
+    chi_chay = [x.strip().lower() for x in args.only.split(",") if x.strip()]
 
     os.environ["MODAL_PROFILE"] = args.profile
     import modal
@@ -120,18 +129,21 @@ def main() -> int:
         assert cuoi is not None, "không có kết quả cuối"
         return f"{len(cuoi.get('turns') or [])} turn, text={str(cuoi.get('text'))[:70]!r}"
 
-    chay("p034-curator-qwen (L4) — health + curate", curator)
-    chay("p034-templateparser-v5 (T4) — health + predict", tpv5)
-    chay("p034-query-rewriter (L4) — health + rewrite", qr)
-    chay("p034-embed — encode", embed)
-    chay("p034-libreoffice — docx→pdf", libre)
+    chay("p034-curator-qwen (L4) — health + curate", curator, chi_chay)
+    chay("p034-templateparser-v5 (T4) — health + predict", tpv5, chi_chay)
+    chay("p034-query-rewriter (L4) — health + rewrite", qr, chi_chay)
+    chay("p034-embed — encode", embed, chi_chay)
+    chay("p034-libreoffice — docx→pdf", libre, chi_chay)
     if not args.skip_stt:
-        chay("p034-stt-gpu — transcribe", stt)
+        chay("p034-stt-gpu — transcribe", stt, chi_chay)
 
     print(f"\n{'=' * 70}\nTỔNG KẾT workspace '{args.profile}'\n{'=' * 70}")
     for ten, tt, dt, ghi_chu in ket_qua:
         print(f"{tt:<10} {dt:>7.1f}s  {ten}")
         print(f"{'':>19}{ghi_chu}")
+    if not ket_qua:
+        print("Không bài nào khớp --only")
+        return 2
     hong = [x for x in ket_qua if x[1] != "OK"]
     print(f"\n{len(ket_qua) - len(hong)}/{len(ket_qua)} app OK")
     return 1 if hong else 0
