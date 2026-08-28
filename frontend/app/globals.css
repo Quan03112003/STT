@@ -3741,6 +3741,29 @@
   margin-top:.15rem;
 }
 
+/* Lọc "chỉ hiện đoạn cần nghe lại". Dùng màu vàng cùng hệ với viền đoạn cần xem lại
+   (.tx-seg-needs-review) để mắt nối được hai thứ với nhau. */
+.tx-loc-canxemlai{
+  display:flex;
+  flex:none;
+  align-items:center;
+  gap:.35rem;
+  padding:.2rem .5rem;
+  border-radius:6px;
+  background:#fffaf0;
+  color:#8a6a1f;
+  font-size:.7rem;
+  font-weight:650;
+  cursor:pointer;
+  user-select:none;
+}
+
+.tx-loc-canxemlai input{
+  margin:0;
+  accent-color:#c99a2e;
+  cursor:pointer;
+}
+
 .tx-confirm-all{
   margin-right:auto;
   color:#8a6a1f;

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "@/components/ui/Icon";
 import { ApiError, api } from "@/lib/api";
+import { locDoanHienThi, mocDungPhat } from "@/lib/hitlUi";
 
 import type { TranscriptSegmentItem } from "@/types/voice";
 
@@ -93,8 +94,13 @@ export function TranscriptEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dangPhat, setDangPhat] = useState<string | null>(null);
   const [dangXacNhanHet, setDangXacNhanHet] = useState(false);
+  /** Chỉ hiện đoạn máy nghe không rõ. Cuộc họp dài có hàng trăm đoạn, mà cần sửa thường
+      chỉ vài đoạn — không có bộ lọc thì phải cuộn tìm viền vàng bằng mắt. */
+  const [chiHienCanXemLai, setChiHienCanXemLai] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement>(null);
+  /** Listener đang canh mốc dừng của đoạn hiện tại (nếu có) — xem `phatHoacDung`. */
+  const mocDungRef = useRef<(() => void) | null>(null);
 
   const soDoanCanXemLai = useMemo(
     function demDoanCanXemLai() {
@@ -105,6 +111,10 @@ export function TranscriptEditor({
       return dem;
     },
     [segments],
+  );
+  const doanHienThi = useMemo(
+    () => locDoanHienThi(segments, chiHienCanXemLai),
+    [segments, chiHienCanXemLai],
   );
   const confidenceCoverage = useMemo(
     () => (
@@ -142,7 +152,13 @@ export function TranscriptEditor({
       });
     return () => {
       huy = true;
-      audioRef.current?.pause();
+      const audio = audioRef.current;
+      audio?.pause();
+      // Gỡ luôn listener canh mốc dừng: React không tự gỡ listener gắn tay như thế này.
+      if (audio && mocDungRef.current) {
+        audio.removeEventListener("timeupdate", mocDungRef.current);
+        mocDungRef.current = null;
+      }
     };
   }, [jobId]);
 
@@ -181,15 +197,35 @@ export function TranscriptEditor({
     });
   }, [roles]);
 
+  /** Gỡ listener canh mốc dừng. Gọi ở mọi lối ra, nếu không mốc cũ cắt ngang lần phát sau. */
+  function goBoMocDung() {
+    const audio = audioRef.current;
+    if (audio && mocDungRef.current) {
+      audio.removeEventListener("timeupdate", mocDungRef.current);
+    }
+    mocDungRef.current = null;
+  }
+
   function dungPhat() {
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
     }
+    goBoMocDung();
     setDangPhat(null);
   }
 
-  function phatHoacDung(ms: number, key: string) {
+  /**
+   * Phát một khoảng audio rồi TỰ DỪNG ở `ketMs`.
+   *
+   * Trước đây chỉ tua tới `ms` rồi phát tiếp tới hết file. Người dùng bấm nghe lại một đoạn
+   * nghe không rõ thì audio chạy luôn sang các đoạn sau, phải tự bấm dừng — đúng thao tác
+   * lặp lại nhiều nhất ở màn này lại là thao tác khó chịu nhất.
+   *
+   * Không dùng `<audio>` fragment (`#t=a,b`) vì đổi khoảng là phải đổi `src`, tải lại từ
+   * đầu. Ở đây theo dõi bằng `timeupdate` để đổi đoạn tức thì trên cùng một file đã tải.
+   */
+  function phatHoacDung(ms: number, key: string, ketMs?: number) {
     const audio = audioRef.current;
     if (!audio) return;
 
@@ -199,9 +235,29 @@ export function TranscriptEditor({
       return;
     }
 
+    // Bấm sang đoạn khác khi đang phát: bỏ mốc dừng cũ, nếu không nó cắt ngang đoạn mới.
+    goBoMocDung();
+
     setDangPhat(key);
     const tua = () => {
       audio.currentTime = ms / 1000;
+
+      // `timeupdate` bắn ~4 lần/giây, nên có thể trễ tối đa ~250 ms so với `ketMs`. Chấp
+      // nhận được khi chỉ để nghe lại; đổi lại không phải hẹn giờ (setTimeout lệch hẳn khi
+      // người dùng tạm dừng hoặc kéo thanh trượt).
+      const moc = mocDungPhat(ms, ketMs);
+      if (moc !== null) {
+        const canhChung = () => {
+          if (audio.currentTime * 1000 >= moc) {
+            audio.pause();
+            goBoMocDung();
+            setDangPhat(null);
+          }
+        };
+        audio.addEventListener("timeupdate", canhChung);
+        mocDungRef.current = canhChung;
+      }
+
       void audio.play().catch(() => setDangPhat(null));
     };
     if (audio.readyState >= 1) tua();
@@ -282,7 +338,7 @@ export function TranscriptEditor({
                   <button
                     type="button"
                     className={`tx-play ${dangNghe ? "is-playing" : ""}`}
-                    onClick={() => phatHoacDung(mocDau.start_ms, key)}
+                    onClick={() => phatHoacDung(mocDau.start_ms, key, mocDau.end_ms)}
                     title={dangNghe ? "Dừng nghe" : `Nghe thử ${r.canonical}`}
                     disabled={!audioUrl}
                   >
@@ -324,6 +380,16 @@ export function TranscriptEditor({
               ? `${soDoanCanXemLai}/${segments.length} đoạn máy nghe không rõ`
               : `${segments.length} đoạn`}
           </span>
+          {soDoanCanXemLai > 0 && (
+            <label className="tx-loc-canxemlai">
+              <input
+                type="checkbox"
+                checked={chiHienCanXemLai}
+                onChange={(e) => setChiHienCanXemLai(e.target.checked)}
+              />
+              Chỉ hiện đoạn cần nghe lại
+            </label>
+          )}
         </header>
 
         {segments.length > 0 && confidenceCoverage === 0 && (
@@ -342,8 +408,15 @@ export function TranscriptEditor({
           </p>
         )}
 
+        {chiHienCanXemLai && doanHienThi.length === 0 && (
+          <p className="tx-review-hint">
+            <Icon name="check" size={13} />
+            Không còn đoạn nào cần nghe lại. Bỏ chọn ô trên để xem lại toàn bộ.
+          </p>
+        )}
+
         <div className="tx-segments-list">
-          {segments.map((s) => {
+          {doanHienThi.map((s) => {
             const key = `seg:${s.id}`;
             const dangNghe = dangPhat === key;
             const who = tenHienThi(s.speaker_label);
@@ -355,7 +428,7 @@ export function TranscriptEditor({
                 <button
                   type="button"
                   className={`tx-play tx-play-sm ${dangNghe ? "is-playing" : ""}`}
-                  onClick={() => phatHoacDung(s.start_ms, key)}
+                  onClick={() => phatHoacDung(s.start_ms, key, s.end_ms)}
                   title={dangNghe ? "Dừng nghe" : "Nghe đoạn này"}
                   disabled={!audioUrl}
                 >
