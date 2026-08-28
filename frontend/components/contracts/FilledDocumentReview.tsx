@@ -65,6 +65,11 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
   /* Tăng mỗi lần một trường được lưu -> `WordPreview` render lại từ file mới. Bản Word
      là CHỈ ĐỌC nên không tự cập nhật như `MinutesPreview` (vốn đọc thẳng `filled.fields`). */
   const [lanSua, setLanSua] = useState(0);
+  /* Giá trị người dùng ĐANG GÕ ở từng dòng, chưa bấm "Xác nhận".
+     Cần ở đây vì "Xác nhận tất cả" nằm ngoài `FieldRow`: nếu chỉ đọc `field.value` từ server
+     thì ai vừa sửa một ô rồi bấm xác nhận tất cả sẽ bị nuốt mất phần vừa gõ. */
+  const [giaTriDangSua, setGiaTriDangSua] = useState<Record<string, string>>({});
+  const [dangXacNhanTatCa, setDangXacNhanTatCa] = useState(false);
 
   // Hook hiện phát URL của audio_job. Meeting dùng endpoint recording riêng nên tạm ẩn
   // "Nghe lại" thay vì gọi nhầm URL; việc duyệt/điền/xuất biên bản không phụ thuộc audio.
@@ -147,6 +152,46 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
     }
   }
 
+  /** Xác nhận MỌI trường còn `needs_review` trong một lần bấm.
+   *
+   *  Chạy TUẦN TỰ chứ không `Promise.all`: mỗi lần gọi API trả về bản ghi mới của một
+   *  trường và ta phải hợp nhất vào cùng một `filled`. Bắn song song thì các `setFilled`
+   *  đua nhau ghi đè trên cùng ảnh chụp cũ và phần lớn kết quả biến mất khỏi giao diện. */
+  async function xacNhanTatCa() {
+    if (!filled) return;
+    const canXacNhan = filled.fields.filter((f) => f.needs_review);
+    if (canXacNhan.length === 0) return;
+
+    setDangXacNhanTatCa(true);
+    setLoi(null);
+    const theoId = new Map(filled.fields.map((f) => [f.id, f]));
+    let hong = 0;
+    for (const field of canXacNhan) {
+      const giaTri = (giaTriDangSua[field.id] ?? field.value ?? "").trim();
+      try {
+        theoId.set(
+          field.id,
+          await api.updateContractFillField(filled.id, field.id, {
+            value: giaTri,
+            needs_review: false,
+          }),
+        );
+      } catch {
+        // Một trường lỗi KHÔNG được huỷ các trường đã xác nhận xong trước đó.
+        hong += 1;
+      }
+    }
+
+    setFilled({ ...filled, fields: filled.fields.map((f) => theoId.get(f.id) ?? f) });
+    setGiaTriDangSua({});
+    setUrlTaiVe(null);
+    setLanSua((n) => n + 1);
+    setDangXacNhanTatCa(false);
+    if (hong > 0) {
+      setLoi(`Còn ${hong} trường chưa lưu được. Hãy xác nhận lại riêng từng trường đó.`);
+    }
+  }
+
   async function xuatFile(allowDraft: boolean) {
     if (!filled) return;
     setDangXuat(true);
@@ -197,6 +242,24 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
           {filled.source_type === "meeting" ? "XEM LẠI BIÊN BẢN" : "XEM LẠI HỢP ĐỒNG"}
         </span>
         <h3>{filled.status === "exported" ? "Đã xuất file" : "Xác nhận từng trường trước khi xuất"}</h3>
+
+        {/* Lối tắt cho trường hợp phổ biến nhất: đã đọc lướt và thấy máy điền đúng hết.
+            KHÔNG thay thế nút xác nhận từng trường — ai muốn soát kỹ từng mục vẫn làm như cũ. */}
+        {conCanXemLai ? (
+          <div className="filled-document-bulk">
+            <span>{soTruongCanXemLai} trường chưa xác nhận</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={dangXacNhanTatCa || dangXuat}
+              onClick={() => void xacNhanTatCa()}
+            >
+              <Icon name="check" size={14} />
+              {dangXacNhanTatCa ? "Đang xác nhận..." : "Xác nhận tất cả"}
+            </Button>
+          </div>
+        ) : null}
       </header>
 
       {loi ? <p className="form-error">{loi}</p> : null}
@@ -216,6 +279,9 @@ export function FilledDocumentReview({ filledDocumentId }: Props) {
               field={field}
               doan={doan}
               onXacNhan={(giaTri) => void xacNhanTruong(field, giaTri)}
+              onThayDoi={(giaTri) =>
+                setGiaTriDangSua((truoc) => ({ ...truoc, [field.id]: giaTri }))
+              }
               onNgheLai={() => {
                 if (doan) void phatDoan(doan.startMs, doan.endMs);
               }}
@@ -354,6 +420,7 @@ function FieldRow({
   field,
   doan,
   onXacNhan,
+  onThayDoi,
   onNgheLai,
   dangPhat,
   dangTaiAudio,
@@ -361,6 +428,7 @@ function FieldRow({
   field: FilledDocumentField;
   doan: { startMs: number; endMs: number } | null;
   onXacNhan: (giaTri: string) => void;
+  onThayDoi: (giaTri: string) => void;
   onNgheLai: () => void;
   dangPhat: boolean;
   dangTaiAudio: boolean;
@@ -406,7 +474,10 @@ function FieldRow({
             rows={Math.max(3, giaTri.split("\n").length)}
             value={giaTri}
             placeholder={field.value === null ? placeholderRong : ""}
-            onChange={(e) => setGiaTri(e.target.value)}
+            onChange={(e) => {
+              setGiaTri(e.target.value);
+              onThayDoi(e.target.value);
+            }}
             onBlur={() => {
               if (giaTri !== (field.value ?? "")) onXacNhan(giaTri);
             }}
@@ -416,7 +487,10 @@ function FieldRow({
             type="text"
             value={giaTri}
             placeholder={field.value === null ? placeholderRong : ""}
-            onChange={(e) => setGiaTri(e.target.value)}
+            onChange={(e) => {
+              setGiaTri(e.target.value);
+              onThayDoi(e.target.value);
+            }}
             onBlur={() => {
               if (giaTri !== (field.value ?? "")) onXacNhan(giaTri);
             }}

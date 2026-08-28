@@ -1792,6 +1792,9 @@
 .filled-document-review-error{color:var(--danger)}
 
 .filled-document-review-head h3{margin:.3rem 0 0;font-size:1.05rem}
+/* Xác nhận tất cả: xuống hàng trên máy hẹp để không đè lên tiêu đề. */
+.filled-document-bulk{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem;margin-top:.6rem}
+.filled-document-bulk>span{font-size:.82rem;color:var(--muted)}
 
 .filled-document-fields{
   display:flex;
