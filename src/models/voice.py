@@ -151,6 +151,18 @@ class AudioJobResponse(BaseModel):
     )
 
 
+class TuTrongDoan(BaseModel):
+    """Một từ trong đoạn, kèm xác suất STT gán cho chính từ đó."""
+
+    text: str
+    start_ms: int
+    end_ms: int
+    p: float | None = Field(
+        default=None,
+        description="Xác suất 0..1; None = từ này không có tín hiệu (nhánh fallback).",
+    )
+
+
 class TranscriptSegmentItem(BaseModel):
     """Một đoạn transcript có mốc thời gian, để FE tua đúng chỗ trong audio gốc."""
 
@@ -176,6 +188,13 @@ class TranscriptSegmentItem(BaseModel):
         description=(
             "Độ tin cậy STT (0..1) — min(word.probability) của đoạn. "
             "None = job cũ trước HITL #1, hoặc không đo được."
+        ),
+    )
+    words: list[TuTrongDoan] | None = Field(
+        default=None,
+        description=(
+            "Từng từ kèm xác suất, để tô đỏ đúng chữ máy nghe sai thay vì cả đoạn. "
+            "None = transcribe trước khi có tính năng này → FE lùi về tô cả đoạn."
         ),
     )
     needs_review: bool = Field(

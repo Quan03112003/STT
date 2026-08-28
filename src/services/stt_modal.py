@@ -91,6 +91,42 @@ def _cat_dau_file(audio_bytes: bytes, giay: float = PROBE_GIAY) -> bytes:
         return audio_bytes
 
 
+def _tu_trong_turn(
+    raw_words: list[dict], bat_dau_s: float, dai_s: float
+) -> list[dict] | None:
+    """Các từ rơi vào khoảng thời gian của một turn, dạng gọn để lưu JSONB.
+
+    Cắt theo TÂM của từ chứ không theo mép: `_assign_turns` bên Modal gán speaker cũng bằng
+    tâm từ (`mid = (start + end) / 2`), nên dùng cùng quy tắc thì mảng từ khớp đúng những từ
+    đã gộp vào turn đó. Cắt theo mép sẽ nhặt nhầm từ nằm vắt qua ranh giới.
+
+    Trả None khi không từ nào có xác suất — để cột `words` là NULL thay vì mảng vô dụng,
+    giữ đúng nghĩa "không đo được" như `confidence IS NULL`.
+    """
+    ket_s = bat_dau_s + dai_s
+    ra: list[dict] = []
+    for w in raw_words:
+        try:
+            bd, kt = float(w["start"]), float(w["end"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        tam = (bd + kt) / 2
+        if not (bat_dau_s <= tam < ket_s):
+            continue
+        p = w.get("probability")
+        ra.append(
+            {
+                "text": str(w.get("text") or ""),
+                "start_ms": int(round(bd * 1000)),
+                "end_ms": int(round(kt * 1000)),
+                "p": round(float(p), 4) if p is not None else None,
+            }
+        )
+    if not ra or all(x["p"] is None for x in ra):
+        return None
+    return ra
+
+
 def _detect_audio_hotwords(
     worker, audio_bytes: bytes, existing: str | None
 ) -> tuple[str | None, str, dict]:
@@ -315,6 +351,7 @@ def diarize_and_transcribe_modal(
     if on_progress:
         on_progress({"stt": 100, "diarize": 100})
 
+    raw_words_all = list(kq.get("words") or [])
     turns = []
     for raw_turn in kq.get("turns", []):
         turn_language = str(raw_turn.get("language") or language)
@@ -333,6 +370,11 @@ def diarize_and_transcribe_modal(
                         float(raw_turn["confidence"])
                         if raw_turn.get("confidence") is not None
                         else None
+                    ),
+                    words=_tu_trong_turn(
+                        raw_words_all,
+                        float(raw_turn["start"]),
+                        float(raw_turn["duration"]),
                     ),
                 )
             )

@@ -3745,6 +3745,59 @@
   border-color:#e9b8b8;
 }
 
+/* Dòng chỉ-đọc tô đỏ đúng chữ máy nghe sai, nằm TRÊN ô sửa. Xem ghi chú ở `DongTungTu`
+   về lý do không tô thẳng trong textarea. */
+.tx-tung-tu{
+  margin:0 0 .4rem;
+  padding:.45rem .6rem;
+  border-radius:8px;
+  background:#fdf2f2;
+  border:1px solid #f3dada;
+}
+
+.tx-tung-tu-nhan{
+  display:inline-block;
+  margin-bottom:.25rem;
+  padding:.08rem .4rem;
+  border-radius:5px;
+  background:#c02626;
+  color:#fff;
+  font-size:.64rem;
+  font-weight:700;
+}
+
+.tx-tung-tu-cau{
+  margin:0;
+  color:#5c5668;
+  font-size:.78rem;
+  line-height:1.7;
+}
+
+/* Chữ máy nghe sai. Là <button> chứ không <span>: bấm vào nghe lại đúng chữ đó, nên phải
+   tới được bằng bàn phím. Gạch chân sóng để người mù màu vẫn phân biệt được. */
+.tx-tu-te{
+  margin:0 .12rem 0 0;
+  padding:0 .12rem;
+  border:0;
+  border-radius:3px;
+  background:#c02626;
+  color:#fff;
+  font:inherit;
+  font-weight:700;
+  cursor:pointer;
+  text-decoration:underline wavy rgba(255,255,255,.65);
+  text-underline-offset:2px;
+}
+
+.tx-tu-te:hover{
+  background:#a81f1f;
+}
+
+.tx-tu-te:focus-visible{
+  outline:2px solid #7a1414;
+  outline-offset:1px;
+}
+
 .tx-review-hint{
   display:flex;
   align-items:flex-start;

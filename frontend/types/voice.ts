@@ -55,6 +55,14 @@ export interface AudioJob {
 }
 
 
+export type TuTrongDoan = {
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  /** Xác suất 0..1; null = từ này không có tín hiệu. */
+  p: number | null;
+};
+
 export interface TranscriptSegmentItem {
   id: string;
   start_ms: number;
@@ -70,6 +78,8 @@ export interface TranscriptSegmentItem {
 
   /** True = dưới ngưỡng, cần người xác nhận/sửa trước khi tóm tắt (HITL #1). */
   needs_review: boolean;
+  /** Từng từ kèm xác suất; thiếu = job cũ → lùi về tô cả đoạn. */
+  words?: TuTrongDoan[] | null;
 }
 
 

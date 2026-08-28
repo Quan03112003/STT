@@ -6,13 +6,15 @@ import { Icon } from "@/components/ui/Icon";
 import { ApiError, api } from "@/lib/api";
 import {
   NGUONG_TIN_CAY_MAC_DINH,
+  chamTungTu,
+  demTuTe,
   doanNgheKhongRo,
   locDoanHienThi,
   mocDungPhat,
   mucCanhBao,
 } from "@/lib/hitlUi";
 
-import type { TranscriptSegmentItem } from "@/types/voice";
+import type { TranscriptSegmentItem, TuTrongDoan } from "@/types/voice";
 
 
 function mmss(ms: number) {
@@ -39,6 +41,56 @@ function chuanHoaNhan(label: string): string {
  * Modal đang chạy bản deploy cũ. Hiện "0%" trong ca đó sẽ nói dối người dùng rằng máy nghe
  * rất tệ, trong khi thực tế là chưa đo được.
  */
+/**
+ * Bản transcript có tô đỏ đúng chữ máy nghe sai.
+ *
+ * Đặt NGOÀI `<textarea>` chứ không tô bên trong: textarea chỉ chứa text thuần, không nhận
+ * thẻ màu. Cách thường dùng là chồng một lớp tô màu phía sau textarea trong suốt — nhưng
+ * chỉ cần lệch một pixel font/line-height là chữ và màu rời nhau. Ở đây hiển thị một dòng
+ * chỉ-đọc phía trên ô sửa: người dùng nhìn thấy ngay chỗ sai, rồi sửa ở ô bên dưới.
+ *
+ * Bấm vào một từ đỏ để nghe lại đúng từ đó.
+ */
+function DongTungTu({
+  words,
+  nguong,
+  onNgheTu,
+}: {
+  words: TuTrongDoan[];
+  nguong: number;
+  onNgheTu: (batDauMs: number, ketMs: number) => void;
+}) {
+  const daCham = chamTungTu(words, nguong);
+  if (daCham.length === 0) return null;
+
+  const soTe = demTuTe(daCham);
+  if (soTe === 0) return null;   // không có chữ nào đáng ngờ thì không thêm nhiễu
+
+  return (
+    <div className="tx-tung-tu">
+      <span className="tx-tung-tu-nhan">{soTe} chữ cần kiểm</span>
+      <p className="tx-tung-tu-cau">
+        {daCham.map((t, i) => (
+          t.te
+            ? (
+                <button
+                  key={`${t.start_ms}-${i}`}
+                  type="button"
+                  className="tx-tu-te"
+                  title={`Máy chỉ chắc ${Math.round((t.p ?? 0) * 100)}% về chữ này — bấm để nghe lại`}
+                  onClick={() => onNgheTu(t.start_ms, t.end_ms)}
+                >
+                  {t.text}
+                </button>
+              )
+            : <span key={`${t.start_ms}-${i}`}>{t.text} </span>
+        ))}
+      </p>
+    </div>
+  );
+}
+
+
 function BadgeDoTinCay({
   segment,
   nguong,
@@ -468,6 +520,13 @@ export function TranscriptEditor({
                     {who ? <span className="tx-seg-who">{who}</span> : null}
                     <BadgeDoTinCay segment={s} nguong={nguong} />
                   </div>
+                  {s.words && s.words.length > 0 && (
+                    <DongTungTu
+                      words={s.words}
+                      nguong={nguong}
+                      onNgheTu={(bd, kt) => phatHoacDung(bd, `tu:${s.id}:${bd}`, kt)}
+                    />
+                  )}
                   <textarea
                     value={texts[s.id] ?? s.text}
                     onChange={(e) =>

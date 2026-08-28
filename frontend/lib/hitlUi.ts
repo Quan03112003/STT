@@ -102,3 +102,44 @@ export function mucCanhBao(
   if (segment.confidence !== null && segment.confidence < nguong / 2) return "nang";
   return "vua";
 }
+
+/** Một từ đã kèm sẵn kết luận "có phải chỗ nghe sai không". */
+export type TuDaCham = {
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  p: number | null;
+  /** true = xác suất dưới ngưỡng → tô đỏ. */
+  te: boolean;
+};
+
+/**
+ * Chấm từng từ để tô đỏ đúng chỗ nghe sai.
+ *
+ * Vì sao cần: `confidence` của đoạn là `min()` xác suất các từ, nên một đoạn 87 từ chỉ có
+ * MỘT nhãn "0%" — người dùng vẫn phải dò cả đoạn bằng mắt. Có xác suất từng từ thì chỉ tô
+ * đúng vài từ thủ phạm.
+ *
+ * Trả mảng rỗng khi không có dữ liệu từ (job cũ) — nơi gọi lùi về hiển thị cả đoạn.
+ */
+export function chamTungTu(
+  words: ReadonlyArray<{ text: string; start_ms: number; end_ms: number; p: number | null }>
+    | null
+    | undefined,
+  nguong: number = NGUONG_TIN_CAY_MAC_DINH,
+): TuDaCham[] {
+  if (!words || words.length === 0) return [];
+  return words.map((w) => ({
+    ...w,
+    // p === null: không đo được từ này → KHÔNG suy diễn là tệ, giống `confidence === null`.
+    te: w.p !== null && w.p < nguong,
+  }));
+}
+
+
+/** Đếm số từ bị tô đỏ — để hiện "3 chữ cần kiểm" thay vì bắt người dùng tự đếm. */
+export function demTuTe(daCham: ReadonlyArray<TuDaCham>): number {
+  let n = 0;
+  for (const t of daCham) if (t.te) n += 1;
+  return n;
+}

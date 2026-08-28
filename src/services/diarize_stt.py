@@ -36,6 +36,9 @@ class SpeakerTurn:
     # đúng tinh thần HITL #1: 1 từ/số nghe nhầm giữa 1 câu trôi chảy là chỗ nguy hiểm nhất
     # (xem `confidence_scorer.py`). None nếu không có từ nào có confidence (fallback segment).
     confidence: float | None = None
+    # Từng từ đã gộp vào turn này, kèm xác suất — để tô đỏ ĐÚNG chữ nghe sai thay vì cả
+    # đoạn (đoạn trung bình 87 từ). None với nhánh fallback không có xác suất từ.
+    words: list[dict] | None = None
 
     def to_dict(self) -> dict:
         return {

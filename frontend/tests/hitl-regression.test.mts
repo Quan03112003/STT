@@ -4,6 +4,8 @@ import test from "node:test";
 import { apiErrorFromResponse } from "../lib/apiError.ts";
 import {
   NGUONG_TIN_CAY_MAC_DINH,
+  chamTungTu,
+  demTuTe,
   STT_CONFIDENCE_BYPASS_LABEL,
   countFieldsNeedingReview,
   doanNgheKhongRo,
@@ -179,4 +181,48 @@ test("nguong tuy bien duoc ton trong", () => {
   const s = { confidence: 0.70, needs_review: false };
   assert.equal(doanNgheKhongRo(s, 0.55), false);
   assert.equal(doanNgheKhongRo(s, 0.80), true);   // backend nang nguong -> FE phai theo
+});
+
+test("to do dung tu duoi nguong, khong to ca cau", () => {
+  const words = [
+    { text: "xin",  start_ms: 0,   end_ms: 200, p: 0.98 },
+    { text: "chao", start_ms: 200, end_ms: 400, p: 0.03 },   // thu pham
+    { text: "cac",  start_ms: 400, end_ms: 600, p: 0.91 },
+    { text: "ban",  start_ms: 600, end_ms: 800, p: 0.88 },
+  ];
+  const cham = chamTungTu(words);
+  assert.deepEqual(cham.map((t) => t.te), [false, true, false, false]);
+  assert.equal(demTuTe(cham), 1);
+});
+
+
+test("job cu khong co du lieu tu -> mang rong, khong vo", () => {
+  // Khong backfill duoc: xac suat tung tu da bi vut o worker truoc khi co cot `words`.
+  assert.deepEqual(chamTungTu(null), []);
+  assert.deepEqual(chamTungTu(undefined), []);
+  assert.deepEqual(chamTungTu([]), []);
+});
+
+
+test("tu khong do duoc xac suat thi KHONG to do", () => {
+  // p === null: cung triet ly `confidence === null` — thieu tin hieu thi bo qua.
+  const cham = chamTungTu([{ text: "a", start_ms: 0, end_ms: 100, p: null }]);
+  assert.equal(cham[0].te, false);
+  assert.equal(demTuTe(cham), 0);
+});
+
+
+test("chamTungTu ton trong nguong tuy bien", () => {
+  const w = [{ text: "x", start_ms: 0, end_ms: 100, p: 0.7 }];
+  assert.equal(chamTungTu(w, 0.55)[0].te, false);
+  assert.equal(chamTungTu(w, 0.80)[0].te, true);
+});
+
+
+test("giu nguyen moc thoi gian de nghe lai dung tu do", () => {
+  const cham = chamTungTu([{ text: "chao", start_ms: 1200, end_ms: 1450, p: 0.02 }]);
+  assert.equal(cham[0].start_ms, 1200);
+  assert.equal(cham[0].end_ms, 1450);
+  // Nut nghe dung chinh hai moc nay -> phai song sot qua chamTungTu.
+  assert.equal(mocDungPhat(cham[0].start_ms, cham[0].end_ms), 1450);
 });

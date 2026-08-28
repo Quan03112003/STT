@@ -393,6 +393,7 @@ def get_transcript(
             speaker_label=row.speaker_label,
             confidence=row.confidence,
             needs_review=row.needs_review,
+            words=row.words,
         )
         for row in rows
     ]
