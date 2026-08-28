@@ -25,6 +25,51 @@
 
 {$DOMAIN} {
 	encode zstd gzip
+
+	# Ghi log truy cập. Tháng 8/2026 site bị chèn mã độc (ClickFix) vào bộ nhớ đệm SSR của
+	# Next.js, và điều tra bế tắc vì KHÔNG CÓ dòng log nào: không biết request nào đã đầu
+	# độc, từ IP nào, lúc nào. Bật sẵn để lần sau còn lần ra được.
+	#
+	# Xoay vòng để không đầy ổ: giữ tối đa 10 file × 10 MB, và không quá 30 ngày.
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 10MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+		format json
+	}
+
+	header {
+		# === CSP: lớp chặn đúng kiểu tấn công đã xảy ra ===
+		#
+		# Mã độc hồi tháng 8 được chèn vào <head> dưới dạng
+		#   <script src="data:text/javascript;base64,...">
+		# `script-src` dưới đây KHÔNG có `data:`, nên dù có bị chèn lại thì trình duyệt cũng
+		# từ chối chạy. Đây là phòng thủ theo chiều sâu — vá Next.js mới là gốc, cái này chặn
+		# cả những lỗ hổng chưa biết.
+		#
+		# `'unsafe-inline'` ở style-src là BẮT BUỘC: mã nguồn đang có 74 chỗ `style={{...}}`,
+		# siết lại phải sửa hết chừng đó chỗ. Nới ở style ít rủi ro hơn nhiều so với ở script.
+		#
+		# `'unsafe-inline'`/`'unsafe-eval'` ở script-src cũng bắt buộc cho Next.js: nó nhúng
+		# dữ liệu hydrate bằng thẻ script inline. Vẫn chặn được `data:` — tức chặn đúng đòn đã
+		# dính. Muốn bỏ `'unsafe-inline'` thì phải dựng nonce theo từng request.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: https://{$API_DOMAIN}; connect-src 'self' https://{$API_DOMAIN} wss://{$API_DOMAIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	# Next.js đặt `s-maxage=31536000` (MỘT NĂM) cho trang tĩnh. Bản bị nhiễm vì thế nằm lại
+	# rất lâu. Hạ xuống 5 phút: có bị đầu độc thì cũng tự hết, thay vì phải khởi động lại
+	# container mới sạch. Chỉ sửa trang HTML — `/_next/static/*` có mã băm trong tên nên vẫn
+	# để đệm dài như cũ.
+	@trang_html {
+		not path /_next/static/*
+	}
+	header @trang_html Cache-Control "public, max-age=0, s-maxage=300, must-revalidate"
+
 	reverse_proxy frontend:3000
 }
 

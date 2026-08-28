@@ -44,6 +44,9 @@ services:
       # site nằm không HTTPS suốt phần còn lại của tuần.
       - caddy-data:/data
       - caddy-config:/config
+      # Log truy cập. Dùng volume có tên chứ không ghi trong container: khởi động lại hay
+      # dựng lại container là mất sạch, mà log chỉ có giá trị khi giữ được qua những lần đó.
+      - caddy-logs:/var/log/caddy
     depends_on:
       - frontend
       - backend
@@ -131,3 +134,4 @@ volumes:
   redis-data:
   caddy-data:
   caddy-config:
+  caddy-logs:
