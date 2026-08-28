@@ -3,8 +3,15 @@ import test from "node:test";
 
 import { apiErrorFromResponse } from "../lib/apiError.ts";
 import {
+  NGUONG_TIN_CAY_MAC_DINH,
+  chamTungTu,
+  demTuTe,
   STT_CONFIDENCE_BYPASS_LABEL,
   countFieldsNeedingReview,
+  doanNgheKhongRo,
+  locDoanHienThi,
+  mocDungPhat,
+  mucCanhBao,
   shouldShowSttConfidenceBypass,
 } from "../lib/hitlUi.ts";
 
@@ -72,4 +79,150 @@ test("review count decreases immediately after one field is confirmed", () => {
 
   assert.equal(countFieldsNeedingReview(before), 2);
   assert.equal(countFieldsNeedingReview(after), 1);
+});
+
+test("nghe lai mot doan thi dung o cuoi doan, khong chay tiep het file", () => {
+  // Truoc khi sua: bam nghe mot doan nghe khong ro thi audio tua toi start_ms roi chay
+  // tiep den het ban ghi. Day la thao tac lap lai nhieu nhat o man HITL nay.
+  assert.equal(mocDungPhat(12_000, 15_500), 15_500);
+});
+
+
+test("thieu end_ms thi phat tiep khong gioi han, khong dung ngay", () => {
+  // Du lieu hong thi tha phat dai con hon dung tuc thi — dung ngay lam nguoi dung tuong
+  // nut hong.
+  assert.equal(mocDungPhat(12_000, null), null);
+  assert.equal(mocDungPhat(12_000, undefined), null);
+});
+
+
+test("end_ms khong lon hon start_ms thi bo qua moc dung", () => {
+  assert.equal(mocDungPhat(12_000, 12_000), null);
+  assert.equal(mocDungPhat(12_000, 9_000), null);
+  assert.equal(mocDungPhat(12_000, Number.NaN), null);
+});
+
+
+test("bo loc chi hien doan can nghe lai", () => {
+  const doan = [
+    { id: "a", confidence: 0.9, needs_review: false },
+    { id: "b", confidence: 0.9, needs_review: true },
+    { id: "c", confidence: 0.9, needs_review: false },
+    { id: "d", confidence: 0.9, needs_review: true },
+  ];
+
+  assert.deepEqual(
+    locDoanHienThi(doan, true).map((d) => d.id),
+    ["b", "d"],
+  );
+  // Tat loc: giu NGUYEN thu tu va day du, khong sap xep lai.
+  assert.deepEqual(
+    locDoanHienThi(doan, false).map((d) => d.id),
+    ["a", "b", "c", "d"],
+  );
+});
+
+test("doan 0% van bi canh bao du co needs_review chua bat", () => {
+  // DAY LA LOI THAT da thay tren may: job 98 doan co 71 doan duoi nguong ma KHONG doan nao
+  // duoc gan co (transcribe truoc khi co tinh nang). Man HITL to doan 0% thanh mau
+  // "may nghe ro" — dung nguoc voi su that.
+  const doan0 = { confidence: 0.0, needs_review: false };
+  assert.equal(doanNgheKhongRo(doan0), true);
+  assert.equal(mucCanhBao(doan0), "nang");
+
+  const doan4 = { confidence: 0.04, needs_review: false };
+  assert.equal(doanNgheKhongRo(doan4), true);
+  assert.equal(mucCanhBao(doan4), "nang");
+});
+
+
+test("doan tren nguong khong bi canh bao", () => {
+  const doan80 = { confidence: 0.8, needs_review: false };
+  assert.equal(doanNgheKhongRo(doan80), false);
+  assert.equal(mucCanhBao(doan80), "khong");
+});
+
+
+test("co needs_review bat thi tin co, du diem cao", () => {
+  // Worker co the biet them thu FE khong thay -> lay HOP hai tin hieu, khong thay the.
+  const s = { confidence: 0.95, needs_review: true };
+  assert.equal(doanNgheKhongRo(s), true);
+  assert.equal(mucCanhBao(s), "vua");
+});
+
+
+test("phan muc nang/vua theo nua nguong", () => {
+  const ng = NGUONG_TIN_CAY_MAC_DINH;          // 0,55 -> nua nguong 0,275
+  assert.equal(mucCanhBao({ confidence: 0.20, needs_review: false }, ng), "nang");
+  assert.equal(mucCanhBao({ confidence: 0.40, needs_review: false }, ng), "vua");
+  assert.equal(mucCanhBao({ confidence: 0.60, needs_review: false }, ng), "khong");
+});
+
+
+test("khong do duoc do tin cay thi KHONG suy dien la te", () => {
+  // Cung triet ly `facts.embedding IS NULL` khong chan RAG: thieu tin hieu thi bo qua.
+  assert.equal(doanNgheKhongRo({ confidence: null, needs_review: false }), false);
+  assert.equal(mucCanhBao({ confidence: null, needs_review: false }), "khong");
+});
+
+
+test("bo loc bat theo diem, khong chi theo co", () => {
+  const doan = [
+    { id: "a", confidence: 0.90, needs_review: false },
+    { id: "b", confidence: 0.00, needs_review: false },   // co chua bat, van phai lot luoi
+    { id: "c", confidence: 0.70, needs_review: false },
+    { id: "d", confidence: 0.30, needs_review: false },
+  ];
+  assert.deepEqual(locDoanHienThi(doan, true).map((d) => d.id), ["b", "d"]);
+});
+
+
+test("nguong tuy bien duoc ton trong", () => {
+  const s = { confidence: 0.70, needs_review: false };
+  assert.equal(doanNgheKhongRo(s, 0.55), false);
+  assert.equal(doanNgheKhongRo(s, 0.80), true);   // backend nang nguong -> FE phai theo
+});
+
+test("to do dung tu duoi nguong, khong to ca cau", () => {
+  const words = [
+    { text: "xin",  start_ms: 0,   end_ms: 200, p: 0.98 },
+    { text: "chao", start_ms: 200, end_ms: 400, p: 0.03 },   // thu pham
+    { text: "cac",  start_ms: 400, end_ms: 600, p: 0.91 },
+    { text: "ban",  start_ms: 600, end_ms: 800, p: 0.88 },
+  ];
+  const cham = chamTungTu(words);
+  assert.deepEqual(cham.map((t) => t.te), [false, true, false, false]);
+  assert.equal(demTuTe(cham), 1);
+});
+
+
+test("job cu khong co du lieu tu -> mang rong, khong vo", () => {
+  // Khong backfill duoc: xac suat tung tu da bi vut o worker truoc khi co cot `words`.
+  assert.deepEqual(chamTungTu(null), []);
+  assert.deepEqual(chamTungTu(undefined), []);
+  assert.deepEqual(chamTungTu([]), []);
+});
+
+
+test("tu khong do duoc xac suat thi KHONG to do", () => {
+  // p === null: cung triet ly `confidence === null` — thieu tin hieu thi bo qua.
+  const cham = chamTungTu([{ text: "a", start_ms: 0, end_ms: 100, p: null }]);
+  assert.equal(cham[0].te, false);
+  assert.equal(demTuTe(cham), 0);
+});
+
+
+test("chamTungTu ton trong nguong tuy bien", () => {
+  const w = [{ text: "x", start_ms: 0, end_ms: 100, p: 0.7 }];
+  assert.equal(chamTungTu(w, 0.55)[0].te, false);
+  assert.equal(chamTungTu(w, 0.80)[0].te, true);
+});
+
+
+test("giu nguyen moc thoi gian de nghe lai dung tu do", () => {
+  const cham = chamTungTu([{ text: "chao", start_ms: 1200, end_ms: 1450, p: 0.02 }]);
+  assert.equal(cham[0].start_ms, 1200);
+  assert.equal(cham[0].end_ms, 1450);
+  // Nut nghe dung chinh hai moc nay -> phai song sot qua chamTungTu.
+  assert.equal(mocDungPhat(cham[0].start_ms, cham[0].end_ms), 1450);
 });

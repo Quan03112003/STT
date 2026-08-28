@@ -8,9 +8,16 @@ from io import BytesIO
 
 from docx import Document
 
-from src.agents.nodes.placeholder_scanner import PlaceholderScanner
+from src.agents.nodes.placeholder_scanner import (
+    PlaceholderPosition,
+    PlaceholderScanner,
+)
 from src.services.document_exporter import DocumentExporter
-from src.services.template_jinja_converter import chuyen_sang_jinja, khoa_ban_jinja
+from src.services.template_jinja_converter import (
+    chuyen_sang_jinja,
+    chuyen_sang_jinja_theo_vi_tri,
+    khoa_ban_jinja,
+)
 
 
 def _van_ban(docx_bytes: bytes) -> str:
@@ -195,3 +202,38 @@ def test_giu_dinh_dang_khi_run_chi_chua_cho_dien():
     ra = DocumentExporter().xuat_docx(ban_jinja, {"ket_luan": "Đã thống nhất"}, la_ban_nhap=False)
 
     assert _co_the(_rpr_cua_run_chua(ra, "Đã thống nhất"), "b")
+
+
+def _mot_dong(text: str) -> bytes:
+    document = Document()
+    document.add_paragraph(text)
+    out = BytesIO()
+    document.save(out)
+    return out.getvalue()
+
+
+def _dien(text: str, start: int, end: int, gia_tri: str) -> str:
+    jinja = chuyen_sang_jinja_theo_vi_tri(
+        _mot_dong(text), [(PlaceholderPosition(para_index=0, start=start, end=end), "x")]
+    )
+    assert jinja is not None
+    return _van_ban(DocumentExporter().xuat_docx(jinja, {"x": gia_tri}, la_ban_nhap=False))
+
+
+def test_chen_khoang_trang_khi_cho_dien_dinh_ngay_vao_chu() -> None:
+    """Mẫu Word đời thật hay viết chỗ điền sát chữ vì hàng dấu chấm tự nó đã tách ra nhìn.
+    Dấu chấm biến mất là hai chữ dính vào nhau — lỗi trình bày thấy ngay trên văn bản có hiệu
+    lực pháp lý."""
+    text = "Chủ trì (chủ tọa):........."
+    assert _dien(text, len("Chủ trì (chủ tọa):"), len(text), "Nguyễn Văn A") == (
+        "Chủ trì (chủ tọa): Nguyễn Văn A"
+    )
+
+
+def test_giu_nguyen_khoang_cach_tac_gia_mau_da_canh() -> None:
+    """Đã có khoảng trắng/tab thì KHÔNG chèn thêm — tác giả mẫu canh cột bằng tab, chèn thêm
+    là đẩy lệch cả cột."""
+    text = "Thời gian bắt đầu:	........."
+    ra = _dien(text, text.index("."), len(text), "09 giờ 30")
+    assert ra == "Thời gian bắt đầu:	09 giờ 30"
+    assert "  " not in ra

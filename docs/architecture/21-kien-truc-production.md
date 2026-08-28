@@ -108,6 +108,22 @@ Câu thứ hai trở đi vẫn chạy bình thường. Tắt bằng `QUERY_REWRI
 **`min_containers=1` cho rewriter.** Modal co container về 0 sau vài phút nhàn rỗi; lượt gọi
 nguội đo được **37 giây**. Giữ một container sống đổi lấy tiền GPU chạy suốt.
 
+> **Cập nhật 28/08/2026 — rewriter đã chuyển sang `deepseek`.** App `p034-query-rewriter`
+> (Qwen2.5-7B + LoRA) bị xoá khỏi workspace Modal, và **file deploy của nó không có trong
+> repo** (đã tìm cả lịch sử git) nên không dựng lại được.
+>
+> Điều đáng nói: production **không hỏng** — mã có sẵn đường dự phòng, Modal chết thì tự
+> chuyển sang DeepSeek và câu trả lời vẫn đúng. Nhưng mỗi lượt phải chờ Modal báo lỗi trước:
+>
+> ```
+> QUERY_REWRITER_BACKEND=modal     12,54 s   (cho Modal loi roi moi goi DeepSeek)
+> QUERY_REWRITER_BACKEND=deepseek   1,12 s   (do lai 3 lan: 4,91 / 1,12 / 1,44)
+> ```
+>
+> Đổi thiết lập **không làm chất lượng kém đi** vì đường dự phòng vốn đã dùng DeepSeek — chỉ
+> cắt bỏ ~11 giây chờ vô ích. Muốn quay lại Qwen thì phải tìm được file deploy trước; đừng
+> đổi ngược về `modal` khi app chưa tồn tại.
+
 **Database chuyển sang Singapore.** Ở `us-east-2` (Ohio) thì `SELECT 1` — câu rẻ nhất có thể —
 mất **237 ms**, vì đó là khoảng cách chứ không phải xử lý. Đo độ trễ mạng từ VPS:
 
@@ -133,6 +149,45 @@ chuyen .doc -> .docx    921 ms tai cho   |  ~9,8 s neu di vong Modal
 
 `p034-libreoffice` trên Modal là **dự phòng**, hiện không nằm trên đường chạy. Giữ nó để nếu
 đổi `PDF_BACKEND=modal` hoặc image mất LibreOffice thì không gãy.
+
+---
+
+## Lớp phòng thủ sau sự cố chèn mã độc (28/08/2026)
+
+Ngày 27/08 site bị chèn mã độc ClickFix vào bộ nhớ đệm SSR của Next.js: một thẻ
+`<script src="data:text/javascript;base64,...">` nằm trong `<head>` của trang `/login`, tải
+tiếp mã từ hợp đồng trên BSC testnet rồi đầu độc clipboard người dùng. Bốn thay đổi độc lập,
+mỗi cái chặn một khâu khác nhau:
+
+| Lớp | Việc đã làm | Chặn được gì |
+|---|---|---|
+| Vá gốc | Next.js `15.5.2` → `15.5.24` | 7 advisory cache poisoning, tất cả có cận trên ≤ 15.5.21 |
+| Chặn thi hành | CSP không cho `data:` trong `script-src` | Đúng dạng mã đã bị chèn, kể cả lỗ hổng chưa biết |
+| Giới hạn thiệt hại | `s-maxage` 31536000 → 300 giây | Bản nhiễm tự hết sau 5 phút thay vì nằm một năm |
+| Truy vết | Bật log truy cập Caddy | Lần sau còn biết request nào, từ IP nào |
+
+**CSP đã đo bằng phép thử đối chứng, không phải tin suông.** Dựng lại đúng đòn tấn công —
+cùng một trang, cùng payload `data:` trong `<head>` — rồi chạy Chrome headless hai lần:
+
+```
+khong CSP : payload CHAY     (beacon ve server: 1 lan)
+co CSP    : payload BI CHAN  (beacon ve server: 0 lan)
+```
+
+Phép thử đầu tiên của tôi cho kết quả 0/0 — tưởng CSP có tác dụng, thật ra là khung đo hỏng,
+payload không chạy ngay cả khi không có CSP. Chỉ khi dựng lại trên trang tối giản mới ra được
+cặp số 1/0 nói trên. **Số 0 một mình không chứng minh được gì; phải có nhóm đối chứng.**
+
+`'unsafe-inline'` vẫn phải để ở cả `script-src` lẫn `style-src`: mã nguồn có 74 chỗ
+`style={{...}}`, và Next.js nhúng dữ liệu hydrate bằng thẻ script inline. Siết nốt phải dựng
+nonce theo từng request. Dù vậy vẫn chặn được `data:` — tức chặn đúng đòn đã dính.
+
+**Việc "tắt cache theo query string" hoá ra không cần.** Đo lại thì `/login` và
+`/login?utm_source=zalo` trả về **cùng một ETag** `9wjqagt0b2azr`, tức query string không hề
+tạo bản ghi cache riêng. Vấn đề thật chỉ là thời hạn một năm.
+
+Header tĩnh `/_next/static/*` vẫn giữ `max-age=31536000, immutable` — tên file có mã băm nên
+đệm dài là đúng, chỉ hạ đệm của trang HTML.
 
 ---
 

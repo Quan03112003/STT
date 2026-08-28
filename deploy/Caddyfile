@@ -1,0 +1,114 @@
+# Caddy lo HTTPS: tự xin chứng chỉ Let's Encrypt lần đầu, tự gia hạn về sau. Không có bước
+# cấu hình TLS nào phải làm tay.
+#
+# === VÌ SAO TÁCH `api.` THÀNH TÊN MIỀN CON, KHÔNG PHẢI ĐƯỜNG DẪN /api ===
+#
+# `domain.com` và `api.domain.com` được trình duyệt coi là CÙNG một "site" (site tính theo
+# eTLD+1, tức `domain.com`). Nhờ vậy cookie refresh token đi qua lại bình thường.
+#
+# Nếu để frontend và backend ở hai tên miền GỐC khác nhau thì thành khác site, cookie bắt
+# buộc `SameSite=None; Secure`, và Safari cùng chế độ chặn cookie bên thứ ba của Chrome sẽ
+# chặn nó — người dùng đăng nhập xong F5 là mất phiên. Đã gặp đúng lỗi này ở môi trường dev
+# (2026-08-26), ở production thì khó chẩn đoán hơn nhiều.
+#
+# === BIẾN MÔI TRƯỜNG ===
+#
+# `{$DOMAIN}`, `{$API_DOMAIN}` và `{$REDIRECT_DOMAIN}` được thay lúc Caddy khởi động, lấy từ
+# .env qua compose. Nhờ vậy file này không ghi cứng tên miền và commit lên git được.
+#
+#   DOMAIN          tên miền CHÍNH, nơi người dùng thật sự vào
+#   API_DOMAIN      backend
+#   REDIRECT_DOMAIN tên miền phụ, chỉ đẩy sang DOMAIN
+#
+# Cả ba đều BẮT BUỘC — `docker-compose.vps.yml` khai `${VAR:?...}` để thiếu thì compose báo
+# rõ ràng, thay vì Caddy dựng ra một khối site rỗng rồi chết với thông báo khó hiểu.
+
+{$DOMAIN} {
+	encode zstd gzip
+
+	# Ghi log truy cập. Tháng 8/2026 site bị chèn mã độc (ClickFix) vào bộ nhớ đệm SSR của
+	# Next.js, và điều tra bế tắc vì KHÔNG CÓ dòng log nào: không biết request nào đã đầu
+	# độc, từ IP nào, lúc nào. Bật sẵn để lần sau còn lần ra được.
+	#
+	# Xoay vòng để không đầy ổ: giữ tối đa 10 file × 10 MB, và không quá 30 ngày.
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 10MiB
+			roll_keep 10
+			roll_keep_for 720h
+		}
+		format json
+	}
+
+	header {
+		# === CSP: lớp chặn đúng kiểu tấn công đã xảy ra ===
+		#
+		# Mã độc hồi tháng 8 được chèn vào <head> dưới dạng
+		#   <script src="data:text/javascript;base64,...">
+		# `script-src` dưới đây KHÔNG có `data:`, nên dù có bị chèn lại thì trình duyệt cũng
+		# từ chối chạy. Đây là phòng thủ theo chiều sâu — vá Next.js mới là gốc, cái này chặn
+		# cả những lỗ hổng chưa biết.
+		#
+		# `'unsafe-inline'` ở style-src là BẮT BUỘC: mã nguồn đang có 74 chỗ `style={{...}}`,
+		# siết lại phải sửa hết chừng đó chỗ. Nới ở style ít rủi ro hơn nhiều so với ở script.
+		#
+		# `'unsafe-inline'`/`'unsafe-eval'` ở script-src cũng bắt buộc cho Next.js: nó nhúng
+		# dữ liệu hydrate bằng thẻ script inline. Vẫn chặn được `data:` — tức chặn đúng đòn đã
+		# dính. Muốn bỏ `'unsafe-inline'` thì phải dựng nonce theo từng request.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: https://{$API_DOMAIN}; connect-src 'self' https://{$API_DOMAIN} wss://{$API_DOMAIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	# Next.js đặt `s-maxage=31536000` (MỘT NĂM) cho trang tĩnh. Bản bị nhiễm vì thế nằm lại
+	# rất lâu. Hạ xuống 5 phút: có bị đầu độc thì cũng tự hết, thay vì phải khởi động lại
+	# container mới sạch. Chỉ sửa trang HTML — `/_next/static/*` có mã băm trong tên nên vẫn
+	# để đệm dài như cũ.
+	#
+	# Dấu `>` nghĩa là THAY THẾ header có sẵn. Thiếu nó thì Caddy chỉ THÊM dòng thứ hai, và
+	# response đi ra với HAI dòng `Cache-Control` mâu thuẫn nhau (300 giây và một năm) —
+	# tuỳ bộ đệm mà nghe theo dòng nào. Đã gặp đúng lỗi này lúc triển khai 28/08/2026.
+	@trang_html {
+		not path /_next/static/*
+	}
+	header @trang_html >Cache-Control "public, max-age=0, s-maxage=300, must-revalidate"
+
+	reverse_proxy frontend:3000
+}
+
+# Tên miền phụ CHỈ chuyển hướng sang tên miền chính, không phục vụ nội dung.
+#
+# Vì sao chuyển hướng chứ không phục vụ cả hai: cùng một trang nằm ở hai địa chỉ thì mỗi địa
+# chỉ có kho cookie/localStorage riêng, đăng nhập ở địa chỉ này sang địa chỉ kia là mất phiên.
+# Chuyển hướng làm mọi người luôn đứng ở đúng một chỗ.
+#
+# `permanent` = 301. Trình duyệt nhớ luôn, lần sau không hỏi lại Caddy nữa. Đổi ý về sau thì
+# người đã truy cập vẫn bị đẩy đi theo bản nhớ cũ cho tới khi họ xoá cache — nếu còn đang cân
+# nhắc thì đổi thành `redir ... 302`.
+#
+# `{uri}` giữ nguyên đường dẫn và query: /dashboard/contracts?id=x sang tên miền mới vẫn tới
+# đúng chỗ đó, không rơi về trang chủ.
+{$REDIRECT_DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
+
+{$API_DOMAIN} {
+	encode zstd gzip
+
+	# Upload mẫu `.docx`/`.doc` và file ghi âm đi qua đây. Mặc định Caddy chỉ đệm 1 MB thân
+	# request rồi stream phần còn lại, nên không cần nới `max_request_body` cho tới khi
+	# vượt giới hạn của chính ứng dụng (mẫu 20 MB, audio 100 MB).
+	reverse_proxy backend:8000 {
+		# Backend đọc các header này để dựng URL tuyệt đối (redirect OAuth2 Google) và để
+		# ghi log đúng IP thật thay vì IP nội bộ của Caddy.
+		header_up X-Real-IP {remote_host}
+
+		# STT một file dài chạy ở worker, nhưng vài endpoint (xuất PDF qua Modal) vẫn chờ
+		# đồng bộ tới vài chục giây. Mặc định của Caddy là không giới hạn, khai rõ ở đây để
+		# người đọc sau biết đây là chủ ý chứ không phải bỏ sót.
+		transport http {
+			read_timeout 300s
+		}
+	}
+}

@@ -27,6 +27,7 @@ from src.db.models import ContractTemplate, TemplateField
 from src.db.session import SessionLocal
 from src.models.contract import ContractTemplateResponse
 from src.queue import get_queue
+from src.services.doc_to_docx import chuyen_doc_sang_docx, la_doc_doi_cu
 from src.services.storage_service import StorageError, get_storage_service
 
 logger = get_logger(__name__)
@@ -91,6 +92,11 @@ class ContractTemplateService:
         tại — xem docs/planning/minutes_autofill_plan.md. Endpoint vẫn cho FE truyền tay
         `contract` khi cần, hành vi cũ giữ nguyên 100% cho loại đó.
         """
+        # Giữ tên NGƯỜI DÙNG đã tải lên cho `original_filename`: sau khi chuyển `.doc` thì
+        # `filename` mang đuôi `.docx`, hiện tên đó lên giao diện thì họ không nhận ra file
+        # mình vừa chọn.
+        ten_nguoi_dung_tai_len = filename
+        file_data, filename = self._chuyen_doc_neu_can(file_data, filename)
         self._kiem_tra_file(file_data, filename)
 
         template_id = uuid.uuid4()
@@ -120,7 +126,7 @@ class ContractTemplateService:
                 id=template_id,
                 user_id=user_id,
                 title=normalized_title,
-                original_filename=filename,
+                original_filename=ten_nguoi_dung_tai_len,
                 storage_object_key=object_key,
                 status=ContractTemplateStatus.UPLOADED,
                 document_type=document_type.value,
@@ -212,6 +218,31 @@ class ContractTemplateService:
         if template is None or template.user_id != user_id:
             raise NotFoundError("Không tìm thấy mẫu hợp đồng")
         return template
+
+    @staticmethod
+    def _chuyen_doc_neu_can(file_data: bytes, filename: str) -> tuple[bytes, str]:
+        """`.doc` đời cũ -> `.docx`, trả về (bytes, tên file) đã chuyển. Loại khác giữ nguyên.
+
+        Chạy TRƯỚC `_kiem_tra_file` chứ không nới lỏng hàm đó: mọi bước sau (upload R2 với
+        content-type `.docx`, quét mẫu, chèn biến Jinja, render) đều giả định OOXML. Nới lỏng
+        kiểm tra thì `.doc` lọt xuống tận `python-docx` rồi mới vỡ, với thông báo khó hiểu.
+
+        Đổi luôn đuôi tên vì `_lam_sach_ten_file` dùng nó đặt object key trên R2 — để `.doc`
+        thì trên R2 có file mang đuôi `.doc` nhưng ruột là `.docx`, đúng cái bẫy khiến Word
+        báo "File này không phải văn bản Word". `original_filename` vẫn giữ tên gốc người dùng
+        tải lên, xem `tao_moi`.
+        """
+        if not la_doc_doi_cu(file_data):
+            return file_data, filename
+
+        logger.info("Nhận .doc đời cũ (%s) — chuyển sang .docx", filename)
+        da_chuyen = chuyen_doc_sang_docx(file_data)
+        if da_chuyen is None:
+            raise BadRequestError(
+                "Đây là file Word đời cũ (.doc) và máy chủ chưa chuyển đổi được. "
+                "Mở bằng Word rồi 'Lưu thành' định dạng Word Document (.docx)."
+            )
+        return da_chuyen, f"{Path(filename).stem}.docx"
 
     def _kiem_tra_file(self, file_data: bytes, filename: str) -> None:
         if not file_data:

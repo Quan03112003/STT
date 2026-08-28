@@ -4,8 +4,17 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "@/components/ui/Icon";
 import { ApiError, api } from "@/lib/api";
+import {
+  NGUONG_TIN_CAY_MAC_DINH,
+  chamTungTu,
+  demTuTe,
+  doanNgheKhongRo,
+  locDoanHienThi,
+  mocDungPhat,
+  mucCanhBao,
+} from "@/lib/hitlUi";
 
-import type { TranscriptSegmentItem } from "@/types/voice";
+import type { TranscriptSegmentItem, TuTrongDoan } from "@/types/voice";
 
 
 function mmss(ms: number) {
@@ -32,14 +41,71 @@ function chuanHoaNhan(label: string): string {
  * Modal đang chạy bản deploy cũ. Hiện "0%" trong ca đó sẽ nói dối người dùng rằng máy nghe
  * rất tệ, trong khi thực tế là chưa đo được.
  */
-function BadgeDoTinCay({ segment }: { segment: TranscriptSegmentItem }) {
+/**
+ * Bản transcript có tô đỏ đúng chữ máy nghe sai.
+ *
+ * Đặt NGOÀI `<textarea>` chứ không tô bên trong: textarea chỉ chứa text thuần, không nhận
+ * thẻ màu. Cách thường dùng là chồng một lớp tô màu phía sau textarea trong suốt — nhưng
+ * chỉ cần lệch một pixel font/line-height là chữ và màu rời nhau. Ở đây hiển thị một dòng
+ * chỉ-đọc phía trên ô sửa: người dùng nhìn thấy ngay chỗ sai, rồi sửa ở ô bên dưới.
+ *
+ * Bấm vào một từ đỏ để nghe lại đúng từ đó.
+ */
+function DongTungTu({
+  words,
+  nguong,
+  onNgheTu,
+}: {
+  words: TuTrongDoan[];
+  nguong: number;
+  onNgheTu: (batDauMs: number, ketMs: number) => void;
+}) {
+  const daCham = chamTungTu(words, nguong);
+  if (daCham.length === 0) return null;
+
+  const soTe = demTuTe(daCham);
+  if (soTe === 0) return null;   // không có chữ nào đáng ngờ thì không thêm nhiễu
+
+  return (
+    <div className="tx-tung-tu">
+      <span className="tx-tung-tu-nhan">{soTe} chữ cần kiểm</span>
+      <p className="tx-tung-tu-cau">
+        {daCham.map((t, i) => (
+          t.te
+            ? (
+                <button
+                  key={`${t.start_ms}-${i}`}
+                  type="button"
+                  className="tx-tu-te"
+                  title={`Máy chỉ chắc ${Math.round((t.p ?? 0) * 100)}% về chữ này — bấm để nghe lại`}
+                  onClick={() => onNgheTu(t.start_ms, t.end_ms)}
+                >
+                  {t.text}
+                </button>
+              )
+            : <span key={`${t.start_ms}-${i}`}>{t.text} </span>
+        ))}
+      </p>
+    </div>
+  );
+}
+
+
+function BadgeDoTinCay({
+  segment,
+  nguong,
+}: {
+  segment: TranscriptSegmentItem;
+  nguong: number;
+}) {
   if (segment.confidence === null) {
     return null;
   }
 
   const phanTram = Math.round(segment.confidence * 100);
+  const muc = mucCanhBao(segment, nguong);
 
-  if (!segment.needs_review) {
+  if (muc === "khong") {
     return (
       <span className="tx-seg-conf tx-seg-conf-ok" title="Máy nghe rõ đoạn này">
         {phanTram}%
@@ -49,8 +115,12 @@ function BadgeDoTinCay({ segment }: { segment: TranscriptSegmentItem }) {
 
   return (
     <span
-      className="tx-seg-conf tx-seg-conf-warn"
-      title="Máy nghe không rõ đoạn này — hãy nghe lại và sửa nếu sai"
+      className={`tx-seg-conf ${muc === "nang" ? "tx-seg-conf-nang" : "tx-seg-conf-warn"}`}
+      title={
+        muc === "nang"
+          ? `Máy gần như không nghe được đoạn này (${phanTram}%) — phải nghe lại và sửa`
+          : `Máy nghe không rõ đoạn này (${phanTram}%) — hãy nghe lại và sửa nếu sai`
+      }
     >
       <Icon name="bell" size={10} />
       {phanTram}%
@@ -75,14 +145,18 @@ type RoleRow = {
 export function TranscriptEditor({
   jobId,
   segments,
+  nguongTinCay,
   onCancel,
   onSaved,
 }: {
   jobId: string;
   segments: TranscriptSegmentItem[];
+  /** Ngưỡng backend trả về; thiếu thì lùi về mặc định — xem `doanNgheKhongRo`. */
+  nguongTinCay?: number;
   onCancel: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const nguong = nguongTinCay ?? NGUONG_TIN_CAY_MAC_DINH;
   const [texts, setTexts] = useState<Record<string, string>>(
     () => Object.fromEntries(segments.map((s) => [s.id, s.text])),
   );
@@ -93,18 +167,27 @@ export function TranscriptEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dangPhat, setDangPhat] = useState<string | null>(null);
   const [dangXacNhanHet, setDangXacNhanHet] = useState(false);
+  /** Chỉ hiện đoạn máy nghe không rõ. Cuộc họp dài có hàng trăm đoạn, mà cần sửa thường
+      chỉ vài đoạn — không có bộ lọc thì phải cuộn tìm viền vàng bằng mắt. */
+  const [chiHienCanXemLai, setChiHienCanXemLai] = useState(false);
 
   const audioRef = useRef<HTMLAudioElement>(null);
+  /** Listener đang canh mốc dừng của đoạn hiện tại (nếu có) — xem `phatHoacDung`. */
+  const mocDungRef = useRef<(() => void) | null>(null);
 
   const soDoanCanXemLai = useMemo(
     function demDoanCanXemLai() {
       let dem = 0;
       for (const s of segments) {
-        if (s.needs_review) dem += 1;
+        if (doanNgheKhongRo(s, nguong)) dem += 1;
       }
       return dem;
     },
-    [segments],
+    [segments, nguong],
+  );
+  const doanHienThi = useMemo(
+    () => locDoanHienThi(segments, chiHienCanXemLai, nguong),
+    [segments, chiHienCanXemLai, nguong],
   );
   const confidenceCoverage = useMemo(
     () => (
@@ -142,7 +225,13 @@ export function TranscriptEditor({
       });
     return () => {
       huy = true;
-      audioRef.current?.pause();
+      const audio = audioRef.current;
+      audio?.pause();
+      // Gỡ luôn listener canh mốc dừng: React không tự gỡ listener gắn tay như thế này.
+      if (audio && mocDungRef.current) {
+        audio.removeEventListener("timeupdate", mocDungRef.current);
+        mocDungRef.current = null;
+      }
     };
   }, [jobId]);
 
@@ -181,15 +270,35 @@ export function TranscriptEditor({
     });
   }, [roles]);
 
+  /** Gỡ listener canh mốc dừng. Gọi ở mọi lối ra, nếu không mốc cũ cắt ngang lần phát sau. */
+  function goBoMocDung() {
+    const audio = audioRef.current;
+    if (audio && mocDungRef.current) {
+      audio.removeEventListener("timeupdate", mocDungRef.current);
+    }
+    mocDungRef.current = null;
+  }
+
   function dungPhat() {
     const audio = audioRef.current;
     if (audio) {
       audio.pause();
     }
+    goBoMocDung();
     setDangPhat(null);
   }
 
-  function phatHoacDung(ms: number, key: string) {
+  /**
+   * Phát một khoảng audio rồi TỰ DỪNG ở `ketMs`.
+   *
+   * Trước đây chỉ tua tới `ms` rồi phát tiếp tới hết file. Người dùng bấm nghe lại một đoạn
+   * nghe không rõ thì audio chạy luôn sang các đoạn sau, phải tự bấm dừng — đúng thao tác
+   * lặp lại nhiều nhất ở màn này lại là thao tác khó chịu nhất.
+   *
+   * Không dùng `<audio>` fragment (`#t=a,b`) vì đổi khoảng là phải đổi `src`, tải lại từ
+   * đầu. Ở đây theo dõi bằng `timeupdate` để đổi đoạn tức thì trên cùng một file đã tải.
+   */
+  function phatHoacDung(ms: number, key: string, ketMs?: number) {
     const audio = audioRef.current;
     if (!audio) return;
 
@@ -199,9 +308,29 @@ export function TranscriptEditor({
       return;
     }
 
+    // Bấm sang đoạn khác khi đang phát: bỏ mốc dừng cũ, nếu không nó cắt ngang đoạn mới.
+    goBoMocDung();
+
     setDangPhat(key);
     const tua = () => {
       audio.currentTime = ms / 1000;
+
+      // `timeupdate` bắn ~4 lần/giây, nên có thể trễ tối đa ~250 ms so với `ketMs`. Chấp
+      // nhận được khi chỉ để nghe lại; đổi lại không phải hẹn giờ (setTimeout lệch hẳn khi
+      // người dùng tạm dừng hoặc kéo thanh trượt).
+      const moc = mocDungPhat(ms, ketMs);
+      if (moc !== null) {
+        const canhChung = () => {
+          if (audio.currentTime * 1000 >= moc) {
+            audio.pause();
+            goBoMocDung();
+            setDangPhat(null);
+          }
+        };
+        audio.addEventListener("timeupdate", canhChung);
+        mocDungRef.current = canhChung;
+      }
+
       void audio.play().catch(() => setDangPhat(null));
     };
     if (audio.readyState >= 1) tua();
@@ -282,7 +411,7 @@ export function TranscriptEditor({
                   <button
                     type="button"
                     className={`tx-play ${dangNghe ? "is-playing" : ""}`}
-                    onClick={() => phatHoacDung(mocDau.start_ms, key)}
+                    onClick={() => phatHoacDung(mocDau.start_ms, key, mocDau.end_ms)}
                     title={dangNghe ? "Dừng nghe" : `Nghe thử ${r.canonical}`}
                     disabled={!audioUrl}
                   >
@@ -324,6 +453,16 @@ export function TranscriptEditor({
               ? `${soDoanCanXemLai}/${segments.length} đoạn máy nghe không rõ`
               : `${segments.length} đoạn`}
           </span>
+          {soDoanCanXemLai > 0 && (
+            <label className="tx-loc-canxemlai">
+              <input
+                type="checkbox"
+                checked={chiHienCanXemLai}
+                onChange={(e) => setChiHienCanXemLai(e.target.checked)}
+              />
+              Chỉ hiện đoạn cần nghe lại
+            </label>
+          )}
         </header>
 
         {segments.length > 0 && confidenceCoverage === 0 && (
@@ -342,20 +481,33 @@ export function TranscriptEditor({
           </p>
         )}
 
+        {chiHienCanXemLai && doanHienThi.length === 0 && (
+          <p className="tx-review-hint">
+            <Icon name="check" size={13} />
+            Không còn đoạn nào cần nghe lại. Bỏ chọn ô trên để xem lại toàn bộ.
+          </p>
+        )}
+
         <div className="tx-segments-list">
-          {segments.map((s) => {
+          {doanHienThi.map((s) => {
             const key = `seg:${s.id}`;
             const dangNghe = dangPhat === key;
             const who = tenHienThi(s.speaker_label);
             return (
               <div
                 key={s.id}
-                className={`tx-seg-row${s.needs_review ? " tx-seg-needs-review" : ""}`}
+                className={`tx-seg-row${
+                  mucCanhBao(s, nguong) === "nang"
+                    ? " tx-seg-needs-review tx-seg-nang"
+                    : mucCanhBao(s, nguong) === "vua"
+                      ? " tx-seg-needs-review"
+                      : ""
+                }`}
               >
                 <button
                   type="button"
                   className={`tx-play tx-play-sm ${dangNghe ? "is-playing" : ""}`}
-                  onClick={() => phatHoacDung(s.start_ms, key)}
+                  onClick={() => phatHoacDung(s.start_ms, key, s.end_ms)}
                   title={dangNghe ? "Dừng nghe" : "Nghe đoạn này"}
                   disabled={!audioUrl}
                 >
@@ -366,8 +518,15 @@ export function TranscriptEditor({
                   <div className="tx-seg-meta">
                     <time>{mmss(s.start_ms)}</time>
                     {who ? <span className="tx-seg-who">{who}</span> : null}
-                    <BadgeDoTinCay segment={s} />
+                    <BadgeDoTinCay segment={s} nguong={nguong} />
                   </div>
+                  {s.words && s.words.length > 0 && (
+                    <DongTungTu
+                      words={s.words}
+                      nguong={nguong}
+                      onNgheTu={(bd, kt) => phatHoacDung(bd, `tu:${s.id}:${bd}`, kt)}
+                    />
+                  )}
                   <textarea
                     value={texts[s.id] ?? s.text}
                     onChange={(e) =>

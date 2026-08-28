@@ -26,7 +26,17 @@ def _hit(raw: str = "........") -> PlaceholderHit:
     ],
 )
 def test_role_normalization(raw, expected):
-    out = normalize_prediction(TemplatePrediction(is_placeholder=True, person_role=raw))
+    # `field_key` + `field_type` là bắt buộc khi `is_placeholder=True` (xem
+    # `TemplatePrediction.validate_semantics`). Test này chỉ quan tâm ánh xạ vai trò nên
+    # truyền giá trị tối thiểu hợp lệ cho hai trường đó.
+    out = normalize_prediction(
+        TemplatePrediction(
+            is_placeholder=True,
+            field_key="chu_tri",
+            field_type="text",
+            person_role=raw,
+        )
+    )
     assert out.raw_person_role == raw
     assert out.normalized_person_role == expected
 

@@ -2,6 +2,9 @@
 
 > Cập nhật 2026-08-26. Đọc file này trước khi sửa `MinutesSectionScanner`,
 > `MinutesFieldResolver`, `template_jinja_converter` hoặc màn HITL #2.
+>
+> Cần bản tóm tắt vấn đề/giải pháp (ngắn, có số đo) thì đọc
+> [`docs/architecture/20-tu-dong-dien-bien-ban.md`](../architecture/20-tu-dong-dien-bien-ban.md).
 
 Người dùng tải lên **mẫu biên bản `.docx` của chính họ** (mẫu tải trên mạng, mẫu phòng hành
 chính phát), hệ thống nhận ra các mục rồi điền bằng dữ liệu cuộc họp đã trích xuất, người dùng

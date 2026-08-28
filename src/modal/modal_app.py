@@ -536,6 +536,12 @@ def _merge_word_dicts(primary: list[dict], recovered: list[dict]) -> list[dict]:
                 "start": float(word["start"]),
                 "end": float(word["end"]),
             }
+            # MỌI từ đều đi qua đây, nên bỏ sót `probability` ở chỗ này là mất xác suất của
+            # toàn bộ transcript — `_do_tin_cay_toi_thieu` trả None, `confidence` của mọi
+            # turn = None, và màn HITL báo "không có metadata độ tin cậy STT" nên không chấm
+            # được đoạn nào. Đo thật 28/08/2026: 201/201 từ mất xác suất vì dòng thiếu này.
+            if word.get("probability") is not None:
+                item["probability"] = float(word["probability"])
             if word.get("language"):
                 item["language"] = word["language"]
             merged.append(item)
@@ -1195,6 +1201,10 @@ class PhoWhisperGPU:
                     "start": slice_start + float(word["start"]),
                     "end": slice_start + float(word["end"]),
                     "language": region["language"],
+                    # Nhánh chia-vùng-ngôn-ngữ (chỉ chạy khi file có >1 ngôn ngữ). Đo ngày
+                    # 28/08/2026 cho thấy file một-ngôn-ngữ KHÔNG đi qua đây, nên đây không
+                    # phải nguyên nhân của lỗi mất xác suất — giữ để nhánh này không tái lặp.
+                    "probability": word.get("probability"),
                 }
                 midpoint = (shifted["start"] + shifted["end"]) / 2.0
                 if core_start <= midpoint <= core_end:
@@ -1356,6 +1366,11 @@ class PhoWhisperGPU:
                                 "start": start,
                                 "end": end,
                                 "language": route_language,
+                                # Từ ở lượt cứu THAY THẾ từ lượt đầu, nên thiếu `probability`
+                                # ở đây sẽ mất xác suất của đoạn được cứu. Không phải nguyên
+                                # nhân lỗi 28/08 (file thử không kích hoạt lượt cứu), thêm để
+                                # nhánh này không tái lặp cùng lỗi.
+                                "probability": float(word.probability),
                             }
                         )
             existing = [

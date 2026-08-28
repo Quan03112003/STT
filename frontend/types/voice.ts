@@ -55,6 +55,14 @@ export interface AudioJob {
 }
 
 
+export type TuTrongDoan = {
+  text: string;
+  start_ms: number;
+  end_ms: number;
+  /** Xác suất 0..1; null = từ này không có tín hiệu. */
+  p: number | null;
+};
+
 export interface TranscriptSegmentItem {
   id: string;
   start_ms: number;
@@ -70,6 +78,8 @@ export interface TranscriptSegmentItem {
 
   /** True = dưới ngưỡng, cần người xác nhận/sửa trước khi tóm tắt (HITL #1). */
   needs_review: boolean;
+  /** Từng từ kèm xác suất; thiếu = job cũ → lùi về tô cả đoạn. */
+  words?: TuTrongDoan[] | null;
 }
 
 
@@ -80,6 +90,8 @@ export interface JobTranscript {
   segments: TranscriptSegmentItem[];
   /** Tỷ lệ đoạn có confidence; 0 nghĩa là worker STT không trả được tín hiệu này. */
   confidence_coverage: number;
+  /** Ngưỡng backend đang áp dụng. Thiếu (backend cũ) thì FE lùi về NGUONG_TIN_CAY_MAC_DINH. */
+  confidence_threshold?: number;
   full_text: string;
 }
 

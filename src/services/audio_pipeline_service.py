@@ -293,6 +293,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
                 "duration": t.duration,
                 "speaker_label": t.speaker,
                 "confidence": t.confidence,
+                "words": t.words,
             }
             for t in r.turns
         ]
@@ -378,6 +379,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
             # thống là việc của bước định danh sau này (§2) — chưa làm.
             "speaker_label": t.speaker,
             "confidence": t.confidence,
+            "words": t.words,
         }
         for t in r.turns
     ]
@@ -398,6 +400,7 @@ def _ghi_transcript(db: Session, job: AudioJob, tr: Transcript) -> None:
                 speaker_user_id=(uuid.UUID(s.speaker_user_id) if s.speaker_user_id else None),
                 confidence=s.confidence,
                 needs_review=diem.can_xem_lai(s.confidence),
+                words=s.words,
             )
         )
     voice_message = db.scalar(select(Message).where(Message.audio_job_id == job.id))

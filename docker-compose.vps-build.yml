@@ -1,0 +1,50 @@
+# Lớp phủ để DỰNG image ngay trên VPS thay vì kéo bản đã dựng sẵn từ GHCR.
+#
+#   docker compose -f docker-compose.vps.yml -f docker-compose.vps-build.yml up -d --build
+#
+# === KHI NÀO DÙNG ===
+#
+# Chỉ dùng khi CHƯA có image trên GHCR — tức lần deploy đầu tiên, hoặc lúc runner CI chết.
+# Cách thường xuyên vẫn là dựng ở GitHub Actions rồi VPS chỉ `pull`, xem
+# docker-compose.vps.yml.
+#
+# === VÌ SAO DỰNG Ở ĐÂY LẠI CHẤP NHẬN ĐƯỢC, TRONG KHI FILE KIA NÓI ĐỪNG ===
+#
+# Cảnh báo bên kia là về máy 4 GB ĐANG CHẠY DỊCH VỤ: `next build` ngốn đỉnh ~1,7 GB, cộng
+# ~1 GB của backend/worker/frontend/Redis là ~2,7 GB, gặp lúc có job xuất PDF chen vào thì
+# OOM killer giết ngang.
+#
+# Lần đầu thì khác hẳn: chưa có container nào chạy, còn nguyên ~3,9 GB RAM + 2 GB swap. Và
+# VPS tải gói từ Docker Hub/PyPI ở tốc độ trung tâm dữ liệu, nhanh hơn nhiều so với đẩy vài
+# GB image từ mạng gia đình lên.
+#
+# Nhưng lần deploy SAU, khi dịch vụ đã chạy, đừng dùng file này — dừng dịch vụ trước, hoặc
+# tốt hơn là chuyển hẳn sang đường CI.
+
+services:
+  backend:
+    build:
+      context: ./src-build
+      dockerfile: Dockerfile
+      args:
+        # VPS 4 GB đủ chỗ cho LibreOffice (+581 MB image), đổi lại chuyển `.doc` và xuất PDF
+        # chạy tại chỗ ~1 giây thay vì ~10 giây một vòng đi Modal.
+        INSTALL_LIBREOFFICE: "true"
+
+  worker:
+    # Dùng lại đúng image backend vừa dựng — `docker compose` hiểu hai service cùng `image:`
+    # thì chỉ dựng một lần.
+    build:
+      context: ./src-build
+      dockerfile: Dockerfile
+      args:
+        INSTALL_LIBREOFFICE: "true"
+
+  frontend:
+    build:
+      context: ./src-build/frontend
+      dockerfile: Dockerfile
+      args:
+        # `NEXT_PUBLIC_*` bị Next.js nhúng cứng vào bundle JS LÚC BUILD, không đọc được lúc
+        # chạy container — nên phải truyền ở đây, không phải qua `environment:`.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?Thiếu NEXT_PUBLIC_API_URL trong .env}

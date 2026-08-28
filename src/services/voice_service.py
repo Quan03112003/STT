@@ -393,6 +393,7 @@ def get_transcript(
             speaker_label=row.speaker_label,
             confidence=row.confidence,
             needs_review=row.needs_review,
+            words=row.words,
         )
         for row in rows
     ]
@@ -405,6 +406,7 @@ def get_transcript(
         duration_sec=job.duration_sec,
         segments=segments,
         confidence_coverage=(so_doan_do_duoc / tong_doan if tong_doan else 0.0),
+        confidence_threshold=get_settings().stt_confidence_threshold,
         full_text=" ".join(
             s.text for s in segments if s.text
         ),

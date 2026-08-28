@@ -48,6 +48,9 @@ class Segment:
     # phải audio_job). Xem `src/services/confidence_scorer.py` +
     # docs/planning/contract_autofill_plan.md §1.
     confidence: float | None = None
+    # Từng từ kèm xác suất: `[{"text","start_ms","end_ms","p"}]`. Để tô đỏ đúng chữ nghe
+    # sai trên màn HITL. None = không đo được (job cũ, hoặc nhánh fallback).
+    words: list[dict] | None = None
 
     @property
     def text(self) -> str:
@@ -248,6 +251,7 @@ def _segment(it: dict, block_id: str, index: int | None = None) -> Segment:
         confidence=(
             float(it["confidence"]) if it.get("confidence") is not None else None
         ),
+        words=it.get("words") or None,
     )
 
 
@@ -375,6 +379,7 @@ def to_meeting_format(
                 "speaker_label": it.get("speaker_label"),
                 "speaker_user_id": it.get("speaker_user_id"),
                 "confidence": it.get("confidence"),
+                "words": it.get("words"),
             }
         )
 

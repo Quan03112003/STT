@@ -18,7 +18,22 @@
 .workspace-grid{display:grid;grid-template-columns:.78fr 1.22fr;gap:1rem}.upload-panel,.result-panel{padding:1.35rem}.drop-zone{min-height:280px;border:1.5px dashed #cfc9ee;border-radius:18px;background:linear-gradient(145deg,#faf9ff,#f5f3ff);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem;cursor:pointer;transition:.2s}.drop-zone:hover{border-color:var(--primary);transform:translateY(-2px)}.upload-icon,.summary-icon{width:58px;height:58px;border-radius:18px;background:var(--primary-soft);color:var(--primary);display:grid;place-items:center}.drop-zone h3{margin:1rem 0 .25rem}.drop-zone p{margin:0;color:var(--muted)}.drop-zone small{margin-top:.7rem}.selected-file{display:flex;align-items:center;gap:.7rem;padding:.8rem;margin:1rem 0;border:1px solid var(--line);border-radius:14px}.selected-file>div:nth-child(2){display:flex;flex-direction:column;flex:1}.selected-file b{font-size:.8rem}.processing-box{margin:1rem 0;padding:1rem;border-radius:14px;background:#faf9ff}.processing-head{display:flex;justify-content:space-between;margin-bottom:.7rem;font-size:.75rem}.processing-head span{display:flex;gap:.4rem;align-items:center}.processing-box small{display:block;margin-top:.5rem}.upload-panel>.button{width:100%;margin-top:1rem}.result-tabs{display:flex;border-bottom:1px solid var(--line);margin:-.4rem -.1rem 1rem}.result-tabs button{border:0;background:transparent;padding:.8rem 1rem;color:var(--muted);font-weight:700;font-size:.78rem;border-bottom:2px solid transparent}.result-tabs button.active{color:var(--primary);border-color:var(--primary)}.empty-result{min-height:420px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--muted)}.empty-result>span{width:68px;height:68px;border-radius:22px;background:#f3f1fb;color:#aaa1dc;display:grid;place-items:center}.empty-result h3{color:var(--text);margin:1rem 0 .3rem}.summary-header{display:flex;align-items:center;gap:.8rem}.summary-header>div:nth-child(2){flex:1}.summary-header h3{margin:.2rem 0}.summary-content>p{color:#5e5e6c;line-height:1.8;margin:1.5rem 0}.summary-content h4{margin:0 0 .8rem}.summary-content ul{list-style:none;padding:0;display:flex;flex-direction:column;gap:.65rem}.summary-content li{display:flex;gap:.65rem;color:#4e4e5c;font-size:.87rem}.summary-content li span{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:#e9f8f0;color:var(--success);flex:none}.summary-meta{display:flex;gap:1rem;border-top:1px solid var(--line);padding-top:1rem;margin-top:1.4rem}.summary-meta span{display:flex;align-items:center;gap:.4rem;color:var(--muted);font-size:.72rem}
 .chat-layout{height:calc(100vh - 190px);min-height:620px;display:grid;grid-template-columns:250px minmax(420px,1fr) 260px;gap:1rem}.conversations{padding:.75rem;overflow:auto}.conversation-search{height:40px;border-radius:11px;background:#f5f5f8;display:flex;align-items:center;gap:.4rem;padding:0 .65rem}.conversation-search input{border:0;background:transparent;height:auto;padding:0;min-width:0}.conversation{width:100%;display:flex;align-items:center;gap:.55rem;border:0;background:transparent;border-radius:13px;padding:.75rem;text-align:left;margin-top:.35rem}.conversation:hover,.conversation.active{background:#f0edff}.conversation>span:nth-child(2){display:flex;flex-direction:column;min-width:0;flex:1}.conversation b,.conversation small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.conversation b{font-size:.76rem}.conversation small,.conversation time{font-size:.62rem;color:var(--muted)}.chat-main{display:flex;flex-direction:column;overflow:hidden}.chat-header{padding:.85rem 1rem;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:.65rem}.chat-header>div{display:flex;flex-direction:column;flex:1}.chat-header b{font-size:.84rem}.chat-header small{display:flex;align-items:center;gap:.45rem;font-size:.66rem}.message-stream{flex:1;overflow:auto;padding:1.3rem;background:linear-gradient(180deg,#fbfbfd,#fff)}.date-divider{text-align:center;color:var(--muted);font-size:.65rem;margin:.5rem}.message{display:flex;align-items:flex-start;gap:.55rem;margin:1rem 0}.message>div{max-width:72%}.message>div>b{font-size:.68rem}.message p{padding:.75rem .9rem;border-radius:4px 15px 15px 15px;background:#f1f0f6;margin:.3rem 0 .25rem;font-size:.82rem}.message.user{justify-content:flex-end}.message.user p{background:var(--primary);color:#fff;border-radius:15px 4px 15px 15px}.message time{font-size:.6rem;color:var(--muted)}.summary-action{border:0;background:transparent;color:var(--primary);font-size:.64rem;font-weight:700;display:flex;align-items:center;gap:.3rem;padding:.25rem 0}.message-composer{margin:.75rem;border:1px solid var(--line);border-radius:15px;padding:.35rem;display:flex;align-items:center}.message-composer input{border:0;box-shadow:none;flex:1;height:40px}.message-composer .button{width:40px;height:40px;padding:0}.typing{display:flex;gap:4px;padding:.7rem}.typing span{width:6px;height:6px;border-radius:50%;background:#aaa;animation:bounce 1s infinite}.typing span:nth-child(2){animation-delay:.15s}.typing span:nth-child(3){animation-delay:.3s}@keyframes bounce{50%{transform:translateY(-5px)}}.ai-side{padding:1.5rem;text-align:center}.ai-avatar{width:62px;height:62px;border-radius:20px;margin:0 auto 1rem;display:grid;place-items:center;background:linear-gradient(145deg,var(--primary),#8d77ff);color:#fff;box-shadow:0 14px 30px rgba(103,87,232,.24)}.ai-side p{color:var(--muted);font-size:.78rem}.prompt-list{display:flex;flex-direction:column;gap:.45rem;margin-top:1rem}.prompt-list button{border:1px solid var(--line);background:#fff;border-radius:11px;padding:.7rem;text-align:left;display:flex;justify-content:space-between;font-size:.7rem}.prompt-list button:hover{border-color:#bdb5ef;color:var(--primary)}
 /* admin */
-.admin-stats,.monitor-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin-bottom:1rem}.admin-stat{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.2rem;position:relative}.admin-stat>.stat-icon{position:absolute;right:1rem;top:1rem}.admin-stat>small{display:block}.admin-stat>b{display:block;font-size:1.75rem;margin:.8rem 0 .35rem}.admin-stat p{font-size:.68rem;color:var(--muted);margin:0}.admin-stat em{font-style:normal;color:var(--success);font-weight:700}.admin-grid{display:grid;grid-template-columns:1.5fr .65fr;gap:1rem;margin-bottom:1rem}.chart-panel{min-height:380px}.panel-head select,.table-toolbar select{height:38px;font-size:.72rem}.chart{height:280px;position:relative;padding:1rem 1.5rem 2rem 3rem}.chart svg{width:100%;height:220px;overflow:visible}.chart .area{fill:url(#fill)}.chart .line{fill:none;stroke:var(--primary);stroke-width:3}.chart-y{position:absolute;left:1rem;top:1rem;bottom:2rem;display:flex;flex-direction:column;justify-content:space-between;color:var(--muted);font-size:.6rem}.chart-x{display:flex;justify-content:space-between;color:var(--muted);font-size:.62rem}.status-overview{padding-bottom:1rem}.donut-wrap{display:grid;place-items:center;padding:1.4rem}.donut{width:160px;height:160px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--success) 0 78%,#e5a02e 78% 94%,var(--danger) 94%);position:relative}.donut:after{content:"";position:absolute;width:108px;height:108px;border-radius:50%;background:#fff}.donut>span{z-index:1;display:flex;flex-direction:column;align-items:center}.donut b{font-size:1.3rem}.donut small{font-size:.6rem}.legend{padding:0 1.4rem}.legend p{display:flex;align-items:center;gap:.45rem;font-size:.7rem}.legend p b{margin-left:auto}.legend-dot{width:8px;height:8px;border-radius:50%}.success-bg{background:#e7f8ef!important;color:var(--success)!important}.processing-bg{background:#fff4dc!important;color:#bc7711!important}.failed-bg{background:#ffebee!important;color:var(--danger)!important}.neutral-bg{background:#efeff4!important;color:#737381!important}.table-panel{overflow:hidden}.table-toolbar{padding:1rem 1.2rem;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:.65rem}.table-toolbar>div:first-child:not(.search-box){margin-right:auto}.table-toolbar h3{margin:.2rem 0 0}.search-box.wide{width:min(420px,100%)}.table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;min-width:850px}th{text-align:left;padding:.75rem 1rem;background:#fafafd;color:#92929e;font-size:.62rem;letter-spacing:.06em;text-transform:uppercase}td{padding:.9rem 1rem;border-top:1px solid var(--line);font-size:.76rem}tbody tr:hover{background:#fcfbff}.user-cell,.file-cell{display:flex;align-items:center;gap:.65rem}.user-cell>span:last-child,.file-cell>span:last-child{display:flex;flex-direction:column}.user-cell b,.file-cell b{font-size:.75rem}.user-cell small,.file-cell small{font-size:.62rem}code{font-family:ui-monospace,monospace;font-size:.68rem;color:#706b83;background:#f3f2f8;padding:.2rem .35rem;border-radius:5px}.role-badge{font-size:.62rem;font-weight:800;padding:.28rem .48rem;border-radius:7px;background:#f0f0f4}.admin-role{background:#eeeaff;color:var(--primary)}.row-actions{display:flex}.row-actions button{width:31px;height:31px;border:0;background:transparent;border-radius:8px;color:#777785}.row-actions button:hover{background:#f0f0f4;color:var(--primary)}.pagination{display:flex;align-items:center;justify-content:space-between;padding:.9rem 1rem;border-top:1px solid var(--line)}.pagination div{display:flex;gap:.25rem}.pagination button{width:31px;height:31px;border:1px solid var(--line);background:#fff;border-radius:8px;font-size:.7rem}.pagination button.active{background:var(--primary);color:#fff;border-color:var(--primary)}.monitor-summary article{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1rem;display:flex;align-items:center;gap:.8rem}.status-icon{width:46px;height:46px;border-radius:14px;display:grid;place-items:center}.monitor-summary article>div{display:flex;flex-direction:column}.monitor-summary b{font-size:1.3rem}.job-cell{display:flex;flex-direction:column;gap:.2rem}.job-cell b{font-size:.72rem}.error-text{color:var(--danger)}.job-progress{display:flex;align-items:center;gap:.55rem;min-width:170px}.job-progress .progress{flex:1}.job-progress b{font-size:.65rem}
+.admin-stats,.monitor-summary{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin-bottom:1rem}.admin-stat{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1.2rem;position:relative}.admin-stat>.stat-icon{position:absolute;right:1rem;top:1rem}.admin-stat>small{display:block}.admin-stat>b{display:block;font-size:1.75rem;margin:.8rem 0 .35rem}.admin-stat p{font-size:.68rem;color:var(--muted);margin:0}.admin-stat em{font-style:normal;color:var(--success);font-weight:700}.admin-grid{display:grid;grid-template-columns:1.5fr .65fr;gap:1rem;margin-bottom:1rem}.chart-panel{min-height:380px}.panel-head select,.table-toolbar select{height:38px;font-size:.72rem}.chart{height:280px;position:relative;padding:1rem 1.5rem 2rem 3rem}.chart svg{width:100%;height:220px;overflow:visible}.chart .area{fill:url(#fill)}.chart .line{fill:none;stroke:var(--primary);stroke-width:3}.chart-y{position:absolute;left:1rem;top:1rem;bottom:2rem;display:flex;flex-direction:column;justify-content:space-between;color:var(--muted);font-size:.6rem}.chart-x{display:flex;justify-content:space-between;color:var(--muted);font-size:.62rem}.status-overview{padding-bottom:1rem}.donut-wrap{display:grid;place-items:center;padding:1.4rem}.donut{width:160px;height:160px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--success) 0 78%,#e5a02e 78% 94%,var(--danger) 94%);position:relative}.donut:after{content:"";position:absolute;width:108px;height:108px;border-radius:50%;background:#fff}.donut>span{z-index:1;display:flex;flex-direction:column;align-items:center}.donut b{font-size:1.3rem}.donut small{font-size:.6rem}.legend{padding:0 1.4rem}.legend p{display:flex;align-items:center;gap:.45rem;font-size:.7rem}.legend p b{margin-left:auto}.legend-dot{width:8px;height:8px;border-radius:50%}.success-bg{background:#e7f8ef!important;color:var(--success)!important}.processing-bg{background:#fff4dc!important;color:#bc7711!important}.failed-bg{background:#ffebee!important;color:var(--danger)!important}.neutral-bg{background:#efeff4!important;color:#737381!important}.table-panel{overflow:hidden}.table-toolbar{padding:1rem 1.2rem;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:.65rem}.table-toolbar>div:first-child:not(.search-box){margin-right:auto}.table-toolbar h3{margin:.2rem 0 0}.search-box.wide{width:min(420px,100%)}.table-scroll{overflow-x:auto}/* Bốn quy tắc dưới đây PHẢI giữ trong phạm vi `.table-scroll` — đừng rút gọn về selector
+   trần `table`/`th`/`td`.
+
+   Chúng là kiểu cho bảng dữ liệu trang quản trị (FileManagement, ProcessingMonitor,
+   UserManagement — cả ba đều bọc trong `.table-scroll`). Để ở selector trần thì chúng dính
+   luôn vào MỌI `<table>` khác trên trang, kể cả bảng do `docx-preview` sinh ra khi xem bản
+   Word: `min-width:850px` kéo bảng tiêu đề biên bản từ 165 mm (624px) lên 850px, tràn khỏi
+   vùng chữ rồi bị `overflow:hidden` của trang cắt mất — đo 2026-08-27: 17 phần tử bị cắt,
+   Quốc hiệu mất hai chữ "VIỆT NAM".
+
+   Triệu chứng rất dễ nhầm là lỗi file: phần lời văn hiển thị bình thường, riêng khối đầu
+   trang và khối chữ ký hỏng — vì văn bản hành chính chỉ có đúng hai cái bảng đó.
+
+   `.minutes-preview-table` tự khai đủ kiểu riêng nên không cần mấy quy tắc này; trước đây
+   nó chỉ thừa hưởng nhầm `min-width:850px`. */
+.table-scroll table{width:100%;border-collapse:collapse;min-width:850px}.table-scroll th{text-align:left;padding:.75rem 1rem;background:#fafafd;color:#92929e;font-size:.62rem;letter-spacing:.06em;text-transform:uppercase}.table-scroll td{padding:.9rem 1rem;border-top:1px solid var(--line);font-size:.76rem}.table-scroll tbody tr:hover{background:#fcfbff}.user-cell,.file-cell{display:flex;align-items:center;gap:.65rem}.user-cell>span:last-child,.file-cell>span:last-child{display:flex;flex-direction:column}.user-cell b,.file-cell b{font-size:.75rem}.user-cell small,.file-cell small{font-size:.62rem}code{font-family:ui-monospace,monospace;font-size:.68rem;color:#706b83;background:#f3f2f8;padding:.2rem .35rem;border-radius:5px}.role-badge{font-size:.62rem;font-weight:800;padding:.28rem .48rem;border-radius:7px;background:#f0f0f4}.admin-role{background:#eeeaff;color:var(--primary)}.row-actions{display:flex}.row-actions button{width:31px;height:31px;border:0;background:transparent;border-radius:8px;color:#777785}.row-actions button:hover{background:#f0f0f4;color:var(--primary)}.pagination{display:flex;align-items:center;justify-content:space-between;padding:.9rem 1rem;border-top:1px solid var(--line)}.pagination div{display:flex;gap:.25rem}.pagination button{width:31px;height:31px;border:1px solid var(--line);background:#fff;border-radius:8px;font-size:.7rem}.pagination button.active{background:var(--primary);color:#fff;border-color:var(--primary)}.monitor-summary article{background:#fff;border:1px solid var(--line);border-radius:18px;padding:1rem;display:flex;align-items:center;gap:.8rem}.status-icon{width:46px;height:46px;border-radius:14px;display:grid;place-items:center}.monitor-summary article>div{display:flex;flex-direction:column}.monitor-summary b{font-size:1.3rem}.job-cell{display:flex;flex-direction:column;gap:.2rem}.job-cell b{font-size:.72rem}.error-text{color:var(--danger)}.job-progress{display:flex;align-items:center;gap:.55rem;min-width:170px}.job-progress .progress{flex:1}.job-progress b{font-size:.65rem}
 @media(max-width:1180px){.chat-layout{grid-template-columns:220px 1fr}.ai-side{display:none}.admin-grid{grid-template-columns:1fr}.content-grid{grid-template-columns:1fr}.quick-panel{display:none}.hero-panel{grid-template-columns:1fr .65fr}.admin-stats,.monitor-summary{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:900px){.auth-page{grid-template-columns:1fr}.auth-visual{display:none}.auth-form-side{min-height:100vh}.sidebar{transform:translateX(-100%);transition:.25s}.sidebar-open{transform:translateX(0)}.sidebar-scrim{position:fixed;inset:0;border:0;background:rgba(20,18,35,.4);z-index:30}.main-area{margin-left:0}.mobile-menu{display:block;border:0;background:transparent;font-size:1.25rem}.page-content{padding:1.2rem}.topbar{padding:0 1rem}.live-chip{display:none}.hero-panel{grid-template-columns:1fr;padding:2rem}.hero-art{display:none}.workspace-grid{grid-template-columns:1fr}.chat-layout{grid-template-columns:1fr;height:auto}.conversations{display:none}.chat-main{min-height:650px}.stats-grid{grid-template-columns:1fr}.page-heading{align-items:flex-start;flex-direction:column}.admin-stats,.monitor-summary{grid-template-columns:1fr 1fr}}
 @media(max-width:600px){.auth-form-side{padding:1.5rem}.auth-brand{margin-bottom:2.5rem}.topbar .search-box{width:58vw}.search-box kbd{display:none}.page-heading .button{width:100%}.hero-panel{min-height:420px}.hero-actions{flex-direction:column}.stats-grid{grid-template-columns:1fr}.admin-stats,.monitor-summary{grid-template-columns:1fr}.table-toolbar{align-items:stretch;flex-direction:column}.table-toolbar .search-box{width:100%}.panel-head{align-items:flex-start}.file-row .status-badge,.file-duration{display:none}}
@@ -1108,6 +1123,33 @@
 .message-markdown ol {
   margin: 0.45em 0 0.7em;
   padding-left: 1.5em;
+}
+
+/* Bảng trong câu trả lời AI (`remarkGfm` bật cú pháp bảng của Markdown).
+   Cần kiểu riêng vì kiểu bảng quản trị đã được thu hẹp về `.table-scroll` — trước đây bảng
+   chat thừa hưởng nhầm bộ đó, kể cả `min-width:850px` vốn thừa sức tràn khỏi cột chat.
+   Bọc cuộn ngang để bảng rộng không đẩy cả bong bóng tin nhắn giãn ra. */
+.message-markdown table {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+  margin: 0.4rem 0;
+  font-size: 0.82em;
+}
+
+.message-markdown th,
+.message-markdown td {
+  border: 1px solid var(--line, #e5e7eb);
+  padding: 0.3rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.message-markdown th {
+  background: rgba(127, 127, 127, 0.08);
+  font-weight: 600;
 }
 
 .message-markdown li + li {
@@ -3694,6 +3736,81 @@
   color:var(--warning);
 }
 
+/* Dưới NỬA ngưỡng — máy gần như không nghe được. Nền đỏ đặc chữ trắng, để đoạn 0-4% không
+   thể bị lướt qua như đoạn 50%. Trước đây mọi mức dưới ngưỡng đều chung một màu vàng. */
+.tx-seg-conf-nang{
+  background:#c02626;
+  color:#fff;
+}
+
+/* Hàng của đoạn tệ nhất: viền đỏ dày hơn + nền đỏ rất nhạt. Giữ chữ nội dung màu đen trên
+   nền nhạt — tô cả khối đỏ đặc thì chính phần cần ĐỌC để sửa lại khó đọc. */
+.tx-seg-row.tx-seg-needs-review.tx-seg-nang{
+  border-left:4px solid #c02626;
+  background:#fdf2f2;
+}
+
+.tx-seg-row.tx-seg-needs-review.tx-seg-nang:hover{
+  background:#fbe9e9;
+}
+
+.tx-seg-row.tx-seg-needs-review.tx-seg-nang textarea{
+  border-color:#e9b8b8;
+}
+
+/* Dòng chỉ-đọc tô đỏ đúng chữ máy nghe sai, nằm TRÊN ô sửa. Xem ghi chú ở `DongTungTu`
+   về lý do không tô thẳng trong textarea. */
+.tx-tung-tu{
+  margin:0 0 .4rem;
+  padding:.45rem .6rem;
+  border-radius:8px;
+  background:#fdf2f2;
+  border:1px solid #f3dada;
+}
+
+.tx-tung-tu-nhan{
+  display:inline-block;
+  margin-bottom:.25rem;
+  padding:.08rem .4rem;
+  border-radius:5px;
+  background:#c02626;
+  color:#fff;
+  font-size:.64rem;
+  font-weight:700;
+}
+
+.tx-tung-tu-cau{
+  margin:0;
+  color:#5c5668;
+  font-size:.78rem;
+  line-height:1.7;
+}
+
+/* Chữ máy nghe sai. Là <button> chứ không <span>: bấm vào nghe lại đúng chữ đó, nên phải
+   tới được bằng bàn phím. Gạch chân sóng để người mù màu vẫn phân biệt được. */
+.tx-tu-te{
+  margin:0 .12rem 0 0;
+  padding:0 .12rem;
+  border:0;
+  border-radius:3px;
+  background:#c02626;
+  color:#fff;
+  font:inherit;
+  font-weight:700;
+  cursor:pointer;
+  text-decoration:underline wavy rgba(255,255,255,.65);
+  text-underline-offset:2px;
+}
+
+.tx-tu-te:hover{
+  background:#a81f1f;
+}
+
+.tx-tu-te:focus-visible{
+  outline:2px solid #7a1414;
+  outline-offset:1px;
+}
+
 .tx-review-hint{
   display:flex;
   align-items:flex-start;
@@ -3710,6 +3827,35 @@
 .tx-review-hint svg{
   flex:none;
   margin-top:.15rem;
+}
+
+/* Lọc "chỉ hiện đoạn cần nghe lại". Nền đỏ chữ trắng để nổi hẳn trên header nhạt —
+   đây là lối tắt tới đúng phần việc người dùng vào màn này để làm. */
+.tx-loc-canxemlai{
+  display:flex;
+  flex:none;
+  align-items:center;
+  gap:.35rem;
+  padding:.2rem .5rem;
+  border-radius:6px;
+  background:#c02626;
+  color:#fff;
+  font-size:.7rem;
+  font-weight:650;
+  cursor:pointer;
+  user-select:none;
+}
+
+.tx-loc-canxemlai:hover{
+  background:#a81f1f;
+}
+
+/* Ô tick trắng trên nền đỏ; `accent-color` trắng làm dấu check tự chuyển sang sẫm nên
+   vẫn đọc được lúc đang bật. */
+.tx-loc-canxemlai input{
+  margin:0;
+  accent-color:#fff;
+  cursor:pointer;
 }
 
 .tx-confirm-all{
@@ -7483,7 +7629,6 @@
 .word-preview-paper .docx-wrapper > section.docx:last-child {
   margin-bottom: 0;
 }
-
 .pdf-preview {
   display: flex;
   flex-direction: column;

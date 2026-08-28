@@ -71,6 +71,11 @@ def test_ket_luan_khong_bi_gan_nham_vai_quyet_dinh():
 
 
 def test_thay_phan_sau_dau_hai_cham_khi_cham_nam_cung_dong():
+    """Chỗ ghi bắt đầu từ HÀNG CHẤM, không phải từ ngay sau dấu hai chấm.
+
+    Bắt đầu ngay sau dấu hai chấm sẽ nuốt luôn khoảng trắng ngăn cách, điền xong ra
+    "Ngày họp:27/08/2026" dính liền — nhìn cẩu thả trong một văn bản có hiệu lực pháp lý.
+    """
     mau = _mau(f"Ngày họp: {_CHAM}")
 
     muc = MinutesSectionScanner().quet(mau)
@@ -78,7 +83,7 @@ def test_thay_phan_sau_dau_hai_cham_khi_cham_nam_cung_dong():
     assert muc[0].vai is FieldRole.NGAY_HOP
     assert muc[0].kieu == KIEU_SAU_NHAN
     assert muc[0].vi_tri.para_index == 0
-    assert muc[0].vi_tri.start == len("Ngày họp:")
+    assert muc[0].vi_tri.start == len("Ngày họp: ")
 
 
 def test_noi_vao_cuoi_dong_khi_khong_co_cho_cham_nao():
@@ -426,3 +431,102 @@ def test_truong_nhap_tay_khong_lam_muc_cha_nhuong_quyen():
     theo_vai = _theo_vai(MinutesSectionScanner().quet(mau))
 
     assert FieldRole.NGUOI_THAM_DU in theo_vai
+
+
+def test_nhan_nguyen_van_mau_1_9_deu_nhan_ra_duoc() -> None:
+    """Mẫu 1.9 (Phụ lục III NĐ 30/2020) là biểu mẫu do chính Chính phủ ban hành, nên là mẫu
+    người dùng tải về nhiều nhất — nhãn của nó PHẢI khớp bộ từ khoá.
+
+    Ba nhãn dưới đây có dấu ngoặc hoặc quá dài nên trước đây trượt hết: đo trên chính file
+    `Mau-1_9-mau-bien-ban_.doc` ngày 2026-08-27, hệ thống chỉ nhận ra 6/12 chỗ điền và bỏ sót
+    đúng phần quan trọng nhất (chủ trì, thư ký, nội dung cuộc họp).
+
+    Tên cuộc họp vẫn KHÔNG nhận ra được, và đó là giới hạn thật chứ không phải thiếu sót: mẫu
+    gốc để nó là một hàng dấu chấm trần, không có nhãn nào để mà khớp.
+    """
+    muc = MinutesSectionScanner().quet(
+        _mau(
+            "Thời gian bắt đầu: " + _CHAM,
+            "Địa điểm: " + _CHAM,
+            "Thành phần tham dự: " + _CHAM,
+            "Chủ trì (chủ tọa): " + _CHAM,
+            "Thư ký (người ghi biên bản): " + _CHAM,
+            "Nội dung (theo diễn biến cuộc họp/hội nghị/hội thảo):",
+            _CHAM,
+        )
+    )
+    nhap_tay = {m.khoa for m in muc if m.khoa}
+    vai = {m.vai.value for m in muc if m.vai is not None}
+
+    assert "chu_tri" in nhap_tay
+    assert "thu_ky" in nhap_tay
+    assert "dia_diem" in nhap_tay
+    assert FieldRole.NOI_DUNG_THAO_LUAN.value in vai
+    assert FieldRole.NGUOI_THAM_DU.value in vai
+    assert FieldRole.NGAY_HOP.value in vai
+
+
+def _mau_co_bang(*dong_trong_o: str) -> bytes:
+    """Mẫu có một bảng 1x2; chỗ điền nằm trong ô bên phải."""
+    document = Document()
+    document.add_paragraph("BIÊN BẢN HỌP")
+    bang = document.add_table(rows=1, cols=2)
+    bang.rows[0].cells[0].paragraphs[0].text = "Đơn vị"
+    o = bang.rows[0].cells[1]
+    o.paragraphs[0].text = dong_trong_o[0]
+    for text in dong_trong_o[1:]:
+        o.add_paragraph(text)
+    out = BytesIO()
+    document.save(out)
+    return out.getvalue()
+
+
+def test_quet_duoc_cho_dien_nam_trong_o_bang() -> None:
+    """Mẫu biên bản đời thật hay xếp phần đầu vào bảng để canh cột. Bộ quét chỉ đọc
+    `document.paragraphs` thì toàn bộ chỗ điền trong bảng biến mất mà không báo gì."""
+    muc = MinutesSectionScanner().quet(
+        _mau_co_bang(f"Địa điểm: {_CHAM}", f"Chủ trì: {_CHAM}")
+    )
+
+    trong_bang = [m for m in muc if m.vi_tri.table_index is not None]
+    assert {m.khoa for m in trong_bang} == {"dia_diem", "chu_tri"}
+    for m in trong_bang:
+        assert m.vi_tri.table_index == 0
+        assert m.vi_tri.row == 0
+        assert m.vi_tri.col == 1
+
+
+def test_gia_tri_dien_dung_vao_o_bang() -> None:
+    """Quét ra toạ độ là một chuyện, ghi được vào đúng ô lại là chuyện khác — nếu
+    `chuyen_sang_jinja_theo_vi_tri` không định vị lại được thì giá trị bị vứt im lặng."""
+    mau = _mau_co_bang(f"Địa điểm: {_CHAM}")
+    muc = MinutesSectionScanner().quet(mau)
+    trong_bang = [m for m in muc if m.vi_tri.table_index is not None]
+    assert len(trong_bang) == 1
+
+    jinja = chuyen_sang_jinja_theo_vi_tri(mau, [(trong_bang[0].vi_tri, "dia_diem")])
+    assert jinja is not None
+
+    ra = DocumentExporter().xuat_docx(
+        jinja, {"dia_diem": "Phòng họp A"}, la_ban_nhap=False
+    )
+    o = Document(BytesIO(ra)).tables[0].rows[0].cells[1]
+    text = "\n".join(p.text for p in o.paragraphs)
+    assert "Phòng họp A" in text
+    assert "{{" not in text
+    # Nhãn phải còn nguyên, và có khoảng trắng ngăn cách chứ không dính vào dấu hai chấm.
+    assert "Địa điểm: Phòng họp A" in text
+
+
+def test_o_bang_gop_khong_bi_quet_hai_lan() -> None:
+    """Ô gộp xuất hiện lại ở mọi hàng/cột nó trải qua; quét lại là sinh hai trường trỏ về
+    cùng một chỗ, rồi hai giá trị ghi đè nhau."""
+    document = Document()
+    bang = document.add_table(rows=2, cols=2)
+    o = bang.cell(0, 0).merge(bang.cell(0, 1))
+    o.paragraphs[0].text = f"Địa điểm: {_CHAM}"
+    out = BytesIO()
+    document.save(out)
+
+    muc = MinutesSectionScanner().quet(out.getvalue())
+    assert [m.khoa for m in muc].count("dia_diem") == 1

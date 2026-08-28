@@ -1646,7 +1646,7 @@ export function VoiceAiPanel({
                       <label className="voice-contract-upload">
                         <input
                           type="file"
-                          accept=".docx"
+                          accept=".docx,.doc"
                           hidden
                           disabled={dangTaiMau}
                           onChange={handleChonMauDocx}
@@ -1657,7 +1657,7 @@ export function VoiceAiPanel({
                         />
                         {dangTaiMau
                           ? "Đang tải mẫu lên..."
-                          : "Chọn file .docx"}
+                          : "Chọn file Word (.docx/.doc)"}
                       </label>
 
                       <button
@@ -1930,6 +1930,10 @@ export function VoiceAiPanel({
                             segments={
                               transcript
                                 .segments
+                            }
+                            nguongTinCay={
+                              transcript
+                                .confidence_threshold
                             }
                             onCancel={() =>
                               setDangSuaTranscript(

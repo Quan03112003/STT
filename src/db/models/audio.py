@@ -20,6 +20,8 @@ from sqlalchemy import (
     Uuid,
     false,
 )
+from sqlalchemy import JSON
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.enums import AudioJobStatus, pg_enum
@@ -214,6 +216,13 @@ class TranscriptSegment(Base):
     # True = đoạn dưới ngưỡng tin cậy, cần người dùng xác nhận/sửa trước khi tóm tắt (chỉ
     # chặn thật khi `AudioJob.for_contract=True`, xem `POST /voice/jobs/{id}/summarize`).
     needs_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    # Từng từ kèm xác suất: `[{"text": "...", "start_ms": 1200, "end_ms": 1450, "p": 0.03}]`.
+    # Để tô đỏ ĐÚNG chữ máy nghe sai thay vì tô cả đoạn — đoạn trung bình 87 từ, dài nhất
+    # 397 từ, nên một nhãn "0%" cho cả đoạn gần như không giúp được gì khi soát lại.
+    # NULL = transcribe trước khi có cột này, hoặc nhánh fallback không có xác suất từ.
+    words: Mapped[list | None] = mapped_column(
+        JSONB().with_variant(JSON(), "sqlite"), nullable=True
+    )
 
     job: Mapped["AudioJob"] = relationship(back_populates="segments")
 

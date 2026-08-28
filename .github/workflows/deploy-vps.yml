@@ -1,0 +1,113 @@
+name: Deploy to VPS
+
+# Dựng image trên runner, đẩy lên GHCR, rồi SSH vào VPS bảo nó kéo về chạy.
+#
+# VÌ SAO KHÔNG BUILD THẲNG TRÊN VPS: đo thật 2026-08-26, `next build` ngốn đỉnh ~1,7 GB RAM.
+# Cộng dịch vụ đang chạy (~1 GB) là ~2,7 GB trên máy 4 GB — lọt, nhưng gặp lúc có job xuất
+# PDF chen vào là OOM killer giết ngang, để lại container nửa vời. Build ở đây thì VPS chỉ
+# việc `docker pull`, tốn vài chục MB RAM.
+
+on:
+  push:
+    branches: [main]
+    # Đổi tài liệu thì không cần dựng lại image.
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+  # Cho phép bấm tay từ tab Actions — dùng khi cần deploy lại đúng commit cũ.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # GHCR bắt buộc tên image chữ thường, mà tên org có chữ hoa (AI20K-...).
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    # self-hosted, giống ci.yml và deploy-render.yml: runner do GitHub cấp bị chặn bởi
+    # spending limit của org. Runner phải ONLINE thì job mới chạy — không online thì job
+    # nằm chờ im lặng chứ không báo lỗi.
+    runs-on: self-hosted
+    outputs:
+      backend: ${{ steps.ten.outputs.backend }}
+      frontend: ${{ steps.ten.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Đặt tên image (chữ thường)
+        id: ten
+        run: |
+          REPO=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')
+          echo "backend=${{ env.REGISTRY }}/$REPO" >> "$GITHUB_OUTPUT"
+          echo "frontend=${{ env.REGISTRY }}/$REPO-frontend" >> "$GITHUB_OUTPUT"
+
+      - name: Đăng nhập GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Không dùng docker/setup-buildx-action: trên runner self-hosted này nó tạo builder
+      # tạm rồi xoá lỗi lúc cuối job, làm cả job báo đỏ dù build+push đã xong (xem ghi chú
+      # dài trong deploy-render.yml).
+      - name: Về builder mặc định
+        run: docker buildx use default
+
+      - name: Dựng và đẩy image backend
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          builder: default
+          tags: |
+            ${{ steps.ten.outputs.backend }}:vps
+            ${{ steps.ten.outputs.backend }}:${{ github.sha }}
+          # Khác bản Render: VPS 4 GB đủ chỗ cho LibreOffice (+427 MB image), đổi lại
+          # chuyển .doc và xuất PDF chạy tại chỗ ~1 giây thay vì ~10 giây một vòng Modal.
+          build-args: |
+            INSTALL_LIBREOFFICE=true
+
+      - name: Dựng và đẩy image frontend
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          push: true
+          builder: default
+          tags: |
+            ${{ steps.ten.outputs.frontend }}:vps
+            ${{ steps.ten.outputs.frontend }}:${{ github.sha }}
+          # NEXT_PUBLIC_* bị Next.js nhúng cứng vào bundle JS LÚC BUILD. Đặt lúc chạy
+          # container là vô tác dụng — bắt buộc truyền ở đây.
+          # Khai ở repo Settings -> Secrets and variables -> Actions -> Variables.
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.VPS_API_URL }}
+
+  deploy:
+    needs: build
+    runs-on: self-hosted
+    steps:
+      - name: SSH vào VPS, kéo image mới và khởi động lại
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          # Kéo image ~1,5 GB qua đường truyền VN có thể lâu.
+          command_timeout: 15m
+          script: |
+            set -e
+            cd ${{ secrets.VPS_APP_DIR }}
+
+            # Kéo TRƯỚC rồi mới `up`: `up` tự kéo cũng được, nhưng như thế container cũ bị
+            # dừng ngay từ đầu và site nằm chết suốt thời gian tải image về.
+            docker compose -f docker-compose.vps.yml pull
+            docker compose -f docker-compose.vps.yml up -d --remove-orphans
+
+            # Dọn image cũ, nếu không đĩa 40 GB đầy dần sau vài chục lần deploy.
+            docker image prune -f
+
+            docker compose -f docker-compose.vps.yml ps
