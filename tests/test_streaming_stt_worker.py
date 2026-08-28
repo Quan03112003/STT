@@ -116,7 +116,10 @@ def test_partial_updates_same_utterance_then_silence_finalizes(monkeypatch):
     assert [event["is_final"] for event in events] == [False, True]
     assert [event["display_state"] for event in events] == ["recognizing", "final"]
     assert {event["stream_session_id"] for event in events} == {"session-order-test"}
-    assert {event["utterance_sequence"] for event in events} == {0}
+    # `utterance_sequence` giờ là bộ đếm LƯỢT NÓI theo từng người (bắt đầu từ 1), không còn
+    # là số thứ tự chunk audio — nhờ vậy nó ổn định khi capture session khởi động lại.
+    assert {event["utterance_sequence"] for event in events} == {1}
+    assert [event["revision"] for event in events] == [1, 2]
     assert {event["utterance_started_at_ms"] for event in events} == {10_000}
     assert worker.audio_buffers[stream_key]["utterance_id"] is None
 

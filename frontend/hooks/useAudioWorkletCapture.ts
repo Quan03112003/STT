@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { API_BASE_URL } from "@/lib/api";
+import { resolveMeetingClockAnchor, type MeetingClockAnchor } from "@/lib/liveTranscript";
 
 interface UseAudioWorkletCaptureProps {
   meetingId: string | null;
+  meetingStartedAt: string | null;
   audioTrack: MediaStreamTrack | null;
   isEnabled: boolean;
   token: string | null;
@@ -21,6 +23,7 @@ const LIVE_AUDIO_TRANSPORT_MS = Number(
 
 export function useAudioWorkletCapture({
   meetingId,
+  meetingStartedAt,
   audioTrack,
   isEnabled,
   token,
@@ -35,6 +38,8 @@ export function useAudioWorkletCapture({
   const streamSessionIdRef = useRef<string>(`session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`);
   const sequenceRef = useRef<number>(0);
   const meetingStartTimeRef = useRef<number>(Date.now());
+  const meetingClockIdRef = useRef<string | null>(null);
+  const meetingClockRef = useRef<MeetingClockAnchor | null>(null);
   const pendingBufferRef = useRef<Int16Array[]>([]);
   const pendingCaptureStartedAtRef = useRef<number | null>(null);
   const lastSendTimeRef = useRef<number>(Date.now());
@@ -198,6 +203,18 @@ export function useAudioWorkletCapture({
         pendingCaptureStartedAtRef.current = null;
         sequenceRef.current = 0;
         streamSessionIdRef.current = `session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
+        // Đồng hồ cuộc họp: xem `resolveMeetingClockAnchor` để biết vì sao KHÔNG neo lại
+        // theo mỗi lần capture khởi động lại (mute/unmute không được kéo transcript về 00:00).
+        if (meetingClockIdRef.current !== meetingId) {
+          meetingClockRef.current = null;
+          meetingClockIdRef.current = meetingId;
+        }
+        meetingClockRef.current = resolveMeetingClockAnchor(
+          meetingClockRef.current,
+          meetingStartedAt,
+          Date.now(),
+        );
+        meetingStartTimeRef.current = meetingClockRef.current.startedAtMs;
         // Khởi tạo AudioContext 16kHz
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx({ sampleRate: 16000 });
@@ -215,7 +232,6 @@ export function useAudioWorkletCapture({
         const workletNode = new AudioWorkletNode(ctx, "pcm-processor");
         workletNodeRef.current = workletNode;
 
-        meetingStartTimeRef.current = Date.now();
         lastSendTimeRef.current = Date.now();
 
         workletNode.port.onmessage = (event: MessageEvent<ArrayBuffer | { type: string; buffer: ArrayBuffer }>) => {
@@ -291,7 +307,7 @@ export function useAudioWorkletCapture({
         console.error("[Streaming STT] Failed to flush stream:", error);
       });
     };
-  }, [audioTrack, isEnabled, meetingId, token, enqueueChunk, flushAndStop]);
+  }, [audioTrack, isEnabled, meetingId, meetingStartedAt, token, enqueueChunk, flushAndStop]);
 
   return {
     isStreaming,

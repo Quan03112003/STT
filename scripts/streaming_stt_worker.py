@@ -63,6 +63,8 @@ MAX_UTTERANCE_SECONDS = ASR_CONFIG.emergency_max_utterance_ms / 1000.0
 END_SILENCE_MS = ASR_CONFIG.vad.end_of_speech_silence_ms
 LATENCY_DEBUG = os.getenv("STREAMING_LATENCY_DEBUG", "").lower() == "true"
 TRACE_DEBUG = os.getenv("STREAMING_STT_TRACE_DEBUG", "").lower() == "true"
+WORKER_LEADER_LOCK_KEY = "meeting:streaming_stt:active_consumer"
+WORKER_LEADER_LOCK_TTL_SECONDS = 30
 
 # In-memory buffer lưu trữ PCM tạm cho từng stream key: stream_key -> list of pcm samples
 audio_buffers: dict[str, dict] = {}
@@ -79,6 +81,102 @@ def _trace_event(stage: str, **fields) -> None:
         "stream_stt_trace=%s",
         json.dumps({"stage": stage, **fields}, ensure_ascii=False, default=str),
     )
+
+
+def acquire_active_consumer_lease(r, *, blocking: bool = False):
+    """Giành quyền SỞ HỮU DUY NHẤT decoder state; trả None nếu worker khác đang giữ.
+
+    Decoder state nằm trong RAM tiến trình. Hai worker cùng đọc một consumer group thì audio
+    của CÙNG một câu nói bị chia cho hai decoder độc lập — ra hai utterance_id, transcript
+    nhân đôi và lệch thứ tự.
+
+    Dùng `redis.lock` chứ KHÔNG phải `SET key worker_id`: redis-py cấp token ngẫu nhiên cho
+    mỗi chủ sở hữu và chạy Lua để `extend`/`release` chỉ thành công khi token còn khớp. Nhờ
+    đó worker B không xoá được lease mà A vừa gia hạn, còn worker chết thì lease tự hết hạn
+    sau TTL và người khác nhận được (không mất TTL = một lần crash là kẹt vĩnh viễn).
+    """
+    lock = r.lock(
+        WORKER_LEADER_LOCK_KEY,
+        timeout=WORKER_LEADER_LOCK_TTL_SECONDS,
+        thread_local=False,
+    )
+    return lock if lock.acquire(blocking=blocking) else None
+
+
+def _deterministic_utterance_id(
+    meeting_id: uuid.UUID,
+    participant_id: uuid.UUID,
+    stream_session_id: str,
+    speech_sequence: int,
+) -> str:
+    """ID ổn định qua retry/replay của CÙNG một lượt nói thật.
+
+    Không lấy từ nội dung transcript (hai lượt nói có thể trùng chữ) và không lấy từ thời
+    điểm ASR trả kết quả (mỗi lần retry lại khác). Bốn chiều danh tính dưới đây đủ tách
+    cuộc họp / người nói / phiên capture / lượt nói.
+    """
+    return str(uuid.uuid5(
+        uuid.NAMESPACE_URL,
+        f"vinavoice:{meeting_id}:{participant_id}:{stream_session_id}:{speech_sequence}",
+    ))
+
+
+def _message_drop_reason(
+    r,
+    meeting_id: uuid.UUID,
+    participant_id: uuid.UUID,
+    stream_session_id: str,
+    sequence: int,
+    *,
+    is_end: bool,
+) -> str | None:
+    """Loại gói cũ/replay TRƯỚC khi chạm decoder, thay vì sửa hậu quả sau đó."""
+    meta_key = f"meeting:{meeting_id}:participant:{participant_id}:meta"
+    meta = r.hgetall(meta_key)
+    if not meta:
+        return None
+    current_session = meta.get(b"stream_session_id", b"").decode()
+    if current_session and stream_session_id != current_session:
+        return "stale_stream_session"
+    if is_end:
+        # CHỈ chặn khi CHÍNH marker END của phiên này đã được xử lý xong.
+        #
+        # KHÔNG được bám vào "đã có utterance nào finalize chưa": nói câu 1, im 1.2s (VAD
+        # chốt câu 1), nói câu 2 rồi bấm kết thúc -> marker END bị coi là thừa và bị bỏ,
+        # câu 2 nằm mãi ở trạng thái OPEN. Câu cuối trước khi kết thúc họp biến mất.
+        consumed_end = meta.get(b"end_consumed_session", b"").decode()
+        return "end_marker_already_consumed" if consumed_end == stream_session_id else None
+    last_processed = int(meta.get(b"last_processed_sequence", -1))
+    if stream_session_id and stream_session_id == current_session and sequence <= last_processed:
+        return "audio_sequence_already_processed"
+    return None
+
+
+def _next_utterance_sequence(r, meeting_id: uuid.UUID, participant_id: uuid.UUID) -> int:
+    meta_key = f"meeting:{meeting_id}:participant:{participant_id}:meta"
+    return int(r.hincrby(meta_key, "utterance_counter", 1))
+
+
+def _publish_utterance_event(r, state: dict, *, final: bool = False, **fields):
+    """Publish kèm revision tăng dần và ghi lại trạng thái utterance đang mở."""
+    state["revision"] = int(state.get("revision") or 0) + 1
+    item = publish_live_transcript(
+        **fields,
+        revision=state["revision"],
+        speech_started_at_ms=state.get("speech_started_at_epoch_ms")
+        or state.get("utterance_started_at_ms"),
+    )
+    meeting_id = fields["meeting_id"]
+    participant_id = fields["speaker_user_id"]
+    meta_key = f"meeting:{meeting_id}:participant:{participant_id}:meta"
+    r.hset(meta_key, mapping={
+        "active_utterance_id": state.get("utterance_id") or "",
+        "active_utterance_session": state.get("stream_session_id") or "",
+        "active_utterance_sequence": state.get("utterance_sequence") or 0,
+        "active_utterance_revision": state["revision"],
+        "active_utterance_status": "FINALIZED" if final else "OPEN",
+    })
+    return item
 
 
 def _resolve_speaker_name(db, participant_id: uuid.UUID) -> str:
@@ -493,6 +591,21 @@ def process_stream_chunk(
     end_ms = int(data.get(b"end_ms", b"0").decode())
     client_sent_raw = data.get(b"client_sent_at_ms", b"").decode()
     stream_session_id = data.get(b"stream_session_id", b"").decode()
+    drop_reason = _message_drop_reason(
+        r, meeting_id, participant_id, stream_session_id, sequence, is_end=is_end
+    )
+    if drop_reason:
+        _trace_event(
+            "DROP_STALE_SESSION" if drop_reason == "stale_stream_session" else "DROP_DUPLICATE",
+            meeting_id=meeting_id,
+            participant_id=participant_id,
+            stream_session_id=stream_session_id,
+            sequence=sequence,
+            event_type=drop_reason,
+        )
+        r.xack(stream_key, CONSUMER_GROUP_NAME, message_id)
+        return
+
     def _optional_ms(field: bytes):
         raw = data.get(field, b"").decode()
         return int(raw) if raw else None
@@ -513,6 +626,13 @@ def process_stream_chunk(
         else None
     )
 
+    existing_buffer = audio_buffers.get(stream_key)
+    if (
+        existing_buffer
+        and existing_buffer.get("stream_session_id")
+        and existing_buffer["stream_session_id"] != stream_session_id
+    ):
+        audio_buffers.pop(stream_key, None)
     buffer_info = audio_buffers.setdefault(stream_key, {
         "samples": [],
         "pre_roll": np.empty(0, dtype=np.float32),
@@ -538,7 +658,18 @@ def process_stream_chunk(
         "last_vad": {},
         "speaker_name": None,
         "last_timing": {},
+        "revision": 0,
     })
+    if message_id in buffer_info["msg_ids"]:
+        _trace_event(
+            "DROP_DUPLICATE",
+            meeting_id=meeting_id,
+            participant_id=participant_id,
+            stream_session_id=stream_session_id,
+            sequence=sequence,
+            event_type="redis_message_already_buffered",
+        )
+        return
     buffer_info["msg_ids"].append(message_id)
 
     samples = np.empty(0, dtype=np.float32)
@@ -576,9 +707,13 @@ def process_stream_chunk(
                 buffer_info["pre_roll"] = samples[-pad_samples:]
         else:
             if not buffer_info["utterance_id"]:
-                buffer_info["utterance_id"] = str(uuid.uuid4())
+                buffer_info["utterance_id"] = _deterministic_utterance_id(
+                    meeting_id, participant_id, stream_session_id, sequence
+                )
                 buffer_info["start_ms"] = start_ms
-                buffer_info["utterance_sequence"] = sequence
+                buffer_info["utterance_sequence"] = _next_utterance_sequence(
+                    r, meeting_id, participant_id
+                )
                 buffer_info["stream_session_id"] = stream_session_id
                 capture_started_at_ms = chunk_timing.get("t0_capture_started_ms")
                 if capture_started_at_ms is None:
@@ -593,7 +728,9 @@ def process_stream_chunk(
                     buffer_info["speaker_name"] = _resolve_speaker_name(
                         db, participant_id
                     )
-                publish_live_transcript(
+                _publish_utterance_event(
+                    r,
+                    buffer_info,
                     meeting_id=meeting_id,
                     speaker_user_id=participant_id,
                     speaker_name=buffer_info["speaker_name"],
@@ -790,7 +927,10 @@ def process_stream_chunk(
                     if decision.state == "final"
                     else buffer_info["stable_partial_text"]
                 )
-                publish_live_transcript(
+                _publish_utterance_event(
+                    r,
+                    buffer_info,
+                    final=True,
                     meeting_id=meeting_id,
                     speaker_user_id=participant_id,
                     speaker_name=buffer_info["speaker_name"],
@@ -819,7 +959,9 @@ def process_stream_chunk(
                 }
                 if decision.state == "stable_partial":
                     buffer_info["stable_partial_text"] = decision.text
-                    publish_live_transcript(
+                    _publish_utterance_event(
+                        r,
+                        buffer_info,
                         meeting_id=meeting_id,
                         speaker_user_id=participant_id,
                         speaker_name=buffer_info["speaker_name"],
@@ -862,7 +1004,10 @@ def process_stream_chunk(
     # Nếu chưa có text đáng tin thì gửi IDLE để cùng bubble nhận dạng được gỡ khỏi UI.
     if is_final and buffer_info["utterance_id"] and not final_event_published:
         final_text = buffer_info["stable_partial_text"]
-        publish_live_transcript(
+        _publish_utterance_event(
+            r,
+            buffer_info,
+            final=True,
             meeting_id=meeting_id,
             speaker_user_id=participant_id,
             speaker_name=buffer_info["speaker_name"] or "Participant",
@@ -945,6 +1090,7 @@ def process_stream_chunk(
             "utterance_sequence": None,
             "utterance_started_at_ms": None,
             "stream_session_id": None,
+            "revision": 0,
         })
 
     logger.info(
@@ -953,6 +1099,10 @@ def process_stream_chunk(
     )
 
     if is_end:
+        # Ghi cờ SAU khi đã chốt xong: replay marker END lần hai thành no-op, nhưng
+        # utterance đang mở vẫn kịp được finalize ở trên.
+        if stream_session_id:
+            r.hset(meta_key, mapping={"end_consumed_session": stream_session_id})
         audio_buffers.pop(stream_key, None)
         logger.info("Da nhan marker END va hoan tat stream %s", stream_key)
 
@@ -962,6 +1112,52 @@ def run_worker():
     global live_asr_provider, live_asr_startup_error
     logger.info("Khoi dong Streaming STT Worker %s...", WORKER_ID)
     r = get_redis()
+
+    # Chỉ MỘT worker được sở hữu decoder state. Worker thứ hai nằm standby và KHÔNG đọc
+    # audio — chờ tới khi lease của chủ hiện tại hết hạn hoặc được nhả.
+    leader_lock = acquire_active_consumer_lease(r)
+    standby_logged = False
+    while leader_lock is None:
+        if not standby_logged:
+            logger.warning(
+                "stream_stt_trace=%s",
+                json.dumps({"event_type": "LEASE_DENIED", "worker_id": WORKER_ID,
+                            "lease_key": WORKER_LEADER_LOCK_KEY}, separators=(",", ":")),
+            )
+            standby_logged = True
+        time.sleep(2.0)
+        leader_lock = acquire_active_consumer_lease(r)
+    logger.info(
+        "stream_stt_trace=%s",
+        json.dumps({"event_type": "LEASE_ACQUIRED", "worker_id": WORKER_ID,
+                    "lease_key": WORKER_LEADER_LOCK_KEY}, separators=(",", ":")),
+    )
+
+    leadership_lost = threading.Event()
+    stop_lease = threading.Event()
+
+    def _renew_leader_lease() -> None:
+        interval = max(1.0, WORKER_LEADER_LOCK_TTL_SECONDS / 3)
+        while not stop_lease.wait(interval):
+            try:
+                if not leader_lock.extend(WORKER_LEADER_LOCK_TTL_SECONDS, replace_ttl=True):
+                    logger.warning(
+                        "stream_stt_trace=%s",
+                        json.dumps({"event_type": "LEASE_LOST", "worker_id": WORKER_ID},
+                                   separators=(",", ":")),
+                    )
+                    leadership_lost.set()
+                    return
+            except Exception:
+                logger.exception("Mat active-consumer lease; dung nhan Redis audio moi")
+                leadership_lost.set()
+                return
+
+    lease_thread = threading.Thread(
+        target=_renew_leader_lease, name="streaming-stt-leader-lease", daemon=True
+    )
+    lease_thread.start()
+
     db = SessionLocal()
 
     if os.getenv("LIVE_ASR_PROVIDER", "zipformer").strip().casefold() == "zipformer":
@@ -1008,7 +1204,7 @@ def run_worker():
     threading.Thread(target=_warm_engine, name="stt-engine-warm", daemon=True).start()
 
     try:
-        while True:
+        while not leadership_lost.is_set():
             # Quét tất cả stream key active
             keys = r.keys("meeting:*:participant:*:audio")
             if not keys:
@@ -1063,9 +1259,15 @@ def run_worker():
     except KeyboardInterrupt:
         logger.info("Dung Worker theo yeu cau nguoi dung.")
     finally:
+        stop_lease.set()
+        lease_thread.join(timeout=1.0)
         if live_asr_provider is not None:
             live_asr_provider.close()
         db.close()
+        try:
+            leader_lock.release()
+        except Exception:
+            pass
 
 
 if __name__ == "__main__":

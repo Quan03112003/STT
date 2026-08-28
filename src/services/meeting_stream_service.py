@@ -37,6 +37,7 @@ _persons = table("persons", column("id", Uuid()), column("user_id", Uuid()))
 STREAM_KEY_PATTERN = "meeting:{meeting_id}:participant:{participant_id}:audio"
 META_KEY_PATTERN = "meeting:{meeting_id}:participant:{participant_id}:meta"
 LIVE_TRANSCRIPT_KEY_PATTERN = "meeting:{meeting_id}:live_transcript"
+LIVE_TRANSCRIPT_STATE_KEY_PATTERN = "meeting:{meeting_id}:live_transcript_state"
 CONSUMER_GROUP_NAME = "stt_workers"
 
 # Stage 8: Barrier drain-wait — sau khi host bấm END, chờ worker xử lý nốt các chunk
@@ -59,6 +60,64 @@ def _get_meta_key(meeting_id: uuid.UUID, participant_id: uuid.UUID) -> str:
 
 def _get_live_transcript_key(meeting_id: uuid.UUID) -> str:
     return LIVE_TRANSCRIPT_KEY_PATTERN.format(meeting_id=meeting_id)
+
+
+def _get_live_transcript_state_key(meeting_id: uuid.UUID) -> str:
+    return LIVE_TRANSCRIPT_STATE_KEY_PATTERN.format(meeting_id=meeting_id)
+
+
+def _decode_live_transcript_item(raw: Any) -> dict[str, Any] | None:
+    try:
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        item = json.loads(raw)
+        return item if isinstance(item, dict) else None
+    except (TypeError, ValueError, UnicodeDecodeError):
+        return None
+
+
+def _collapse_live_transcript_events(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Gom NHIỀU revision của cùng một utterance về MỘT dòng, sắp theo thời điểm bắt đầu nói.
+
+    Redis list là EVENT STREAM: 3 partial + 1 final của một lượt nói là bốn bản ghi. Nếu trả
+    thẳng cho FE thì một câu nói hiện thành bốn dòng transcript.
+
+    Luật: FINAL luôn thắng partial đến sau; revision nhỏ hơn hoặc bằng thì bỏ.
+    Thứ tự là thời điểm BẮT ĐẦU NÓI, không phải thứ tự ASR trả kết quả — nếu không thì câu
+    ở 00:03 nhận dạng xong muộn sẽ nhảy xuống dưới câu 00:21.
+    """
+    latest: dict[str, dict[str, Any]] = {}
+    for item in items:
+        identity = str(item.get("utterance_id") or item.get("id") or "")
+        if not identity:
+            continue
+        current = latest.get(identity)
+        incoming_revision = item.get("revision")
+        current_revision = current.get("revision") if current else None
+        if current and current.get("is_final") and not item.get("is_final"):
+            continue
+        if (
+            current_revision is not None
+            and incoming_revision is not None
+            and int(incoming_revision) <= int(current_revision)
+        ):
+            continue
+        latest[identity] = item
+
+    def _order(item: dict[str, Any]) -> tuple[int, int, str, str]:
+        speech_started = item.get("speech_started_at_ms")
+        if speech_started is None:
+            speech_started = item.get("utterance_started_at_ms")
+        if speech_started is None:
+            speech_started = item.get("start_ms", 0)
+        return (
+            int(speech_started or 0),
+            int(item.get("utterance_sequence") or 0),
+            str(item.get("speaker_user_id") or ""),
+            str(item.get("utterance_id") or item.get("id") or ""),
+        )
+
+    return sorted(latest.values(), key=_order)
 
 
 def ingest_audio_chunk(
@@ -222,15 +281,37 @@ def end_participant_stream(
             pending_chunks=max(0, last_recv - last_proc),
         )
 
+    ending_session = request.stream_session_id or current_session
+    end_marker_session = (
+        current_meta.get(b"end_marker_session", b"").decode() if current_meta else ""
+    )
+    if ending_session and end_marker_session == ending_session:
+        # END của CHÍNH phiên này đã ghi rồi -> không ghi marker thứ hai vào stream.
+        user = db.scalar(select(User).where(User.id == request.participant_id))
+        last_recv = int(current_meta.get(b"last_received_sequence", request.final_sequence))
+        last_proc = int(current_meta.get(b"last_processed_sequence", -1))
+        return StreamParticipantStatus(
+            participant_id=request.participant_id,
+            participant_name=user.full_name if user else "Người dùng",
+            stream_session_id=current_session or ending_session,
+            last_received_sequence=last_recv,
+            last_processed_sequence=last_proc,
+            is_ended=True,
+            pending_chunks=max(0, last_recv - last_proc),
+        )
+
     r.hset(meta_key, mapping={
         "is_ended": "1",
         "final_sequence": str(request.final_sequence),
+        "end_marker_session": ending_session,
         "ended_at": _now().isoformat(),
     })
 
-    # Ghi marker END vào stream
+    # Ghi marker END vào stream. PHẢI kèm `stream_session_id`: worker dùng nó để bỏ marker
+    # END của một capture session đã nghỉ hưu, thay vì chốt nhầm utterance của phiên hiện tại.
     r.xadd(stream_key, {
         "participant_id": str(request.participant_id),
+        "stream_session_id": ending_session,
         "sequence": str(request.final_sequence),
         "is_end": "1",
         "created_at": _now().isoformat(),
@@ -320,15 +401,40 @@ def publish_live_transcript(
     stream_session_id: str | None = None,
     utterance_sequence: int | None = None,
     utterance_started_at_ms: int | None = None,
+    speech_started_at_ms: int | None = None,
+    revision: int | None = None,
 ) -> dict[str, Any]:
     """Đẩy live transcript fragment vào Redis List và Pub/Sub channel để UI realtime nhận được."""
     r = get_redis()
     item_timing = dict(timing or {})
     if os.getenv("STREAMING_LATENCY_DEBUG", "").lower() == "true":
         item_timing["t10_redis_publish_ms"] = int(time.time() * 1000)
+    item_id = utterance_id or str(uuid.uuid4())
+    state_key = _get_live_transcript_state_key(meeting_id)
+    current = _decode_live_transcript_item(r.hget(state_key, item_id))
+    current_revision = int(current.get("revision") or 0) if current else 0
+    effective_revision = revision if revision is not None else current_revision + 1
+    if current:
+        # Đã chốt rồi thì partial đến trễ không được mở lại; revision cũ cũng không được
+        # ghi đè bản mới hơn. Chặn ngay ở đây để cả lịch sử lẫn WebSocket đều nhất quán.
+        current_terminal = bool(current.get("is_final") or current.get("display_state") == "idle")
+        if current_terminal or effective_revision <= current_revision:
+            logger.info(
+                "stream_stt_trace=%s",
+                json.dumps({
+                    "event_type": "DROP_OLD_REVISION",
+                    "meeting_id": str(meeting_id),
+                    "participant_id": str(speaker_user_id),
+                    "stream_session_id": stream_session_id,
+                    "utterance_id": item_id,
+                    "revision": effective_revision,
+                }, separators=(",", ":")),
+            )
+            return current
+
     item = {
-        "id": utterance_id or str(uuid.uuid4()),
-        "utterance_id": utterance_id,
+        "id": item_id,
+        "utterance_id": utterance_id or item_id,
         "meeting_id": str(meeting_id),
         "speaker_user_id": str(speaker_user_id),
         "speaker_name": speaker_name,
@@ -343,11 +449,14 @@ def publish_live_transcript(
         "stream_session_id": stream_session_id,
         "utterance_sequence": utterance_sequence,
         "utterance_started_at_ms": utterance_started_at_ms,
+        "speech_started_at_ms": speech_started_at_ms or utterance_started_at_ms,
+        "revision": effective_revision,
         "timestamp": _now().isoformat(),
         "timing": item_timing,
     }
 
-    # Lưu vào Redis List để hỗ trợ client mới join lấy lại lịch sử
+    # Snapshot phục vụ idempotency; list vẫn giữ delta cho WebSocket.
+    r.hset(state_key, item_id, json.dumps(item))
     r.rpush(_get_live_transcript_key(meeting_id), json.dumps(item))
     r.ltrim(_get_live_transcript_key(meeting_id), -500, -1)  # Giữ 500 đoạn gần nhất
 
@@ -382,16 +491,15 @@ def record_streaming_latency_event(
 
 
 def get_live_transcript_history(meeting_id: uuid.UUID, limit: int = 100) -> list[dict[str, Any]]:
-    """Lấy lại lịch sử live transcript từ Redis."""
+    """Lấy lại lịch sử live transcript từ Redis, ĐÃ gom revision về một dòng mỗi utterance."""
     r = get_redis()
-    raw_items = r.lrange(_get_live_transcript_key(meeting_id), -limit, -1)
-    results = []
+    raw_items = r.lrange(_get_live_transcript_key(meeting_id), -500, -1)
+    results: list[dict[str, Any]] = []
     for raw in raw_items:
-        try:
-            results.append(json.loads(raw.decode("utf-8")))
-        except Exception:
-            pass
-    return results
+        item = _decode_live_transcript_item(raw)
+        if item is not None:
+            results.append(item)
+    return _collapse_live_transcript_events(results)[-limit:]
 
 
 def commit_final_transcript_to_db(

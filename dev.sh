@@ -30,8 +30,18 @@ uvicorn src.main:app --reload --host 0.0.0.0 --port 8000 &
 echo "Worker   -> hàng đợi RQ 'audio'"
 python scripts/rq_worker.py &
 
-echo "Stream   -> Redis Streams + ZipFormer CPU Live ASR"
-python scripts/streaming_stt_worker.py &
+# Chỉ được có MỘT streaming worker: decoder state nằm trong RAM tiến trình, hai worker cùng
+# đọc một consumer group sẽ chia nhỏ audio của CÙNG một câu nói vào hai decoder khác nhau —
+# ra hai utterance_id, transcript nhân đôi và lệch thứ tự. Đã đo được 3 worker cùng sống vì
+# mỗi lần chạy lại dev.sh (hoặc thoát bằng SIGKILL, trap không kịp chạy) lại bỏ sót worker cũ.
+# Cùng ý tưởng với guard cổng 3000 của frontend ngay bên dưới.
+if pgrep -f "[s]treaming_stt_worker.py" >/dev/null 2>&1; then
+  echo "Stream   -> đã có worker đang chạy (PID $(pgrep -f '[s]treaming_stt_worker.py' | tr '\n' ' ')) — không tạo bản trùng"
+  echo "            Muốn khởi động lại sạch: pkill -f streaming_stt_worker.py"
+else
+  echo "Stream   -> Redis Streams + ZipFormer CPU Live ASR"
+  python scripts/streaming_stt_worker.py &
+fi
 
 echo "Frontend -> http://localhost:3000"
 (cd frontend && npm run dev) &

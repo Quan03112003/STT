@@ -151,6 +151,15 @@ class FakeRedis:
     def hgetall(self, key: str) -> dict:
         return self.hashes.get(key, {})
 
+    def hget(self, key: str, field) -> bytes | None:
+        return self.hashes.get(key, {}).get(str(field).encode())
+
+    def hincrby(self, key: str, field, amount: int = 1) -> int:
+        current = int(self.hget(key, field) or 0)
+        updated = current + amount
+        self.hset(key, field, updated)
+        return updated
+
     # ---- list ----
     def rpush(self, key: str, *values) -> int:
         lst = self.lists.setdefault(key, [])

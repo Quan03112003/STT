@@ -160,6 +160,7 @@ export function MeetingWorkspace() {
 
   const { flushAndStop: flushStreamingAudio } = useAudioWorkletCapture({
     meetingId: meeting?.id ?? null,
+    meetingStartedAt: meeting?.started_at ?? null,
     audioTrack: localStream?.getAudioTracks()[0] ?? null,
     isEnabled: phase === "meeting" && !isMuted && liveCaptionPolicy.streamPcm,
     token: authStore.getToken(),

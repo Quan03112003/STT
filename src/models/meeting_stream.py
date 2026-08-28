@@ -81,7 +81,10 @@ class LiveTranscriptItem(BaseModel):
     end_ms: int = Field(..., description="Thời điểm kết thúc (ms)")
     text: str = Field(..., description="Nội dung văn bản nhận dạng được")
     is_final: bool = Field(default=False, description="Trạng thái đoạn văn bản ('false' = partial/dở dang, 'true' = final)")
+    utterance_id: str | None = None
+    revision: int | None = Field(default=None, ge=0)
     display_state: str | None = Field(default=None, description="Trạng thái UX của cùng utterance")
     stream_session_id: str | None = None
     utterance_sequence: int | None = None
     utterance_started_at_ms: int | None = None
+    speech_started_at_ms: int | None = None
