@@ -221,6 +221,16 @@ class TranscriptResponse(BaseModel):
         le=1.0,
         description="Tỷ lệ đoạn có confidence trên tổng số đoạn transcript.",
     )
+    confidence_threshold: float = Field(
+        default=0.0,
+        ge=0.0,
+        le=1.0,
+        description=(
+            "Ngưỡng `stt_confidence_threshold` đang áp dụng. Trả về để frontend tô cảnh báo "
+            "theo ĐÚNG ngưỡng backend, thay vì ghi cứng một con số thứ hai rồi lệch nhau khi "
+            "ai đó chỉnh cấu hình."
+        ),
+    )
     full_text: str = Field(
         default="",
         description="Toàn bộ transcript nối liền, để copy nhanh",

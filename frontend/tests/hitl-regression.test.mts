@@ -3,10 +3,13 @@ import test from "node:test";
 
 import { apiErrorFromResponse } from "../lib/apiError.ts";
 import {
+  NGUONG_TIN_CAY_MAC_DINH,
   STT_CONFIDENCE_BYPASS_LABEL,
   countFieldsNeedingReview,
+  doanNgheKhongRo,
   locDoanHienThi,
   mocDungPhat,
+  mucCanhBao,
   shouldShowSttConfidenceBypass,
 } from "../lib/hitlUi.ts";
 
@@ -100,10 +103,10 @@ test("end_ms khong lon hon start_ms thi bo qua moc dung", () => {
 
 test("bo loc chi hien doan can nghe lai", () => {
   const doan = [
-    { id: "a", needs_review: false },
-    { id: "b", needs_review: true },
-    { id: "c", needs_review: false },
-    { id: "d", needs_review: true },
+    { id: "a", confidence: 0.9, needs_review: false },
+    { id: "b", confidence: 0.9, needs_review: true },
+    { id: "c", confidence: 0.9, needs_review: false },
+    { id: "d", confidence: 0.9, needs_review: true },
   ];
 
   assert.deepEqual(
@@ -115,4 +118,65 @@ test("bo loc chi hien doan can nghe lai", () => {
     locDoanHienThi(doan, false).map((d) => d.id),
     ["a", "b", "c", "d"],
   );
+});
+
+test("doan 0% van bi canh bao du co needs_review chua bat", () => {
+  // DAY LA LOI THAT da thay tren may: job 98 doan co 71 doan duoi nguong ma KHONG doan nao
+  // duoc gan co (transcribe truoc khi co tinh nang). Man HITL to doan 0% thanh mau
+  // "may nghe ro" — dung nguoc voi su that.
+  const doan0 = { confidence: 0.0, needs_review: false };
+  assert.equal(doanNgheKhongRo(doan0), true);
+  assert.equal(mucCanhBao(doan0), "nang");
+
+  const doan4 = { confidence: 0.04, needs_review: false };
+  assert.equal(doanNgheKhongRo(doan4), true);
+  assert.equal(mucCanhBao(doan4), "nang");
+});
+
+
+test("doan tren nguong khong bi canh bao", () => {
+  const doan80 = { confidence: 0.8, needs_review: false };
+  assert.equal(doanNgheKhongRo(doan80), false);
+  assert.equal(mucCanhBao(doan80), "khong");
+});
+
+
+test("co needs_review bat thi tin co, du diem cao", () => {
+  // Worker co the biet them thu FE khong thay -> lay HOP hai tin hieu, khong thay the.
+  const s = { confidence: 0.95, needs_review: true };
+  assert.equal(doanNgheKhongRo(s), true);
+  assert.equal(mucCanhBao(s), "vua");
+});
+
+
+test("phan muc nang/vua theo nua nguong", () => {
+  const ng = NGUONG_TIN_CAY_MAC_DINH;          // 0,55 -> nua nguong 0,275
+  assert.equal(mucCanhBao({ confidence: 0.20, needs_review: false }, ng), "nang");
+  assert.equal(mucCanhBao({ confidence: 0.40, needs_review: false }, ng), "vua");
+  assert.equal(mucCanhBao({ confidence: 0.60, needs_review: false }, ng), "khong");
+});
+
+
+test("khong do duoc do tin cay thi KHONG suy dien la te", () => {
+  // Cung triet ly `facts.embedding IS NULL` khong chan RAG: thieu tin hieu thi bo qua.
+  assert.equal(doanNgheKhongRo({ confidence: null, needs_review: false }), false);
+  assert.equal(mucCanhBao({ confidence: null, needs_review: false }), "khong");
+});
+
+
+test("bo loc bat theo diem, khong chi theo co", () => {
+  const doan = [
+    { id: "a", confidence: 0.90, needs_review: false },
+    { id: "b", confidence: 0.00, needs_review: false },   // co chua bat, van phai lot luoi
+    { id: "c", confidence: 0.70, needs_review: false },
+    { id: "d", confidence: 0.30, needs_review: false },
+  ];
+  assert.deepEqual(locDoanHienThi(doan, true).map((d) => d.id), ["b", "d"]);
+});
+
+
+test("nguong tuy bien duoc ton trong", () => {
+  const s = { confidence: 0.70, needs_review: false };
+  assert.equal(doanNgheKhongRo(s, 0.55), false);
+  assert.equal(doanNgheKhongRo(s, 0.80), true);   // backend nang nguong -> FE phai theo
 });

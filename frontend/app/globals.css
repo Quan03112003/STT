@@ -3723,6 +3723,28 @@
   color:var(--warning);
 }
 
+/* Dưới NỬA ngưỡng — máy gần như không nghe được. Nền đỏ đặc chữ trắng, để đoạn 0-4% không
+   thể bị lướt qua như đoạn 50%. Trước đây mọi mức dưới ngưỡng đều chung một màu vàng. */
+.tx-seg-conf-nang{
+  background:#c02626;
+  color:#fff;
+}
+
+/* Hàng của đoạn tệ nhất: viền đỏ dày hơn + nền đỏ rất nhạt. Giữ chữ nội dung màu đen trên
+   nền nhạt — tô cả khối đỏ đặc thì chính phần cần ĐỌC để sửa lại khó đọc. */
+.tx-seg-row.tx-seg-needs-review.tx-seg-nang{
+  border-left:4px solid #c02626;
+  background:#fdf2f2;
+}
+
+.tx-seg-row.tx-seg-needs-review.tx-seg-nang:hover{
+  background:#fbe9e9;
+}
+
+.tx-seg-row.tx-seg-needs-review.tx-seg-nang textarea{
+  border-color:#e9b8b8;
+}
+
 .tx-review-hint{
   display:flex;
   align-items:flex-start;

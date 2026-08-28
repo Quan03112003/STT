@@ -1931,6 +1931,10 @@ export function VoiceAiPanel({
                               transcript
                                 .segments
                             }
+                            nguongTinCay={
+                              transcript
+                                .confidence_threshold
+                            }
                             onCancel={() =>
                               setDangSuaTranscript(
                                 false,

@@ -80,6 +80,8 @@ export interface JobTranscript {
   segments: TranscriptSegmentItem[];
   /** Tỷ lệ đoạn có confidence; 0 nghĩa là worker STT không trả được tín hiệu này. */
   confidence_coverage: number;
+  /** Ngưỡng backend đang áp dụng. Thiếu (backend cũ) thì FE lùi về NGUONG_TIN_CAY_MAC_DINH. */
+  confidence_threshold?: number;
   full_text: string;
 }
 

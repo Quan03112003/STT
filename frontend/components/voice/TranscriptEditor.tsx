@@ -4,7 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "@/components/ui/Icon";
 import { ApiError, api } from "@/lib/api";
-import { locDoanHienThi, mocDungPhat } from "@/lib/hitlUi";
+import {
+  NGUONG_TIN_CAY_MAC_DINH,
+  doanNgheKhongRo,
+  locDoanHienThi,
+  mocDungPhat,
+  mucCanhBao,
+} from "@/lib/hitlUi";
 
 import type { TranscriptSegmentItem } from "@/types/voice";
 
@@ -33,14 +39,21 @@ function chuanHoaNhan(label: string): string {
  * Modal đang chạy bản deploy cũ. Hiện "0%" trong ca đó sẽ nói dối người dùng rằng máy nghe
  * rất tệ, trong khi thực tế là chưa đo được.
  */
-function BadgeDoTinCay({ segment }: { segment: TranscriptSegmentItem }) {
+function BadgeDoTinCay({
+  segment,
+  nguong,
+}: {
+  segment: TranscriptSegmentItem;
+  nguong: number;
+}) {
   if (segment.confidence === null) {
     return null;
   }
 
   const phanTram = Math.round(segment.confidence * 100);
+  const muc = mucCanhBao(segment, nguong);
 
-  if (!segment.needs_review) {
+  if (muc === "khong") {
     return (
       <span className="tx-seg-conf tx-seg-conf-ok" title="Máy nghe rõ đoạn này">
         {phanTram}%
@@ -50,8 +63,12 @@ function BadgeDoTinCay({ segment }: { segment: TranscriptSegmentItem }) {
 
   return (
     <span
-      className="tx-seg-conf tx-seg-conf-warn"
-      title="Máy nghe không rõ đoạn này — hãy nghe lại và sửa nếu sai"
+      className={`tx-seg-conf ${muc === "nang" ? "tx-seg-conf-nang" : "tx-seg-conf-warn"}`}
+      title={
+        muc === "nang"
+          ? `Máy gần như không nghe được đoạn này (${phanTram}%) — phải nghe lại và sửa`
+          : `Máy nghe không rõ đoạn này (${phanTram}%) — hãy nghe lại và sửa nếu sai`
+      }
     >
       <Icon name="bell" size={10} />
       {phanTram}%
@@ -76,14 +93,18 @@ type RoleRow = {
 export function TranscriptEditor({
   jobId,
   segments,
+  nguongTinCay,
   onCancel,
   onSaved,
 }: {
   jobId: string;
   segments: TranscriptSegmentItem[];
+  /** Ngưỡng backend trả về; thiếu thì lùi về mặc định — xem `doanNgheKhongRo`. */
+  nguongTinCay?: number;
   onCancel: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const nguong = nguongTinCay ?? NGUONG_TIN_CAY_MAC_DINH;
   const [texts, setTexts] = useState<Record<string, string>>(
     () => Object.fromEntries(segments.map((s) => [s.id, s.text])),
   );
@@ -106,15 +127,15 @@ export function TranscriptEditor({
     function demDoanCanXemLai() {
       let dem = 0;
       for (const s of segments) {
-        if (s.needs_review) dem += 1;
+        if (doanNgheKhongRo(s, nguong)) dem += 1;
       }
       return dem;
     },
-    [segments],
+    [segments, nguong],
   );
   const doanHienThi = useMemo(
-    () => locDoanHienThi(segments, chiHienCanXemLai),
-    [segments, chiHienCanXemLai],
+    () => locDoanHienThi(segments, chiHienCanXemLai, nguong),
+    [segments, chiHienCanXemLai, nguong],
   );
   const confidenceCoverage = useMemo(
     () => (
@@ -423,7 +444,13 @@ export function TranscriptEditor({
             return (
               <div
                 key={s.id}
-                className={`tx-seg-row${s.needs_review ? " tx-seg-needs-review" : ""}`}
+                className={`tx-seg-row${
+                  mucCanhBao(s, nguong) === "nang"
+                    ? " tx-seg-needs-review tx-seg-nang"
+                    : mucCanhBao(s, nguong) === "vua"
+                      ? " tx-seg-needs-review"
+                      : ""
+                }`}
               >
                 <button
                   type="button"
@@ -439,7 +466,7 @@ export function TranscriptEditor({
                   <div className="tx-seg-meta">
                     <time>{mmss(s.start_ms)}</time>
                     {who ? <span className="tx-seg-who">{who}</span> : null}
-                    <BadgeDoTinCay segment={s} />
+                    <BadgeDoTinCay segment={s} nguong={nguong} />
                   </div>
                   <textarea
                     value={texts[s.id] ?? s.text}
