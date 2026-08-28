@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/ui/Icon";
+import { LiveTranscriptPanel } from "@/components/meetings/LiveTranscriptPanel";
+import { useAudioWorkletCapture } from "@/hooks/useAudioWorkletCapture";
 import { api, ApiError } from "@/lib/api";
+import { authStore } from "@/lib/authStore";
 import type { OfflineLiveTranscript } from "@/types/meeting";
 
 type Phase = "idle" | "recording" | "finalizing" | "done" | "error";
@@ -35,13 +38,26 @@ export function OfflineMeetingWorkspace() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [elapsed, setElapsed] = useState(0);
   const [message, setMessage] = useState("Chọn microphone và bắt đầu ghi âm.");
-  const [liveTranscript, setLiveTranscript] = useState<OfflineLiveTranscript | null>(null);
+  /* `canonicalStatus` — trạng thái pipeline PhoWhisper GPU + diarization nền (CANONICAL,
+     không phải live). Đây KHÔNG còn là nguồn transcript hiển thị chính; xem `LiveTranscriptPanel`
+     bên dưới cho phần trực tiếp (ZipFormer CPU, tái dùng nguyên hạ tầng Online). Hai luồng
+     tách bạch có chủ đích — không gộp text của chúng vào cùng một danh sách. */
+  const [canonicalStatus, setCanonicalStatus] = useState<OfflineLiveTranscript | null>(null);
+  const [micStream, setMicStream] = useState<MediaStream | null>(null);
   const meetingId = useRef<string | null>(null);
+  const meetingStartedAt = useRef<string | null>(null);
   const media = useRef<MediaStream | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const archiveSequence = useRef(0);
   const archiveQueue = useRef<Promise<void>>(Promise.resolve());
-  const liveBody = useRef<HTMLDivElement | null>(null);
+
+  const { flushAndStop: flushLiveCaption } = useAudioWorkletCapture({
+    meetingId: meetingId.current,
+    meetingStartedAt: meetingStartedAt.current,
+    audioTrack: micStream?.getAudioTracks()[0] ?? null,
+    isEnabled: phase === "recording",
+    token: authStore.getToken(),
+  });
 
   useEffect(() => {
     void api.prewarmOfflineStt().catch(() => undefined);
@@ -64,7 +80,7 @@ export function OfflineMeetingWorkspace() {
       if (!id) return;
       try {
         const result = await api.getOfflineLiveTranscript(id);
-        if (!cancelled) setLiveTranscript(result);
+        if (!cancelled) setCanonicalStatus(result);
       } catch {
         // Recording branch must continue even if the live preview is temporarily unavailable.
       }
@@ -76,11 +92,6 @@ export function OfflineMeetingWorkspace() {
       window.clearInterval(timer);
     };
   }, [phase]);
-  useEffect(() => {
-    const body = liveBody.current;
-    if (body) body.scrollTo({ top: body.scrollHeight, behavior: "smooth" });
-  }, [liveTranscript?.segments.length]);
-
   async function start() {
     try {
       setMessage("Đang mở microphone…");
@@ -90,10 +101,12 @@ export function OfflineMeetingWorkspace() {
       });
       const session = await api.createOfflineMeeting({ title: title.trim() || undefined });
       meetingId.current = session.id;
+      meetingStartedAt.current = session.started_at;
       media.current = stream;
+      setMicStream(stream);
       archiveSequence.current = 0;
       archiveQueue.current = Promise.resolve();
-      setLiveTranscript(null);
+      setCanonicalStatus(null);
       setElapsed(0);
 
       const mediaRecorder = new MediaRecorder(stream, MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
@@ -109,9 +122,10 @@ export function OfflineMeetingWorkspace() {
       mediaRecorder.start(1000);
       recorder.current = mediaRecorder;
       setPhase("recording");
-      setMessage("Recording bền; PhoWhisper + diarization đang xử lý từng batch theo khoảng lặng.");
+      setMessage("Đang ghi âm — Transcript trực tiếp hiển thị ngay bên dưới. Bản ghi chất lượng cao xử lý nền theo khoảng lặng.");
     } catch (error) {
       media.current?.getTracks().forEach((track) => track.stop());
+      setMicStream(null);
       setPhase("error");
       setMessage(error instanceof ApiError ? error.message : "Không thể bắt đầu họp offline.");
     }
@@ -123,6 +137,14 @@ export function OfflineMeetingWorkspace() {
     setPhase("finalizing");
     setMessage("Đang flush phần đuôi và ổn định nhãn người nói…");
     try {
+      // Bàn giao phần đuôi PCM trước — không quyết định thành/bại của End Meeting: nếu
+      // ZipFormer/Redis/WS hỏng, ghi âm bền (đường dưới) vẫn phải hoàn tất bình thường.
+      try {
+        await flushLiveCaption();
+      } catch (error) {
+        console.warn("Offline live caption tail handoff failed; durable recording continues", error);
+      }
+      setMicStream(null);
       await new Promise<void>((resolve) => {
         const item = recorder.current;
         if (!item || item.state === "inactive") return resolve();
@@ -158,16 +180,22 @@ export function OfflineMeetingWorkspace() {
     <label>Tiêu đề<input value={title} disabled={busy} onChange={(event) => setTitle(event.target.value)} placeholder="Họp giao ban sáng"/></label>
     <label>Microphone<select value={deviceId} disabled={busy} onChange={(event) => setDeviceId(event.target.value)}>{devices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}</select></label>
     <div className={`offline-room-status is-${phase}`}><span/><div><b>{phase === "recording" ? clock(elapsed) : phase === "finalizing" ? "Đang hoàn tất" : phase === "done" ? "Transcript sẵn sàng" : "Sẵn sàng"}</b><small>{message}</small></div></div>
-    <section className="offline-live-transcript">
-      <div className="offline-live-head"><div><i/><b>Transcript trực tiếp</b></div><small>{liveTranscript ? `Trễ ${liveTranscript.lag_chunks} chunk` : "Đang chờ cửa sổ đầu tiên…"}</small></div>
-      <div className="offline-live-body" ref={liveBody}>
-        {liveTranscript?.segments.length
-          ? liveTranscript.segments.slice(-8).map((segment) => <article key={`${segment.start_ms}-${segment.end_ms}`}>
-            <span>{segment.speaker_label}</span><p>{segment.text}</p><time>{clock(Math.floor(segment.start_ms / 1000))}</time>
-          </article>)
-          : <p className="offline-live-empty">Nội dung sẽ xuất hiện sau cửa sổ nhận dạng đầu tiên.</p>}
-      </div>
-      {liveTranscript?.last_error && <p className="offline-live-error">Worker: {liveTranscript.last_error}</p>}
+    {/* Trạng thái pipeline NỀN (PhoWhisper GPU + diarization) — CHỈ MỘT DÒNG trạng thái,
+        không phải danh sách văn bản. Text trực tiếp và text chất lượng cao là hai luồng
+        độc lập, cố ý không gộp chung một chỗ hiển thị (xem LiveTranscriptPanel bên dưới). */}
+    {phase === "recording" && canonicalStatus && (
+      <p className="offline-canonical-status">
+        Bản ghi chất lượng cao:{" "}
+        {canonicalStatus.status === "ready"
+          ? "đã xử lý xong đến hiện tại"
+          : `đang xử lý nền, còn ${canonicalStatus.lag_chunks}s chưa xong`}
+        {canonicalStatus.last_error ? ` · lỗi worker: ${canonicalStatus.last_error}` : ""}
+      </p>
+    )}
+    <section className={`offline-live-transcript${phase === "recording" && meetingId.current ? " is-reused" : ""}`}>
+      {phase === "recording" && meetingId.current
+        ? <LiveTranscriptPanel meetingId={meetingId.current} token={authStore.getToken()} />
+        : <div className="offline-live-head"><div><i/><b>Transcript trực tiếp</b></div><small>Bắt đầu ghi âm để xem</small></div>}
     </section>
     {phase === "recording"
       ? <button className="offline-room-stop" onClick={() => void stop()}><Icon name="stop" size={17}/> Kết thúc cuộc họp</button>

@@ -48,6 +48,13 @@ logger = logging.getLogger(__name__)
 
 async def curator_node(state: MeetingState) -> dict:
     tr = state["transcript"]
+    if state.get("skip_curator"):
+        # Curator NỀN đã chạy ở End Meeting và `text_cleaned` mỗi đoạn đã hợp lệ khi
+        # `parse_transcript()` dựng transcript (xem meeting_finalization_service.py +
+        # meeting_summary_service.py). Gọi lại LLM ở đây là tốn tiền vô ích cho CÙNG một
+        # bản transcript — không phải tái tạo dữ liệu mới.
+        logger.info("Curator bỏ qua: transcript đã có text_cleaned hợp lệ từ trước")
+        return {}
     try:
         await curate_segments(tr.segments, tr.blocks)
     except Exception as exc:  # sự cố ngoài dự kiến — bản thân curate_segments đã tự fallback
@@ -170,6 +177,7 @@ async def run_meeting_pipeline(
     source: str | Transcript,
     trace_dir: str | Path | None = None,
     on_step: Callable[[str, dict], None] | None = None,
+    skip_curator: bool = False,
 ) -> dict:
     """Chạy đủ pipeline trên một nguồn (đường dẫn file, hoặc `Transcript` đã nạp sẵn).
 
@@ -187,7 +195,7 @@ async def run_meeting_pipeline(
     if thu_muc:
         thu_muc.mkdir(parents=True, exist_ok=True)
 
-    state: MeetingState = {"transcript": tr}
+    state: MeetingState = {"transcript": tr, "skip_curator": skip_curator}
     async for buoc in meeting_agent.astream(state, stream_mode="updates"):
         for ten_node, delta in buoc.items():
             # Node trả về `{}` (Curator lúc thành công) thì LangGraph phát ra `None`

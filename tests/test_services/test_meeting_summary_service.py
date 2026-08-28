@@ -478,3 +478,88 @@ def test_citation_bo_qua_segment_rong_khong_lech_id(db_session, monkeypatch, tmp
     )
     assert citation is not None
     assert citation.source_id == quoted_segment.id
+
+
+def test_summarize_bo_qua_curator_khi_da_co_text_cleaned_du(monkeypatch, tmp_path):
+    """§21/§36.5 — mọi đoạn đã có `text_cleaned` hợp lệ (Curator nền chạy ở End Meeting) thì
+    `run_meeting_pipeline` phải nhận `skip_curator=True`, không gọi Curator lần thứ hai."""
+    user = _user()
+    meeting = _meeting(user.id)
+    rows = [_seg(0, 4000, "Nam chốt dùng DeepSeek", user.id)]
+    rows[0].text_cleaned = "Nam chốt dùng DeepSeek"  # Curator nền đã chạy trước đó
+
+    captured: dict = {}
+
+    async def fake_pipeline(tr, **kwargs):
+        captured["skip_curator"] = kwargs.get("skip_curator")
+        captured["text_cleaned"] = [s.text_cleaned for s in tr.segments]
+        return {
+            "summary": {"overview": "ok", "items": []},
+            "highlights": [],
+            "facts": [],
+            "fact_warnings": [],
+            "pipeline_error": None,
+        }
+
+    async def fake_facts(segments, blocks):
+        return [], []
+
+    monkeypatch.setattr(meeting_summary_service.meeting_service, "_load_meeting", lambda db, mid: meeting)
+    monkeypatch.setattr(meeting_summary_service.meeting_service, "_duration_sec", lambda m: 4)
+    monkeypatch.setattr(meeting_summary_service.meeting_transcript_service, "_require_meeting_member", lambda m, u: None)
+    monkeypatch.setattr(meeting_summary_service.meeting_transcript_service, "_load_segments", lambda db, mid: rows)
+    monkeypatch.setattr(meeting_summary_service, "run_meeting_pipeline", fake_pipeline)
+    monkeypatch.setattr(meeting_summary_service, "extract_facts", fake_facts)
+    monkeypatch.setattr(meeting_summary_service, "_ghi_ket_qua", lambda *args: None)
+    monkeypatch.setattr(meeting_summary_service, "_xoa_ket_qua_meeting", lambda *args: None)
+    monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
+
+    fake_db = SimpleNamespace(commit=lambda: None)
+    meeting_summary_service.summarize_meeting(fake_db, user, meeting.id)
+
+    assert captured["skip_curator"] is True
+    # transcript đã dựng đúng text_cleaned từ DB — không phải chuỗi rỗng mặc định.
+    assert captured["text_cleaned"] == ["Nam chốt dùng DeepSeek"]
+
+
+def test_summarize_khong_bo_qua_curator_khi_con_doan_chua_sach(monkeypatch, tmp_path):
+    """Chỉ MỘT đoạn thiếu `text_cleaned` cũng phải chạy Curator đầy đủ như bình thường —
+    không được để lọt một đoạn chưa qua Curator."""
+    user = _user()
+    meeting = _meeting(user.id)
+    rows = [
+        _seg(0, 4000, "Nam chốt dùng DeepSeek", user.id),
+        _seg(4000, 8000, "Lan viết tài liệu", user.id),
+    ]
+    rows[0].text_cleaned = "Nam chốt dùng DeepSeek"
+    # rows[1].text_cleaned vẫn rỗng — mô phỏng Curator nền chưa kịp xong / lỗi một phần.
+
+    captured: dict = {}
+
+    async def fake_pipeline(tr, **kwargs):
+        captured["skip_curator"] = kwargs.get("skip_curator")
+        return {
+            "summary": {"overview": "ok", "items": []},
+            "highlights": [],
+            "facts": [],
+            "fact_warnings": [],
+            "pipeline_error": None,
+        }
+
+    async def fake_facts(segments, blocks):
+        return [], []
+
+    monkeypatch.setattr(meeting_summary_service.meeting_service, "_load_meeting", lambda db, mid: meeting)
+    monkeypatch.setattr(meeting_summary_service.meeting_service, "_duration_sec", lambda m: 8)
+    monkeypatch.setattr(meeting_summary_service.meeting_transcript_service, "_require_meeting_member", lambda m, u: None)
+    monkeypatch.setattr(meeting_summary_service.meeting_transcript_service, "_load_segments", lambda db, mid: rows)
+    monkeypatch.setattr(meeting_summary_service, "run_meeting_pipeline", fake_pipeline)
+    monkeypatch.setattr(meeting_summary_service, "extract_facts", fake_facts)
+    monkeypatch.setattr(meeting_summary_service, "_ghi_ket_qua", lambda *args: None)
+    monkeypatch.setattr(meeting_summary_service, "_xoa_ket_qua_meeting", lambda *args: None)
+    monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
+
+    fake_db = SimpleNamespace(commit=lambda: None)
+    meeting_summary_service.summarize_meeting(fake_db, user, meeting.id)
+
+    assert captured["skip_curator"] is False

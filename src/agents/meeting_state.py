@@ -33,3 +33,7 @@ class MeetingState(TypedDict, total=False):
     facts: list[ExtractedFact]
     fact_warnings: list[str]
     error: str | None
+    # True = transcript ĐÃ có text_cleaned hợp lệ cho mọi đoạn từ trước khi vào graph
+    # (Curator nền đã chạy ở End Meeting) — curator_node bỏ qua lệnh gọi LLM, tránh gọi
+    # Curator hai lần cho CÙNG một transcript. Xem meeting_finalization_service.py.
+    skip_curator: bool

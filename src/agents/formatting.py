@@ -375,7 +375,10 @@ def to_meeting_format(
                 "start_ms": start_ms,
                 "end_ms": end_ms,
                 "text_raw": (it.get("text") or it.get("text_raw") or "").strip(),
-                "text_cleaned": "",
+                # Đọc lại nếu nguồn đã cung cấp sẵn (vd Curator NỀN đã chạy ở End Meeting) —
+                # trước đây hằng "" bất kể input, buộc downstream luôn nghĩ transcript chưa
+                # qua Curator dù `items[i]["text_cleaned"]` đã có giá trị thật.
+                "text_cleaned": (it.get("text_cleaned") or "").strip(),
                 "speaker_label": it.get("speaker_label"),
                 "speaker_user_id": it.get("speaker_user_id"),
                 "confidence": it.get("confidence"),

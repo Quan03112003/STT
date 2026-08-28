@@ -362,9 +362,16 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
     source_rows = [
         row for row in rows if (row.text_cleaned or row.text_raw or "").strip()
     ]
+    # `text_raw`/`text_cleaned` truyền TÁCH BẠCH (không gộp vào một khoá "text" như trước) —
+    # để `parse_transcript()` dựng đúng `Segment.text_cleaned` khi Curator NỀN đã chạy ở End
+    # Meeting, thay vì luôn coi transcript là "chưa qua Curator".
+    da_curate_du = bool(source_rows) and all(
+        (row.text_cleaned or "").strip() for row in source_rows
+    )
     items = [
         {
-            "text": (row.text_cleaned or row.text_raw or "").strip(),
+            "text_raw": (row.text_raw or "").strip(),
+            "text_cleaned": (row.text_cleaned or "").strip(),
             "start": row.start_ms / 1000,
             "duration": max(0, row.end_ms - row.start_ms) / 1000,
             "speaker_label": row.speaker_label,
@@ -394,7 +401,9 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
         segment_count=len(items),
         start_ms=rows[0].start_ms,
         end_ms=rows[-1].end_ms,
-        progress_stage="Làm sạch transcript (Curator)",
+        progress_stage=(
+            "Transcript đã sạch sẵn (bỏ qua Curator)" if da_curate_du else "Làm sạch transcript (Curator)"
+        ),
         progress_pct=58,
     )
 
@@ -428,7 +437,9 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
 
     async def _chay() -> dict:
         with agent_user_context(user.id):
-            payload = await run_meeting_pipeline(transcript, on_step=_on_step)
+            payload = await run_meeting_pipeline(
+                transcript, on_step=_on_step, skip_curator=da_curate_du
+            )
         payload["agent_timings_ms"] = {
             **agent_timings_ms,
             "multi_agent_total": round((time.perf_counter() - agent_started) * 1000),

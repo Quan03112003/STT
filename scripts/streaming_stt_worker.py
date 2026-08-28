@@ -349,6 +349,24 @@ def _process_zipformer_chunk(
     incoming_session = data.get(b"stream_session_id", b"").decode()
     now_epoch_ms = int(time.time() * 1000)
 
+    drop_reason = _message_drop_reason(
+        r, meeting_id, participant_id, incoming_session, sequence, is_end=is_end
+    )
+    if drop_reason:
+        # Đây là nơi bảo vệ chính khỏi gói trễ liên-phiên: nếu không chặn ở đây, khối
+        # "session đổi" bên dưới sẽ hiểu nhầm gói cũ là một phiên MỚI hợp lệ, reset
+        # decoder đang chạy và mở một utterance sai.
+        _trace_event(
+            "DROP_STALE_SESSION" if drop_reason == "stale_stream_session" else "DROP_DUPLICATE",
+            meeting_id=meeting_id,
+            participant_id=participant_id,
+            stream_session_id=incoming_session,
+            sequence=sequence,
+            event_type=drop_reason,
+        )
+        _ack_zipformer_chunk(r, stream_key, meeting_id, participant_id, message_id, sequence)
+        return
+
     state = zipformer_buffers.get(stream_key)
     if state and incoming_session and state["stream_session_id"] != incoming_session:
         if live_asr_provider is not None:
@@ -374,6 +392,7 @@ def _process_zipformer_chunk(
             "first_partial_ms": None,
             "speaker_name": None,
             "audio_seconds": 0.0,
+            "revision": 0,
         }
         zipformer_buffers[stream_key] = state
 
@@ -411,8 +430,12 @@ def _process_zipformer_chunk(
 
     try:
         if state["utterance_id"] is None and vad and vad["is_speech"]:
-            state["utterance_id"] = str(uuid.uuid4())
-            state["utterance_sequence"] = sequence
+            state["utterance_id"] = _deterministic_utterance_id(
+                meeting_id, participant_id, state["stream_session_id"], sequence
+            )
+            state["utterance_sequence"] = _next_utterance_sequence(
+                r, meeting_id, participant_id
+            )
             state["start_ms"] = start_ms + int(vad.get("leading_silence_ms", 0))
             state["end_ms"] = end_ms
             capture_raw = data.get(b"capture_started_at_ms", b"").decode()
@@ -423,7 +446,9 @@ def _process_zipformer_chunk(
             state["speaker_name"] = _resolve_speaker_name(db, participant_id)
             state["first_audio_at"] = time.monotonic()
             live_asr_provider.create_stream(state["decoder_id"])
-            publish_live_transcript(
+            _publish_utterance_event(
+                r,
+                state,
                 meeting_id=meeting_id,
                 speaker_user_id=participant_id,
                 speaker_name=state["speaker_name"],
@@ -469,7 +494,9 @@ def _process_zipformer_chunk(
                 elapsed_ms = round((time.monotonic() - state["first_audio_at"]) * 1000)
                 if state["first_partial_ms"] is None:
                     state["first_partial_ms"] = elapsed_ms
-                publish_live_transcript(
+                _publish_utterance_event(
+                    r,
+                    state,
                     meeting_id=meeting_id,
                     speaker_user_id=participant_id,
                     speaker_name=state["speaker_name"],
@@ -496,7 +523,10 @@ def _process_zipformer_chunk(
             finalized = live_asr_provider.finalize(state["decoder_id"])
             final_text = finalized.text if not is_obvious_streaming_garbage(finalized.text) else ""
             final_ms = round((time.monotonic() - state["first_audio_at"]) * 1000)
-            publish_live_transcript(
+            _publish_utterance_event(
+                r,
+                state,
+                final=True,
                 meeting_id=meeting_id,
                 speaker_user_id=participant_id,
                 speaker_name=state["speaker_name"],
@@ -533,7 +563,10 @@ def _process_zipformer_chunk(
         )
         live_asr_provider.reset(state["decoder_id"])
         if state["utterance_id"]:
-            publish_live_transcript(
+            _publish_utterance_event(
+                r,
+                state,
+                final=True,
                 meeting_id=meeting_id,
                 speaker_user_id=participant_id,
                 speaker_name=state["speaker_name"] or "Người nói",
@@ -550,6 +583,12 @@ def _process_zipformer_chunk(
             )
         zipformer_buffers.pop(stream_key, None)
     finally:
+        if is_end and state.get("stream_session_id"):
+            # Đánh dấu SAU khi đã xử lý xong: một END bị Redis giao lại lần hai (crash/
+            # restart worker, XREADGROUP at-least-once) trở thành no-op ở lần sau, nhưng
+            # utterance đang mở vẫn kịp finalize ở lần xử lý đầu tiên.
+            meta_key = f"meeting:{meeting_id}:participant:{participant_id}:meta"
+            r.hset(meta_key, mapping={"end_consumed_session": state["stream_session_id"]})
         _ack_zipformer_chunk(r, stream_key, meeting_id, participant_id, message_id, sequence)
 
 

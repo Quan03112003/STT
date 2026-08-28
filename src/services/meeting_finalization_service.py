@@ -5,12 +5,62 @@ from __future__ import annotations
 import logging
 import uuid
 
-from src.db.models import Meeting
+from sqlalchemy import select
+
+from src.agents.formatting import Segment
+from src.agents.nodes.curator import curate_segments_sync
+from src.db.models import Meeting, TranscriptSegment
 from src.db.session import SessionLocal
 from src.services import meeting_stream_service
 from src.services.meeting_end_transcription_service import transcribe_ended_meeting
 
 logger = logging.getLogger(__name__)
+
+
+def _curate_meeting_transcript(meeting_id: uuid.UUID) -> None:
+    """Curator NỀN, chạy SAU KHI transcript canonical đã persist — không chờ user bấm
+    "Tóm tắt bằng AI" (§18). Ghi `text_cleaned`; không bao giờ động tới `text_raw`.
+
+    Bọc kỹ theo đúng bất biến §19: `text_raw` đã persist xong TRƯỚC lời gọi này (nằm ở
+    caller). Curator lỗi/timeout chỉ khiến `text_cleaned` giữ nguyên None — KHÔNG được
+    biến một lần transcribe thành công thành một cuộc họp lỗi.
+    """
+    with SessionLocal() as db:
+        rows = db.scalars(
+            select(TranscriptSegment)
+            .where(TranscriptSegment.meeting_id == meeting_id)
+            .order_by(TranscriptSegment.start_ms)
+        ).all()
+        if not rows:
+            return
+
+        row_by_code = {f"S{i}": row for i, row in enumerate(rows)}
+        segments = [
+            Segment(
+                id=code,
+                start_ms=row.start_ms,
+                end_ms=row.end_ms,
+                text_raw=row.text_raw,
+                speaker_label=row.speaker_label,
+            )
+            for code, row in row_by_code.items()
+        ]
+
+        try:
+            curate_segments_sync(
+                segments, nguon={"source_type": "meeting", "source_id": str(meeting_id)}
+            )
+        except Exception:
+            logger.exception(
+                "Curator nền thất bại meeting=%s; text_raw vẫn còn nguyên vẹn", meeting_id
+            )
+            return
+
+        for segment in segments:
+            row = row_by_code[segment.id]
+            row.text_cleaned = (segment.text_cleaned or segment.text_raw or "").strip() or None
+        db.commit()
+        logger.info("Curator nền hoàn tất meeting=%s segments=%d", meeting_id, len(rows))
 
 
 def _set_progress(meeting_id: uuid.UUID, stage: str, pct: int | None) -> None:
@@ -97,6 +147,14 @@ def finalize_meeting_job(meeting_id: uuid.UUID, expected_segments: int | None = 
                 meeting_id,
                 canonical_result.get("metrics"),
             )
+
+        _set_progress(meeting_id, "curating", 92)
+        try:
+            _curate_meeting_transcript(meeting_id)
+        except Exception:
+            # Lớp phòng thủ thứ hai — `_curate_meeting_transcript` đã tự bọc lỗi Curator ở
+            # trong, đây chỉ chặn sự cố hạ tầng (DB session...) khỏi làm hỏng finalize.
+            logger.exception("Curator nền gặp lỗi hạ tầng meeting=%s; bỏ qua", meeting_id)
 
         _set_progress(meeting_id, "transcript_ready", 100)
         logger.info("Meeting finalization complete meeting=%s", meeting_id)
