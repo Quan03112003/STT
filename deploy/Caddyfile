@@ -65,10 +65,14 @@
 	# rất lâu. Hạ xuống 5 phút: có bị đầu độc thì cũng tự hết, thay vì phải khởi động lại
 	# container mới sạch. Chỉ sửa trang HTML — `/_next/static/*` có mã băm trong tên nên vẫn
 	# để đệm dài như cũ.
+	#
+	# Dấu `>` nghĩa là THAY THẾ header có sẵn. Thiếu nó thì Caddy chỉ THÊM dòng thứ hai, và
+	# response đi ra với HAI dòng `Cache-Control` mâu thuẫn nhau (300 giây và một năm) —
+	# tuỳ bộ đệm mà nghe theo dòng nào. Đã gặp đúng lỗi này lúc triển khai 28/08/2026.
 	@trang_html {
 		not path /_next/static/*
 	}
-	header @trang_html Cache-Control "public, max-age=0, s-maxage=300, must-revalidate"
+	header @trang_html >Cache-Control "public, max-age=0, s-maxage=300, must-revalidate"
 
 	reverse_proxy frontend:3000
 }
