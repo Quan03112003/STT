@@ -108,6 +108,22 @@ Câu thứ hai trở đi vẫn chạy bình thường. Tắt bằng `QUERY_REWRI
 **`min_containers=1` cho rewriter.** Modal co container về 0 sau vài phút nhàn rỗi; lượt gọi
 nguội đo được **37 giây**. Giữ một container sống đổi lấy tiền GPU chạy suốt.
 
+> **Cập nhật 28/08/2026 — rewriter đã chuyển sang `deepseek`.** App `p034-query-rewriter`
+> (Qwen2.5-7B + LoRA) bị xoá khỏi workspace Modal, và **file deploy của nó không có trong
+> repo** (đã tìm cả lịch sử git) nên không dựng lại được.
+>
+> Điều đáng nói: production **không hỏng** — mã có sẵn đường dự phòng, Modal chết thì tự
+> chuyển sang DeepSeek và câu trả lời vẫn đúng. Nhưng mỗi lượt phải chờ Modal báo lỗi trước:
+>
+> ```
+> QUERY_REWRITER_BACKEND=modal     12,54 s   (cho Modal loi roi moi goi DeepSeek)
+> QUERY_REWRITER_BACKEND=deepseek   1,12 s   (do lai 3 lan: 4,91 / 1,12 / 1,44)
+> ```
+>
+> Đổi thiết lập **không làm chất lượng kém đi** vì đường dự phòng vốn đã dùng DeepSeek — chỉ
+> cắt bỏ ~11 giây chờ vô ích. Muốn quay lại Qwen thì phải tìm được file deploy trước; đừng
+> đổi ngược về `modal` khi app chưa tồn tại.
+
 **Database chuyển sang Singapore.** Ở `us-east-2` (Ohio) thì `SELECT 1` — câu rẻ nhất có thể —
 mất **237 ms**, vì đó là khoảng cách chứ không phải xử lý. Đo độ trễ mạng từ VPS:
 
