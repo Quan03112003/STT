@@ -3,17 +3,29 @@
 Pipeline: decode -> bandpass giọng nói -> khử nhạc nền/ồn -> VAD -> transcribe.
 """
 
+from __future__ import annotations
+
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import noisereduce as nr
 import numpy as np
-from faster_whisper import WhisperModel
-from faster_whisper.audio import decode_audio
-from scipy.signal import butter, sosfilt
+
+if TYPE_CHECKING:
+    from faster_whisper import WhisperModel
+
+# faster_whisper (+ ctranslate2 no keo theo), noisereduce (tu import torch ben
+# trong no) VA scipy.signal (~77MB rieng no, do luong that) chi import LUC GOI
+# THAT, khong o top level: STT_BACKEND=modal (Render free tier, khong GPU, RAM
+# 512MB) khong bao gio goi cac ham trong file nay, nhung
+# audio_pipeline_service.py van "import transcribe_audio" o top level moi khi
+# app khoi dong -> neu import module-level thi cac thu vien nang nay nam san
+# trong RAM du khong dung toi, gop phan gay OOM da gap that tren production
+# (Render bao "Ran out of memory over 512MB") - ke ca luong CHAT thuan tuy
+# khong dung STT cung an OOM vi baseline RAM da qua sat 512MB tu luc app boot.
 
 from src.config import get_settings
 from src.services.transcript_postprocess import clean_transcript_text, segment_is_reliable
@@ -149,6 +161,8 @@ def release_whisper_model() -> None:
 @lru_cache
 def get_whisper_model() -> WhisperModel:
     """Load Whisper model một lần; GPU lỗi (thiếu cuBLAS/torch) → CPU."""
+    from faster_whisper import WhisperModel
+
     global _whisper_force_cpu
     settings = get_settings()
     want_cuda = settings.whisper_device == "cuda" and not _whisper_force_cpu
@@ -237,6 +251,8 @@ def detect_background_music(audio: np.ndarray) -> bool:
 
 def bandpass_speech(audio: np.ndarray) -> np.ndarray:
     """Giữ dải tần giọng nói, giảm bass nhạc và nhiễu cao."""
+    from scipy.signal import butter, sosfilt
+
     sos = butter(
         4,
         [SPEECH_LOW_HZ, SPEECH_HIGH_HZ],
@@ -314,6 +330,12 @@ def clean_audio(audio: np.ndarray, force: bool = False) -> tuple[np.ndarray, boo
     should_clean = force or has_music or noise_db > NOISE_FLOOR_THRESHOLD_DB
     if not should_clean:
         return prepare_audio_for_stt(centered), False
+
+    # noisereduce tu import torch o module cua no (noisereduce/spectralgate/
+    # __init__.py) - lazy import o day de STT_BACKEND=modal (khong dung toi
+    # clean_audio()) khong bao gio nap torch vao RAM (~vai tram MB, gop phan
+    # gay OOM 512MB tren Render free tier).
+    import noisereduce as nr
 
     cleaned = bandpass_speech(centered)
 
@@ -460,6 +482,8 @@ def transcribe_audio_with_segments(
     denoise: str | bool | None = None,
 ) -> tuple[TranscriptionResult, list[TranscriptionSegment]]:
     """STT + danh sách đoạn có start_ms/end_ms phục vụ meeting transcript."""
+    from faster_whisper.audio import decode_audio
+
     settings = get_settings()
     if language is None:
         language = settings.whisper_language or None
@@ -527,6 +551,8 @@ def transcribe_audio(
         language: mã ngôn ngữ (vd "vi", "en"). None = lấy theo config.
         denoise: "auto" | "on"/True | "off"/False. None = lấy theo config.
     """
+    from faster_whisper.audio import decode_audio
+
     settings = get_settings()
     if language is None:
         language = settings.whisper_language or None

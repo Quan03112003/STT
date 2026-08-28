@@ -1,0 +1,53 @@
+{
+  "categories": {
+    "date": 547,
+    "decimal": 541,
+    "duration": 656,
+    "full_date": 483,
+    "government": 526,
+    "integer": 543,
+    "large_number": 404,
+    "measurement": 704,
+    "model_name": 404,
+    "money": 509,
+    "ordinal": 337,
+    "percentage": 593,
+    "time": 499,
+    "version": 488,
+    "year": 452,
+    "year_range": 314
+  },
+  "created_utc": "2026-08-28T11:28:00.287214+00:00",
+  "duplicates_dropped": 335,
+  "government_frozen_benchmark_used": false,
+  "labels_absent": [
+    "need_curator"
+  ],
+  "labels_present": [
+    "asr_risk",
+    "technical_risk",
+    "number_risk",
+    "abnormal_risk",
+    "needs_correction"
+  ],
+  "need_curator_absent_because": "There is no DeepSeek Curator output for a sentence nobody ever spoke. Inventing a routing label would fabricate the exact measurement Risk Assessor V2 exists to make honestly. These samples train the four risk heads and needs_correction only.",
+  "negative_ratio_actual": 0.3205,
+  "negative_ratio_requested": 0.32,
+  "not_from_any_benchmark": true,
+  "numeral_parser_roundtrip": {
+    "agree": 7886,
+    "conflict_dropped": 68,
+    "note": "src/services/vi_numerals.numeralize deliberately refuses ambiguous readings ('năm' = 5 or 'year'); a refusal is not an error. A conflict means the generated spoken form disagreed with its own digit label and the sample was dropped.",
+    "refused_ambiguous": 449
+  },
+  "registers": {
+    "government": 2413,
+    "meeting": 1936,
+    "support": 1084,
+    "technical": 2567
+  },
+  "samples": 8000,
+  "seed": 20260828,
+  "target": 8000,
+  "version": "risk_number_synthetic_v1"
+}

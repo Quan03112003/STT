@@ -38,13 +38,16 @@ def test_prepare_audio_sanitizes_non_finite_values() -> None:
 
 
 def test_clean_audio_skips_noise_reduction_for_clean_signal(monkeypatch) -> None:
-    monkeypatch.setattr(transcription, "estimate_noise_floor_db", lambda _audio: -60.0)
-    monkeypatch.setattr(transcription, "detect_background_music", lambda _audio: False)
-
+    # noisereduce (va torch ben trong no) chi duoc import lazy trong clean_audio()
+    # khi thuc su can khu on (xem transcription.py) - nhanh "clean" ben duoi return
+    # som TRUOC khi import, nen khong con `transcription.nr` de patch nua; patch
+    # thang module noisereduce that de bat neu code lo goi toi no.
     def should_not_run(**_kwargs):
         pytest.fail("noise reduction must not run for clean audio")
 
-    monkeypatch.setattr(transcription.nr, "reduce_noise", should_not_run)
+    monkeypatch.setattr("noisereduce.reduce_noise", should_not_run)
+    monkeypatch.setattr(transcription, "estimate_noise_floor_db", lambda _audio: -60.0)
+    monkeypatch.setattr(transcription, "detect_background_music", lambda _audio: False)
 
     out, denoised = transcription.clean_audio(_tone())
 
@@ -61,7 +64,11 @@ def test_music_uses_one_conservative_noise_reduction_pass(monkeypatch) -> None:
         calls.append(kwargs)
         return kwargs["y"]
 
-    monkeypatch.setattr(transcription.nr, "reduce_noise", fake_reduce_noise)
+    # Patch thang module noisereduce that: `nr` gio la bien local trong
+    # clean_audio() (import lazy), khong con la thuoc tinh module de patch qua
+    # `transcription.nr` nua — nhung `import noisereduce as nr` van tro toi cung
+    # 1 object module trong sys.modules nen patch o day co tac dung.
+    monkeypatch.setattr("noisereduce.reduce_noise", fake_reduce_noise)
 
     _out, denoised = transcription.clean_audio(_tone())
 

@@ -130,11 +130,34 @@ TRUONG_SO_PHIEU: frozenset[str] = frozenset(
     {"so_phieu_tan_thanh", "so_phieu_khong_tan_thanh", "so_phieu_trang"}
 )
 
+# Trường mà hệ thống KHÔNG có nguồn dữ liệu nào -> để trống cho người dùng nhập, tuyệt đối
+# không đưa cho LLM đoán.
+#
+# `y_kien_*` VẪN nằm đây dù `MinutesFieldResolver._y_kien_phat_bieu` (2026-08-26) đã dựng được
+# mục ý kiến tất định qua `Citation`. Hai chuyện khác nhau và không mâu thuẫn:
+#   * đường BIÊN BẢN đi qua alias `_VAI_THEO_KEY`, mà `vai_cua_template_field` khớp alias TRƯỚC
+#     khi ngó tới tập này -> vẫn nhận vai mới bình thường;
+#   * đường còn lại (hợp đồng, hoặc biên bản không nạp được trích dẫn) rơi xuống `FieldMapper`,
+#     và ở đó LLM sẽ nhét một câu tóm tắt CHUNG vào ô "ý kiến của từng người" — đúng ca hồi quy
+#     `test_tom_tat_chung_khong_duoc_dien_y_kien_ca_nhan`. Gỡ khỏi đây là mở lại lỗ đó.
+#
+# `thanh_vien_vang_mat`: hệ thống chỉ biết ai CÓ nói trong audio, suy ra người vắng mặt là bịa.
 KHONG_CO_NGUON: frozenset[str] = frozenset(
     {
         "thanh_vien_vang_mat",
+        "cac_thanh_vien_vang_mat",
         "danh_sach_vang_mat",
         "thanh_vien_khong_du",
+        # Nhóm dưới đây do `MinutesSectionScanner._NHAN_NHAP_TAY` sinh ra: mục CÓ chỗ điền
+        # nhưng cuộc họp không phải nguồn của nó (chức vụ, địa điểm, số văn bản...). Người dùng
+        # gõ ở HITL #2; để LLM đoán thì nó bịa ra một cái tên/địa chỉ nghe rất thật.
+        "chuc_vu",
+        "dia_diem",
+        "ten_to_chuc",
+        "so_van_ban",
+        "ve_viec",
+        "chu_tri",
+        "thu_ky",
         "y_kien_phat_bieu",
         "y_kien_tung_thanh_vien",
         "y_kien_cua_tung_thanh_vien",

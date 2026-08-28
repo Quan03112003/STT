@@ -1,0 +1,24 @@
+{
+  "fallback_adapter": {
+    "adapter_config.json": "bfb215faa4970e9ab9d1b39b8346bd5c9da47bed1b9fc0824228d070d0c2cbab",
+    "adapter_model.safetensors": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "path": "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22/adapter_model.safetensors"
+  },
+  "government_benchmark_v1": {
+    "government_benchmark_v1.jsonl": "2972642b31a7128e385d821ee85a23210c69b81736b33bafb0b5ccbbbc4d2e49",
+    "government_benchmark_v1_manifest.json": "a6522710e0fe20a58b55166dc35a26d0b5d81c1d733a997b470b71fa29def92c"
+  },
+  "government_stage_c": {
+    "final_dev.jsonl": "6ab4a46bf9444d23052ec18290324fb690c2a888d43568edd9cf240d232f9ebc",
+    "final_gold_pairs.jsonl": "9a450d9b8f1649a8c55f96bf6e033cdc6974981ee7a59a455176e8e863711d94",
+    "final_train.jsonl": "86f297ac16871ea7bdd10c2e3c26de46f3ea533a84265e72a254b07a028abce9",
+    "stage_c_manifest.json": "8f6b6d3312ef4bbfee91c7caa0ea471d0147a488205a7eb98cce8b24cefa6071"
+  },
+  "it85_pools": {
+    "dev.jsonl": "b755c9b4090a2b7544bd50c7e59c74f256b6f5585f6613707d099cee5c40c72a",
+    "dev_sft.jsonl": "a4044030ce79a6226f41fd1678674fb752ee339e8dcb514e6822e83c0fe315f8",
+    "manifest.json": "a1272e0077a9b8772aca9fbcb6375bbe9eb04b547229ee0d5d6ea214c95ff38a",
+    "train.jsonl": "884373febaedecbd6fba69e91aa74b9382744714aa9617b72d9d7a7d5aacb812",
+    "train_sft.jsonl": "531d32d6b386e4e5dcd0d989e79d0d2ea1558af54c39b7744aa3421451a7326e"
+  }
+}

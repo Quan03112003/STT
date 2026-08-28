@@ -32,6 +32,8 @@ scipy>=1.11.0
 sounddevice>=0.5.0  # realtime mic STT
 soundfile>=0.12.0
 sherpa-onnx>=1.10.0  # speaker diarization (ONNX, nhẹ)
+# Chuẩn bị Public Curator Dataset: chỉ stream/đóng gói subset đã chọn, không tải full corpus.
+datasets[audio]>=4.0.0,<6.0.0
 
 # Dev: tạo audio test tiếng Việt (giọng vi-VN của Microsoft Edge)
 edge-tts>=6.1.0
@@ -84,6 +86,9 @@ ragas>=0.4.0,<0.5.0
 langchain-community>=0.3.31,<0.4.0
 langfuse>=4.0.0,<5.0.0
 google-generativeai>=0.8.0
+# SDK Gemini hiện hành; auth key AQ.* cần client mới + x-goog-api-key thay cho SDK deprecated.
+# Giữ google-generativeai tạm thời vì src/evaluation/ragas_gemini.py vẫn dùng adapter cũ.
+google-genai>=1.0.0,<3.0.0
 pytest-asyncio>=0.24.0
 httpx>=0.28.0
 # LiveKit (mint AccessToken cho phòng họp SFU)

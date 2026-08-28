@@ -86,7 +86,12 @@ def register_exception_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
-        logger.warning("AppError at %s: %s", request.url.path, exc.message)
+        # exc.message la thong bao than thien da co chu dich (raise ... from exc) —
+        # log them __cause__ (loi goc bi bat, vd RedisError that su) de debug tren
+        # production khong can Shell (Shell can tra phi tren Render free tier).
+        logger.warning(
+            "AppError at %s: %s (cause: %r)", request.url.path, exc.message, exc.__cause__
+        )
         return JSONResponse(
             status_code=exc.status_code,
             content={"error": {"code": exc.code, "message": exc.message}},

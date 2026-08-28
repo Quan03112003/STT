@@ -19,6 +19,7 @@ from src.models.contract import (
     ExportFilledDocumentRequest,
     FilledDocumentDownloadResponse,
     FilledDocumentFieldResponse,
+    FilledDocumentPreviewResponse,
     FilledDocumentResponse,
     UpdateFilledFieldRequest,
 )
@@ -28,9 +29,7 @@ from src.services.minutes_template_builder import MinutesTemplateBuilder
 
 router = APIRouter(prefix="/contracts", tags=["Contracts"])
 
-_DOCX_MEDIA_TYPE = (
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-)
+_DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 @router.post(
@@ -81,9 +80,7 @@ async def create_template(
 def list_templates(
     db: DbSession,
     user: CurrentUser,
-    document_type: DocumentType | None = Query(
-        default=None, description="Lọc theo loại — bỏ trống thì trả cả hai"
-    ),
+    document_type: DocumentType | None = Query(default=None, description="Lọc theo loại — bỏ trống thì trả cả hai"),
 ) -> list[ContractTemplateResponse]:
     return ContractTemplateService(db).danh_sach_cua_toi(user.id, document_type=document_type)
 
@@ -117,6 +114,35 @@ def download_starter_template(
             "Content-Disposition": 'attachment; filename="mau_bien_ban_chuan.docx"',
         },
     )
+
+
+@router.post(
+    "/templates/compare",
+    summary="Diagnostic: quét một DOCX một lần và so sánh DeepSeek với Qwen V5",
+)
+async def compare_template_parsers(
+    user: CurrentUser,
+    file: UploadFile = File(..., description="DOCX chỉ dùng để phân loại; không Fill/ghi DB"),
+) -> dict:
+    """Compare is read-only and never invokes the downstream FillService."""
+    from src.agents.nodes.template_parser import TemplateFieldParser
+
+    filename = file.filename or "template.docx"
+    docx_bytes = await file.read()
+    await file.close()
+    _fields, report = await TemplateFieldParser().phan_tich_compare(docx_bytes, source_file=filename)
+    if report is None:
+        return {
+            "source_file": filename,
+            "summary": {"scanner_candidates": 0},
+            "candidates": [],
+        }
+    return {
+        "source_file": report.source_file,
+        "active_backend": report.active_backend,
+        "summary": report.summary,
+        "candidates": report.candidates,
+    }
 
 
 @router.get(
@@ -199,6 +225,56 @@ def update_fill_field(
         filled_document_id,
         field_id,
         value=body.value,
+    )
+
+
+@router.get(
+    "/fill/{filled_document_id}/preview",
+    response_model=FilledDocumentPreviewResponse,
+    summary="Bản nháp biên bản theo đúng bố cục mẫu — payload cho khung xem trước sửa trực tiếp",
+)
+def preview_fill(
+    db: DbSession,
+    user: CurrentUser,
+    filled_document_id: uuid.UUID,
+) -> FilledDocumentPreviewResponse:
+    return ContractFillService(db).xem_truoc(user.id, filled_document_id)
+
+
+@router.get(
+    "/fill/{filled_document_id}/preview.docx",
+    summary="File .docx render tại chỗ để xem bản Word thật — KHÔNG upload R2, không đánh dấu đã xuất",
+    response_class=Response,
+)
+def preview_fill_docx(
+    db: DbSession,
+    user: CurrentUser,
+    filled_document_id: uuid.UUID,
+) -> Response:
+    docx_bytes = ContractFillService(db).xem_truoc_docx(user.id, filled_document_id)
+    return Response(
+        content=docx_bytes,
+        media_type=_DOCX_MEDIA_TYPE,
+        # `inline`: trình duyệt fetch về rồi tự render bằng `docx-preview`, không phải tải file.
+        headers={"Content-Disposition": 'inline; filename="ban-nhap.docx"'},
+    )
+
+
+@router.get(
+    "/fill/{filled_document_id}/preview.pdf",
+    summary="Bản in PDF dàn trang thật (LibreOffice/Word) — sát Word nhất, chỉ đọc",
+    response_class=Response,
+)
+def preview_fill_pdf(
+    db: DbSession,
+    user: CurrentUser,
+    filled_document_id: uuid.UUID,
+) -> Response:
+    pdf_bytes = ContractFillService(db).xem_truoc_pdf(user.id, filled_document_id)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'inline; filename="ban-nhap.pdf"'},
     )
 
 

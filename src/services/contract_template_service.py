@@ -239,8 +239,7 @@ class ContractTemplateService:
 
         if Path(filename).suffix.lower() not in ALLOWED_EXTENSIONS:
             raise BadRequestError(
-                "Chỉ hỗ trợ mẫu .docx (cú pháp Jinja2 {{ten_bien}}) — xem "
-                "docs/planning/contract_autofill_plan.md §0"
+                "Chỉ hỗ trợ mẫu .docx — mở bằng Word rồi lưu lại đúng định dạng này"
             )
 
     @staticmethod
@@ -275,18 +274,53 @@ def _luu_ban_jinja(storage, template, docx_bytes: bytes, parsed_fields: list) ->
     sau tự lùi về bản gốc, không mất mẫu của người dùng. Vì thế mọi lỗi ở đây chỉ log, KHÔNG
     ném lên: mẫu vẫn parse thành công, chỉ là chưa xuất được trường heuristic.
     """
-    from src.services.template_jinja_converter import chuyen_sang_jinja, khoa_ban_jinja
+    from src.agents.nodes.placeholder_scanner import PlaceholderScanner
+    from src.services.template_jinja_converter import (
+        chuyen_sang_jinja_theo_vi_tri,
+        khoa_ban_jinja,
+    )
 
-    key_theo_hit = {
-        pf.hit_index: pf.field_key
+    # Hai bộ quét cùng ghi `detected_by="heuristic"` nhưng neo vị trí theo hai cách:
+    #   * `PlaceholderScanner` (tìm dấu chấm) -> `hit_index`, phải quét lại file để đổi ra vị trí
+    #   * `MinutesSectionScanner` (tìm nhãn mục) -> `vi_tri` sẵn, không cần quét lại
+    # Quy về CÙNG danh sách vị trí trước khi ghi, để chỉ có một đường ghi ngược vào `.docx`.
+    cap: list[tuple] = [
+        (pf.vi_tri, pf.field_key)
         for pf in parsed_fields
-        if pf.detected_by == "heuristic" and pf.hit_index is not None
-    }
-    if not key_theo_hit:
+        if pf.detected_by == "heuristic" and getattr(pf, "vi_tri", None) is not None
+    ]
+
+    theo_hit = [
+        pf
+        for pf in parsed_fields
+        if pf.detected_by == "heuristic"
+        and pf.hit_index is not None
+        and getattr(pf, "vi_tri", None) is None
+    ]
+    if theo_hit:
+        hits = PlaceholderScanner().quet(docx_bytes)
+        for pf in theo_hit:
+            if 0 <= pf.hit_index < len(hits):
+                cap.append((hits[pf.hit_index].vi_tri, pf.field_key))
+            else:
+                logger.warning(
+                    "Template %s: bỏ hit %s (ngoài phạm vi %s hit)",
+                    template.id,
+                    pf.hit_index,
+                    len(hits),
+                )
+
+    if not cap:
         return
 
     try:
-        ban_jinja = chuyen_sang_jinja(docx_bytes, key_theo_hit)
+        ban_jinja = chuyen_sang_jinja_theo_vi_tri(
+            docx_bytes,
+            cap,
+            khoa_nhieu_dong={
+                pf.field_key for pf in parsed_fields if pf.field_type == "list"
+            },
+        )
         if ban_jinja is None:
             logger.warning(
                 "Template %s: không dựng được bản Jinja — trường heuristic sẽ không xuất được",
@@ -300,7 +334,7 @@ def _luu_ban_jinja(storage, template, docx_bytes: bytes, parsed_fields: list) ->
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
             ),
         )
-        logger.info("Template %s: đã lưu bản Jinja cho %s trường", template.id, len(key_theo_hit))
+        logger.info("Template %s: đã lưu bản Jinja cho %s trường", template.id, len(cap))
     except Exception:
         logger.exception("Template %s: lưu bản Jinja thất bại — vẫn dùng bản gốc", template.id)
 
@@ -347,7 +381,7 @@ def parse_template_job(template_id: uuid.UUID) -> None:
         template.error_message = None
         db.commit()
 
-    except Exception:
+    except Exception as exc:
         db.rollback()
         logger.exception("Parse contract_template %s thất bại", template_id)
 
@@ -361,9 +395,25 @@ def parse_template_job(template_id: uuid.UUID) -> None:
         template = db.get(ContractTemplate, template_id)
         if template is not None:
             template.status = ContractTemplateStatus.FAILED
-            template.error_message = (
-                "Không đọc được nội dung mẫu .docx. File có thể hỏng hoặc sai định dạng."
+            # Do not misreport Modal/infrastructure failures as corrupt DOCX files.
+            from src.services.modal_templateparser_v5 import (
+                ModalTemplateParserError,
+                ModalTemplateParserTimeout,
             )
+
+            if isinstance(exc, ModalTemplateParserTimeout):
+                template.error_message = (
+                    "Qwen V5 xử lý mẫu quá thời gian chờ. Vui lòng thử lại sau."
+                )
+            elif isinstance(exc, ModalTemplateParserError):
+                template.error_message = (
+                    "Qwen V5 không xử lý được mẫu do lỗi dịch vụ suy luận. "
+                    "Vui lòng thử lại sau."
+                )
+            else:
+                template.error_message = (
+                    "Không đọc được nội dung mẫu .docx. File có thể hỏng hoặc sai định dạng."
+                )
             db.commit()
     finally:
         db.close()

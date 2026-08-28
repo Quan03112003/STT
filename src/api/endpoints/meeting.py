@@ -11,9 +11,12 @@ from fastapi import APIRouter, File, Query, UploadFile, WebSocket, WebSocketDisc
 from fastapi.responses import FileResponse
 from redis.exceptions import RedisError
 from rq import Retry
+from rq.exceptions import InvalidJobOperation
+from rq.job import Job
 
 from src.api.deps import CurrentUser, DbSession
 from src.config import get_settings
+from src.core.exceptions import ExternalServiceError, ForbiddenError
 from src.core.security import decode_access_token
 from src.db.enums import MeetingStatus
 from src.db.session import SessionLocal
@@ -43,9 +46,8 @@ from src.services import (
     meeting_transcript_service,
     offline_meeting_stream_service,
 )
-from src.services.meeting_end_transcription_service import transcribe_ended_meeting
+from src.services.meeting_finalization_service import finalize_meeting_job
 from src.services.meeting_live_transcription_service import (
-    has_live_transcript,
     persist_live_pcm_window,
     transcribe_pcm_audio_window,
     validate_live_transcription_upload,
@@ -307,47 +309,65 @@ def leave_meeting(meeting_id: uuid.UUID, db: DbSession, user: CurrentUser) -> Me
 @router.post(
     "/{meeting_id}/end",
     response_model=MeetingResponse,
-    summary="Chủ phòng kết thúc họp + upload ghi âm MP3",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Kết thúc họp, bàn giao bền vững và xếp hàng hoàn tất nền",
 )
 async def end_meeting(
     meeting_id: uuid.UUID,
     db: DbSession,
     user: CurrentUser,
     recording: UploadFile | None = File(default=None),
+    final_segment_count: int | None = Query(default=None, ge=0),
 ) -> MeetingResponse:
-    recording_bytes: bytes | None = None
-    filename: str | None = None
+    existing = meeting_service._load_meeting(db, meeting_id)
+    if existing.host_id != user.id:
+        raise ForbiddenError("Chỉ chủ phòng mới được kết thúc cuộc họp")
+
+    # Legacy fallback: old clients may still send one WebM at End. Persist it as a
+    # single fragment; FFmpeg/STT remain in RQ and never run in this HTTP request.
     if recording is not None and recording.filename:
-        recording_bytes = await recording.read()
-        filename = recording.filename
-    result = meeting_service.end_meeting(db, user, meeting_id, recording_bytes, filename)
-    # Recording phải được commit trước khi enqueue: worker chỉ đọc file đã bền vững,
-    # và lỗi Redis không được làm mất thao tác kết thúc cuộc họp.
-    # Transcript live đã chốt theo từng cửa sổ trong cuộc họp: không chạy lại toàn bộ file.
-    if result.recording_url and not has_live_transcript(db, meeting_id):
+        from src.services import meeting_stream_service
+        raw = await recording.read()
+        if raw:
+            meeting_stream_service.save_recording_segment(meeting_id, 0, raw)
+            final_segment_count = 1
+
+    meeting_service.end_meeting(db, user, meeting_id, None, None)
+    meeting = meeting_service._load_meeting(db, meeting_id)
+
+    # Repeated End calls return the same accepted lifecycle rather than enqueueing
+    # duplicate FFmpeg/STT work.
+    if not meeting.rq_job_id or meeting.progress_stage == "failed_finalization":
+        job_id = (
+            f"meeting-finalize-{meeting_id}"
+            if not meeting.rq_job_id
+            else f"meeting-finalize-{meeting_id}-{uuid.uuid4().hex[:8]}"
+        )
         try:
             rq_job = get_queue().enqueue(
-                transcribe_ended_meeting,
+                finalize_meeting_job,
                 meeting_id,
+                final_segment_count,
+                job_id=job_id,
                 retry=Retry(max=get_settings().rq_max_retry, interval=[30, 120]),
             )
-            meeting = meeting_service._load_meeting(db, meeting_id)
-            meeting.rq_job_id = rq_job.id
-            meeting.progress_stage = "Đang chờ voice-to-text trong hàng đợi"
-            meeting.progress_pct = 0
-            db.commit()
-        except RedisError:
-            meeting = meeting_service._load_meeting(db, meeting_id)
-            meeting.progress_stage = "Chưa xếp được voice-to-text; bản ghi vẫn an toàn"
+        except InvalidJobOperation:
+            # The enqueue may have succeeded just before a web-process/DB failure.
+            # Reattach to the deterministic RQ job instead of duplicating work.
+            rq_job = Job.fetch(job_id, connection=get_queue().connection)
+        except RedisError as exc:
+            meeting.progress_stage = "failed_queue"
             meeting.progress_pct = None
             db.commit()
-    elif result.recording_url:
-        meeting = meeting_service._load_meeting(db, meeting_id)
-        meeting.progress_stage = "Transcript live đã hoàn tất"
-        meeting.progress_pct = 100
+            raise ExternalServiceError("Hàng đợi hoàn tất cuộc họp chưa sẵn sàng. Vui lòng thử lại.") from exc
+
+        meeting.rq_job_id = rq_job.id
+        meeting.progress_stage = "queued"
+        meeting.progress_pct = 0
         db.commit()
+
     await signal_manager.broadcast(str(meeting_id), {"type": "meeting-ended"})
-    return result
+    return meeting_service.get_meeting(db, user, meeting_id)
 
 
 @router.get(

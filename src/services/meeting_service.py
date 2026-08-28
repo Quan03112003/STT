@@ -117,6 +117,22 @@ def _recording_url(meeting: Meeting) -> str | None:
     return f"/api/v1/meetings/{meeting.id}/recording"
 
 
+def _processing_status(meeting: Meeting, *, has_transcript: bool, has_summary: bool) -> str:
+    """Derive a stable client lifecycle without adding another DB column."""
+    if meeting.status == MeetingStatus.LIVE:
+        return "live"
+    stage = meeting.progress_stage or ""
+    if stage.startswith("failed_"):
+        return "failed"
+    if has_summary:
+        return "ready"
+    if stage == "summarizing":
+        return "processing"
+    if stage == "transcript_ready" or has_transcript:
+        return "transcript_ready"
+    return "processing"
+
+
 def _person_id_for_user(db: Session, user_id: uuid.UUID) -> uuid.UUID:
     """Lấy legacy `persons.id` tương ứng với tài khoản đăng nhập."""
     person_id = db.scalar(
@@ -296,6 +312,8 @@ def _to_meeting_response(db: Session, meeting: Meeting, *, include_messages: boo
         ended_at=meeting.ended_at,
         duration_sec=_duration_sec(meeting),
         recording_url=_recording_url(meeting),
+        progress_stage=meeting.progress_stage,
+        progress_pct=meeting.progress_pct,
         participants=[_to_participant_response(db, meeting, p) for p in shown],
         messages=messages,
     )
@@ -483,6 +501,13 @@ def list_my_meetings(
                 is_host=m.host_id == user.id,
                 has_transcript=m.id in transcript_meeting_ids,
                 has_summary=m.id in summary_meeting_ids,
+                processing_status=_processing_status(
+                    m,
+                    has_transcript=m.id in transcript_meeting_ids,
+                    has_summary=m.id in summary_meeting_ids,
+                ),
+                progress_stage=m.progress_stage,
+                progress_pct=m.progress_pct,
                 created_at=m.created_at,
                 started_at=m.started_at,
                 ended_at=m.ended_at,
@@ -529,6 +554,13 @@ def delete_recording(db: Session, user: User, meeting_id: uuid.UUID) -> MeetingS
         is_host=meeting.host_id == user.id,
         has_transcript=has_transcript,
         has_summary=has_summary,
+        processing_status=_processing_status(
+            meeting,
+            has_transcript=has_transcript,
+            has_summary=has_summary,
+        ),
+        progress_stage=meeting.progress_stage,
+        progress_pct=meeting.progress_pct,
         created_at=meeting.created_at,
         started_at=meeting.started_at,
         ended_at=meeting.ended_at,

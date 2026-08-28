@@ -2,20 +2,24 @@
 
 from __future__ import annotations
 
-import json
 import time
 import uuid
 from pathlib import Path
 
 from redis.exceptions import RedisError
+from rq import Retry
+from rq.exceptions import InvalidJobOperation
+from rq.job import Job
 from sqlalchemy.orm import Session
 
-from src.core.exceptions import BadRequestError, ForbiddenError
+from src.config import get_settings
+from src.core.exceptions import BadRequestError, ExternalServiceError, ForbiddenError
 from src.db.enums import MeetingStatus
 from src.db.models import Meeting, User
 from src.models.meeting import OfflineLiveTranscriptResponse, OfflineLiveTranscriptSegment
-from src.queue import get_redis
-from src.services import meeting_service
+from src.queue import get_queue, get_redis
+from src.services import meeting_service, meeting_stream_service
+from src.services.meeting_finalization_service import finalize_meeting_job
 
 OFFLINE_ROOT = Path("data/offline_meeting_chunks")
 STREAM_MAXLEN = 7_200
@@ -48,15 +52,11 @@ def _require_host_live(db: Session, user: User, meeting_id: uuid.UUID) -> Meetin
 def ingest_recording_chunk(
     db: Session, user: User, meeting_id: uuid.UUID, *, sequence: int, payload: bytes
 ) -> None:
-    """Nhánh archive: persist trước, AI hỏng vẫn không mất recording."""
+    """Use the leader's durable segment path and background canonical batches."""
     if sequence < 0 or not payload:
         raise BadRequestError("Chunk recording không hợp lệ")
     _require_host_live(db, user, meeting_id)
-    folder = OFFLINE_ROOT / str(meeting_id)
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{sequence:08d}.webm"
-    if not path.exists():
-        path.write_bytes(payload)
+    meeting_stream_service.save_recording_segment(meeting_id, sequence, payload)
 
 
 def ingest_pcm_chunk(
@@ -70,10 +70,24 @@ def ingest_pcm_chunk(
     sample_rate: int,
     pcm: bytes,
 ) -> str:
-    """Nhánh AI: XADD idempotency do consumer kiểm sequence, không dùng RQ per chunk."""
+    """Compatibility ACK for old clients; canonical AI now reads durable WebM batches."""
     if sequence < 0 or start_ms < 0 or end_ms < start_ms or not 8_000 <= sample_rate <= 48_000:
         raise BadRequestError("Metadata PCM không hợp lệ")
     _require_host_live(db, user, meeting_id)
+    _ = pcm
+    return "canonical-recording"
+
+
+def _ingest_pcm_chunk_legacy(
+    meeting_id: uuid.UUID,
+    *,
+    sequence: int,
+    start_ms: int,
+    end_ms: int,
+    sample_rate: int,
+    pcm: bytes,
+) -> str:
+    """Legacy Redis ingestion retained only for recovery tooling, not normal Plan B."""
     redis = get_redis()
     stream_key = f"offline-meeting:{meeting_id}"
     state_key = f"{stream_key}:state"
@@ -108,32 +122,69 @@ def ingest_pcm_chunk(
 def request_end(
     db: Session, user: User, meeting_id: uuid.UUID, *, final_sequence: int
 ):
-    """Gửi END marker; Meeting chỉ thành ENDED sau khi worker qua đủ barrier."""
+    """End Offline Room and enqueue the leader's tail-only canonical finalizer."""
     if final_sequence < -1:
         raise BadRequestError("Final sequence không hợp lệ")
-    meeting = _require_host_live(db, user, meeting_id)
-    redis = get_redis()
-    received_key = f"offline-meeting:{meeting_id}:received-sequences"
+    meeting = meeting_service._load_meeting(db, meeting_id)
+    if meeting.mode != "offline":
+        raise BadRequestError("Endpoint này chỉ dành cho họp offline")
+    if meeting.host_id != user.id:
+        raise ForbiddenError("Chỉ chủ phòng offline được kết thúc cuộc họp")
+    if (
+        meeting.status == MeetingStatus.ENDED
+        and meeting.rq_job_id
+        and meeting.progress_stage != "failed_finalization"
+    ):
+        return meeting_service.get_meeting(db, user, meeting_id)
+
+    expected_segments = final_sequence + 1
+    segment_dir = (
+        Path(meeting_stream_service.RECORDING_SEGMENTS_DIR)
+        / str(meeting_id)
+        / "segments"
+    )
     missing = [
-        sequence
-        for sequence in range(final_sequence + 1)
-        if not redis.sismember(received_key, sequence)
+        index
+        for index in range(expected_segments)
+        if not (segment_dir / f"{index:06d}.webm").is_file()
     ]
     if missing:
         preview = ", ".join(str(value) for value in missing[:10])
-        raise BadRequestError(f"Thiếu PCM sequence: {preview}; chưa thể kết thúc an toàn")
+        raise BadRequestError(f"Thiếu recording segment: {preview}; chưa thể kết thúc an toàn")
+
+    if meeting.status != MeetingStatus.ENDED:
+        meeting_service.end_meeting(db, user, meeting_id, None, None)
+        meeting = meeting_service._load_meeting(db, meeting_id)
+
+    if meeting.rq_job_id and meeting.progress_stage != "failed_finalization":
+        return meeting_service.get_meeting(db, user, meeting_id)
+
+    job_id = (
+        f"meeting-finalize-{meeting_id}"
+        if not meeting.rq_job_id
+        else f"meeting-finalize-{meeting_id}-{uuid.uuid4().hex[:8]}"
+    )
     try:
-        redis.xadd(
-            f"offline-meeting:{meeting_id}",
-            {"kind": "end", "final_sequence": str(final_sequence)},
-            maxlen=STREAM_MAXLEN,
-            approximate=True,
+        job = get_queue().enqueue(
+            finalize_meeting_job,
+            meeting_id,
+            expected_segments,
+            job_id=job_id,
+            retry=Retry(max=get_settings().rq_max_retry, interval=[30, 120]),
         )
+    except InvalidJobOperation:
+        job = Job.fetch(job_id, connection=get_queue().connection)
     except RedisError as exc:
-        raise BadRequestError("Không gửi được END marker; hãy thử lại") from exc
-    meeting.progress_stage = "Đang chốt đoạn cuối và nhãn người nói"
-    meeting.progress_pct = 95
-    meeting.ended_at = meeting_service._now()
+        meeting.progress_stage = "failed_queue"
+        meeting.progress_pct = None
+        db.commit()
+        raise ExternalServiceError(
+            "Hàng đợi hoàn tất cuộc họp chưa sẵn sàng. Vui lòng thử lại."
+        ) from exc
+
+    meeting.rq_job_id = job.id
+    meeting.progress_stage = "queued"
+    meeting.progress_pct = 0
     db.commit()
     return meeting_service.get_meeting(db, user, meeting_id)
 
@@ -144,34 +195,23 @@ def get_live_transcript(db: Session, user: User, meeting_id: uuid.UUID) -> Offli
         raise ForbiddenError("Chỉ chủ phòng offline được xem transcript trực tiếp")
     if meeting.mode != "offline":
         raise BadRequestError("Đây không phải cuộc họp offline")
+    from src.services.meeting_canonical_batch_service import (
+        get_incremental_transcript_rows,
+    )
+
     redis = get_redis()
-    stream_key = f"offline-meeting:{meeting_id}"
-    state = redis.hgetall(f"{stream_key}:state")
-    rows: list[dict] = []
-    for raw in redis.hgetall(f"{stream_key}:segments").values():
-        rows.extend(json.loads(raw))
-    rows.sort(key=lambda row: (row["start_ms"], row["end_ms"]))
-    unique_rows: list[dict] = []
-    seen_rows: set[tuple[int, int, str]] = set()
-    for row in rows:
-        signature = (
-            int(row["start_ms"]),
-            int(row["end_ms"]),
-            " ".join(str(row["text"]).casefold().split()),
-        )
-        if signature in seen_rows:
-            continue
-        seen_rows.add(signature)
-        unique_rows.append(row)
-    rows = unique_rows
-    received = int(state.get(b"last_received_sequence", -1))
-    processed = int(state.get(b"last_processed_sequence", -1))
+    state = redis.hgetall(f"meeting:{meeting_id}:canonical:state")
+    rows = get_incremental_transcript_rows(meeting_id)
+    received = meeting_stream_service.count_recording_segments(meeting_id) - 1
+    completed_ms = int(state.get(b"completed_audio_ms", 0))
+    processed = min(received, max(-1, completed_ms // 1000 - 1))
+    last_error_raw = state.get(b"last_error") or b""
     return OfflineLiveTranscriptResponse(
         meeting_id=meeting_id,
-        status="ready" if state.get(b"transcript_ready") == b"1" else "live",
+        status="ready" if meeting.progress_stage == "transcript_ready" else "live",
         last_received_sequence=received,
         last_processed_sequence=processed,
         lag_chunks=max(0, received - processed),
-        last_error=(state.get(b"last_error") or b"").decode() or None,
+        last_error=last_error_raw.decode() or None,
         segments=[OfflineLiveTranscriptSegment(**row) for row in rows],
     )

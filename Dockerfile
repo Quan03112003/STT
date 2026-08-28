@@ -25,6 +25,12 @@ RUN useradd -m appuser
 COPY --from=builder --chown=appuser:appuser /root/.local /home/appuser/.local
 ENV PATH=/home/appuser/.local/bin:$PATH
 
+# stdout Python bi buffer khi khong gan terminal that (luon dung trong container) -
+# scripts/rq_worker.py in bang print() thuong, khong phai logger; neu khong ep
+# unbuffered thi "Worker san sang" co the nam ket trong buffer, khong bao gio len
+# Render Logs, khien worker trong tuong chay tot nhung nhin tu ngoai giong nhu chet.
+ENV PYTHONUNBUFFERED=1
+
 # Copy application code
 COPY --chown=appuser:appuser . .
 

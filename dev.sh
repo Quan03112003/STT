@@ -10,7 +10,7 @@ fi
 
 cleanup() {
   echo ""
-  echo "Đang tắt backend + frontend..."
+  echo "Đang tắt backend + frontend + workers..."
   kill 0
 }
 trap cleanup EXIT INT TERM
@@ -29,6 +29,9 @@ uvicorn src.main:app --reload --host 0.0.0.0 --port 8000 &
 # reload giữa chừng là giết đúng cái mà việc tách worker ra định tránh.
 echo "Worker   -> hàng đợi RQ 'audio'"
 python scripts/rq_worker.py &
+
+echo "Stream   -> Redis Streams + ZipFormer CPU Live ASR"
+python scripts/streaming_stt_worker.py &
 
 echo "Frontend -> http://localhost:3000"
 (cd frontend && npm run dev) &

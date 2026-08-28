@@ -888,3 +888,245 @@ def test_download_truoc_khi_export_thi_bad_request(db_session, monkeypatch):
 
     with pytest.raises(BadRequestError):
         ContractFillService(db_session).lay_url_tai_ve(user.id, filled.id)
+
+
+def test_cap_nhat_truong_xac_nhan_de_trong_thi_het_can_xem_lai(db_session, monkeypatch):
+    """Trường hệ thống không tìm ra dữ liệu (`value=None`) vẫn phải xác nhận được bằng giá trị
+    RỖNG — "đã xem, mục này không có nội dung".
+
+    Không xác nhận được thì `needs_review` không bao giờ tắt, `xuat_ban` luôn đòi
+    `allow_draft=true`, và bản xuất vĩnh viễn đóng dấu "BẢN NHÁP" — đúng lỗi người dùng báo
+    2026-08-26 ("không tắt được nháp"). Đây là ca THẬT chứ không phải giả định: cuộc họp không
+    ra quyết định nào thì mục "Các quyết định" trống là đúng nghiệp vụ thư ký.
+    """
+    _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "ds_quyet_dinh")
+    filled = FilledDocument(
+        template_id=template.id, user_id=user.id, source_type="audio_job",
+        source_id=job.id, status="ready",
+    )
+    db_session.add(filled)
+    db_session.flush()
+    field = FilledDocumentField(
+        filled_document_id=filled.id, template_field_id=tf.id, value=None,
+        confidence=0.0, needs_review=True,
+    )
+    db_session.add(field)
+    db_session.commit()
+
+    resp = ContractFillService(db_session).cap_nhat_truong(
+        user.id, filled.id, field.id, value=""
+    )
+
+    assert resp.needs_review is False
+    # "" (đã duyệt, để trống) khác hẳn None (hệ thống không tìm thấy) — gộp lại thì màn HITL
+    # không phân biệt được đã duyệt hay chưa.
+    assert resp.value == ""
+
+
+# ---------------------------------------------------------------- xem trước (2026-08-26)
+
+
+def test_xem_truoc_cat_bien_jinja_thanh_o_dien_duoc(db_session, monkeypatch):
+    """Bản xem trước phải dựng từ CHÍNH file mẫu — dựng lại bố cục ở FE thì bản duyệt lệch với
+    file xuất ra, tức người dùng duyệt một đằng sếp nhận một nẻo."""
+    from io import BytesIO
+
+    from docx import Document
+
+    _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "ds_quyet_dinh")
+
+    doc = Document()
+    doc.add_paragraph("BIÊN BẢN HỌP")
+    doc.add_paragraph("Quyết định: {{ds_quyet_dinh}}")
+    buf = BytesIO()
+    doc.save(buf)
+    monkeypatch.setattr(
+        cfs.ContractFillService, "_tai_mau_de_render",
+        staticmethod(lambda storage, template: buf.getvalue()),
+    )
+
+    filled = FilledDocument(
+        template_id=template.id, user_id=user.id, source_type="audio_job",
+        source_id=job.id, status="ready",
+    )
+    db_session.add(filled)
+    db_session.flush()
+    db_session.add(
+        FilledDocumentField(
+            filled_document_id=filled.id, template_field_id=tf.id,
+            value="- Chốt dùng T4", confidence=1.0, needs_review=True,
+        )
+    )
+    db_session.commit()
+
+    kq = ContractFillService(db_session).xem_truoc(user.id, filled.id)
+
+    doan = [b for b in kq.blocks if b.kind == "paragraph" and b.parts]
+    o_dien = [p for b in doan for p in b.parts if p.kind == "field"]
+    assert len(o_dien) == 1
+    assert o_dien[0].field_key == "ds_quyet_dinh"
+    assert o_dien[0].value == "- Chốt dùng T4"
+    assert o_dien[0].needs_review is True
+    # Chữ cố định của mẫu phải còn nguyên quanh ô điền.
+    chu = "".join(p.text for b in doan for p in b.parts if p.kind == "text")
+    assert "BIÊN BẢN HỌP" in chu
+    assert "Quyết định:" in chu
+
+
+def test_xem_truoc_giu_nguyen_bien_khong_co_truong(db_session, monkeypatch):
+    """Biến lạ trong mẫu Jinja tự soạn: nuốt đi thì bản nháp trông đủ trong khi file xuất ra
+    vẫn còn `{{ten_bien}}` chình ình."""
+    from io import BytesIO
+
+    from docx import Document
+
+    _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+
+    doc = Document()
+    doc.add_paragraph("Người ký: {{nguoi_ky_la}}")
+    buf = BytesIO()
+    doc.save(buf)
+    monkeypatch.setattr(
+        cfs.ContractFillService, "_tai_mau_de_render",
+        staticmethod(lambda storage, template: buf.getvalue()),
+    )
+
+    filled = FilledDocument(
+        template_id=template.id, user_id=user.id, source_type="audio_job",
+        source_id=job.id, status="ready",
+    )
+    db_session.add(filled)
+    db_session.commit()
+
+    kq = ContractFillService(db_session).xem_truoc(user.id, filled.id)
+
+    chu = "".join(
+        p.text for b in kq.blocks if b.kind == "paragraph" for p in b.parts if p.kind == "text"
+    )
+    assert "{{nguoi_ky_la}}" in chu
+
+
+def test_xem_truoc_dang_dien_thi_bao_loi_ro_rang(db_session, monkeypatch):
+    _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    filled = FilledDocument(
+        template_id=template.id, user_id=user.id, source_type="audio_job",
+        source_id=job.id, status="processing",
+    )
+    db_session.add(filled)
+    db_session.commit()
+
+    with pytest.raises(BadRequestError):
+        ContractFillService(db_session).xem_truoc(user.id, filled.id)
+
+
+def _dem_lan_render(service, monkeypatch) -> dict:
+    """Đếm số lần `_render_docx` thật sự chạy — thước đo trực tiếp của "có gọi lại luồng không"."""
+    dem = {"n": 0}
+    that = service._render_docx
+
+    def dem_render(*args, **kwargs):
+        dem["n"] += 1
+        return that(*args, **kwargs)
+
+    monkeypatch.setattr(service, "_render_docx", dem_render)
+    return dem
+
+
+def test_xuat_lai_khi_noi_dung_khong_doi_thi_khong_render_lai(db_session, monkeypatch):
+    """Bấm "Xuất lại" mà chưa sửa gì -> dùng lại file cũ, KHÔNG tải mẫu về và render lần nữa.
+
+    Chặn ở đầu luồng chứ không ở bước upload: phần đắt nhất là tải mẫu từ R2 + render
+    `docxtpl`, chặn muộn thì vẫn tốn đúng chỗ đó.
+    """
+    kho, _ = _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "ten_ben_a")
+    kho.da_upload[template.storage_object_key] = _docx_bytes("{{ ten_ben_a }}")
+    filled = _filled_voi_field(
+        db_session, user, job, template, tf, value="Công ty ABC", needs_review=False
+    )
+
+    service = ContractFillService(db_session)
+    dem = _dem_lan_render(service, monkeypatch)
+
+    dau = service.xuat_ban(user.id, filled.id)
+    assert dem["n"] == 1
+    sau = service.xuat_ban(user.id, filled.id)
+
+    assert dem["n"] == 1, "lần 2 không được render lại"
+    assert sau.url == dau.url
+
+
+def test_sua_truong_xong_thi_xuat_lai_phai_render_moi(db_session, monkeypatch):
+    """Hồi quy cho chính bộ đệm ở trên: đệm sai chỗ này nghĩa là người dùng sửa xong tải về
+    vẫn ra file CŨ — tệ hơn hẳn việc render thừa một lần."""
+    kho, _ = _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "ten_ben_a")
+    kho.da_upload[template.storage_object_key] = _docx_bytes("{{ ten_ben_a }}")
+    filled = _filled_voi_field(
+        db_session, user, job, template, tf, value="Công ty ABC", needs_review=False
+    )
+    field_id = filled.fields[0].id
+
+    service = ContractFillService(db_session)
+    dem = _dem_lan_render(service, monkeypatch)
+
+    service.xuat_ban(user.id, filled.id)
+    service.cap_nhat_truong(user.id, filled.id, field_id, value="Công ty XYZ")
+    service.xuat_ban(user.id, filled.id)
+
+    assert dem["n"] == 2
+    doc = Document(BytesIO(kho.da_upload[filled.exported_object_key]))
+    assert doc.paragraphs[0].text == "Công ty XYZ"
+
+
+def test_ban_nhap_va_ban_chinh_thuc_khong_dung_chung_bo_dem(db_session, monkeypatch):
+    """`allow_draft` đổi NỘI DUNG file (ô trống hiện "[CẦN ĐIỀN]", có dấu "BẢN NHÁP"), nên nó
+    phải nằm trong vân tay — nếu không, xuất nháp rồi xuất chính thức sẽ trả lại bản nháp."""
+    kho, _ = _gan_fake(monkeypatch)
+    user = _user(db_session)
+    job = _audio_job(db_session, user)
+    template = _template(db_session, user)
+    tf = _template_field(db_session, template, "ten_ben_a")
+    kho.da_upload[template.storage_object_key] = _docx_bytes("{{ ten_ben_a }}")
+    filled = _filled_voi_field(
+        db_session, user, job, template, tf, value=None, needs_review=True
+    )
+    field_id = filled.fields[0].id
+
+    service = ContractFillService(db_session)
+    dem = _dem_lan_render(service, monkeypatch)
+
+    service.xuat_ban(user.id, filled.id, allow_draft=True)
+    assert dem["n"] == 1
+    service.xuat_ban(user.id, filled.id, allow_draft=True)
+    assert dem["n"] == 1, "cùng chế độ nháp, nội dung y nguyên -> dùng lại"
+
+    # Xác nhận trường rồi xuất bản CHÍNH THỨC: nội dung khác hẳn, phải render mới.
+    service.cap_nhat_truong(user.id, filled.id, field_id, value="Công ty ABC")
+    service.xuat_ban(user.id, filled.id, allow_draft=False)
+    assert dem["n"] == 2
+
+    doc = Document(BytesIO(kho.da_upload[filled.exported_object_key]))
+    van_ban = chr(10).join(p.text for p in doc.paragraphs)
+    assert "BẢN NHÁP" not in van_ban
+    assert "Công ty ABC" in van_ban

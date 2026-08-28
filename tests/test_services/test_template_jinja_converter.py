@@ -120,3 +120,78 @@ def test_hit_index_ngoai_pham_vi_bi_bo_qua_khong_no():
 
 def test_khoa_ban_jinja_suy_ra_tu_key_goc():
     assert khoa_ban_jinja("templates/u/t/a.docx") == "templates/u/t/a.docx.jinja.docx"
+
+
+# ----------------------------------------------- định dạng chữ tại chỗ điền (2026-08-26)
+
+
+def _rpr_cua_run_chua(docx_bytes: bytes, moc: str):
+    """`<w:rPr>` của run chứa `moc` — nơi Word đọc font/cỡ/độ đậm của chữ đó."""
+    from docx.oxml.ns import qn
+
+    for para in Document(BytesIO(docx_bytes)).paragraphs:
+        for run in para.runs:
+            if moc in run.text:
+                return run._element.find(qn("w:rPr"))
+    raise AssertionError(f"Không tìm thấy run chứa {moc!r}")
+
+
+def _co_the(rpr, ten: str) -> bool:
+    from docx.oxml.ns import qn
+
+    return rpr is not None and rpr.find(qn(f"w:{ten}")) is not None
+
+
+def test_gia_tri_dien_luon_co_font_tuong_minh():
+    """Run không khai báo `rFonts` sẽ rơi về font theme của file (Calibri) — lạc hẳn giữa một
+    văn bản Times New Roman. Đo được trên bản xuất thật 2026-08-26."""
+    doc = Document()
+    doc.styles["Normal"].font.name = "Times New Roman"
+    doc.add_paragraph("……………………")
+    buf = BytesIO()
+    doc.save(buf)
+    mau = buf.getvalue()
+
+    ban_jinja = chuyen_sang_jinja(mau, {0: "noi_dung_thao_luan"})
+    ra = DocumentExporter().xuat_docx(
+        ban_jinja, {"noi_dung_thao_luan": "Nội dung đã điền"}, la_ban_nhap=False
+    )
+
+    assert _co_the(_rpr_cua_run_chua(ra, "Nội dung đã điền"), "rFonts")
+
+
+def test_gia_tri_khong_thua_huong_do_dam_cua_nhan():
+    """Nhãn nằm CHUNG run với chỗ điền -> giá trị bị in đậm như tiêu đề. Đo được trên bản xuất
+    thật: cả danh sách người dự bị in đậm dính vào "I. THÀNH PHẦN THAM DỰ:"."""
+    doc = Document()
+    doan = doc.add_paragraph()
+    chay = doan.add_run("Thành viên có mặt: …………………")
+    chay.bold = True
+    buf = BytesIO()
+    doc.save(buf)
+    mau = buf.getvalue()
+
+    ban_jinja = chuyen_sang_jinja(mau, {0: "ds_nguoi_tham_du"})
+    ra = DocumentExporter().xuat_docx(
+        ban_jinja, {"ds_nguoi_tham_du": "Nguyễn Văn A"}, la_ban_nhap=False
+    )
+
+    assert _co_the(_rpr_cua_run_chua(ra, "Thành viên có mặt"), "b"), "nhãn phải CÒN đậm"
+    assert not _co_the(_rpr_cua_run_chua(ra, "Nguyễn Văn A"), "b"), "giá trị KHÔNG được đậm"
+
+
+def test_giu_dinh_dang_khi_run_chi_chua_cho_dien():
+    """Run chỉ có dấu chấm là ô người soạn mẫu cố ý định dạng riêng -> tôn trọng."""
+    doc = Document()
+    doan = doc.add_paragraph()
+    doan.add_run("Kết luận: ")
+    cham = doan.add_run("…………………")
+    cham.bold = True
+    buf = BytesIO()
+    doc.save(buf)
+    mau = buf.getvalue()
+
+    ban_jinja = chuyen_sang_jinja(mau, {0: "ket_luan"})
+    ra = DocumentExporter().xuat_docx(ban_jinja, {"ket_luan": "Đã thống nhất"}, la_ban_nhap=False)
+
+    assert _co_the(_rpr_cua_run_chua(ra, "Đã thống nhất"), "b")

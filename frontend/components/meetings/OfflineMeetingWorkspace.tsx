@@ -39,13 +39,8 @@ export function OfflineMeetingWorkspace() {
   const meetingId = useRef<string | null>(null);
   const media = useRef<MediaStream | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
-  const context = useRef<AudioContext | null>(null);
-  const worklet = useRef<AudioWorkletNode | null>(null);
   const archiveSequence = useRef(0);
-  const pcmSequence = useRef(0);
-  const pcmOffsetMs = useRef(0);
   const archiveQueue = useRef<Promise<void>>(Promise.resolve());
-  const pcmQueue = useRef<Promise<void>>(Promise.resolve());
   const liveBody = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -97,10 +92,7 @@ export function OfflineMeetingWorkspace() {
       meetingId.current = session.id;
       media.current = stream;
       archiveSequence.current = 0;
-      pcmSequence.current = 0;
-      pcmOffsetMs.current = 0;
       archiveQueue.current = Promise.resolve();
-      pcmQueue.current = Promise.resolve();
       setLiveTranscript(null);
       setElapsed(0);
 
@@ -116,33 +108,8 @@ export function OfflineMeetingWorkspace() {
       };
       mediaRecorder.start(1000);
       recorder.current = mediaRecorder;
-
-      const audioContext = new AudioContext();
-      await audioContext.audioWorklet.addModule("/offline-pcm-worklet.js");
-      const source = audioContext.createMediaStreamSource(stream);
-      const node = new AudioWorkletNode(audioContext, "offline-pcm-processor");
-      const silent = audioContext.createGain();
-      silent.gain.value = 0;
-      source.connect(node); node.connect(silent); silent.connect(audioContext.destination);
-      node.port.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
-        if (!(event.data instanceof ArrayBuffer)) return;
-        const pcm = event.data;
-        const id = meetingId.current;
-        if (!id) return;
-        const sequence = pcmSequence.current++;
-        const startMs = pcmOffsetMs.current;
-        const durationMs = Math.round(pcm.byteLength / 64);
-        pcmOffsetMs.current += durationMs;
-        pcmQueue.current = pcmQueue.current.then(() => retryUpload(() => api.uploadOfflinePcmChunk(
-          id,
-          { sequence, startMs, endMs: startMs + durationMs, sampleRate: 16000 },
-          pcm,
-        )));
-      };
-      context.current = audioContext;
-      worklet.current = node;
       setPhase("recording");
-      setMessage("Recording bền và STT + diarization đang chạy song song.");
+      setMessage("Recording bền; PhoWhisper + diarization đang xử lý từng batch theo khoảng lặng.");
     } catch (error) {
       media.current?.getTracks().forEach((track) => track.stop());
       setPhase("error");
@@ -157,27 +124,14 @@ export function OfflineMeetingWorkspace() {
     setMessage("Đang flush phần đuôi và ổn định nhãn người nói…");
     try {
       await new Promise<void>((resolve) => {
-        const node = worklet.current;
-        if (!node) return resolve();
-        const flushed = (event: MessageEvent<ArrayBuffer | string>) => {
-          if (event.data !== "flushed") return;
-          node.port.removeEventListener("message", flushed);
-          resolve();
-        };
-        node.port.addEventListener("message", flushed);
-        node.port.postMessage("flush");
-      });
-      worklet.current?.disconnect();
-      await context.current?.close();
-      await new Promise<void>((resolve) => {
         const item = recorder.current;
         if (!item || item.state === "inactive") return resolve();
         item.addEventListener("stop", () => resolve(), { once: true });
         item.stop();
       });
       media.current?.getTracks().forEach((track) => track.stop());
-      await Promise.all([archiveQueue.current, pcmQueue.current]);
-      await api.endOfflineMeeting(id, pcmSequence.current - 1);
+      await archiveQueue.current;
+      await api.endOfflineMeeting(id, archiveSequence.current - 1);
       for (let attempt = 0; attempt < 600; attempt += 1) {
         const transcript = await api.getMeetingTranscript(id);
         if (transcript.status === "done" && transcript.progress_pct === 100) {

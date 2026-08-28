@@ -24,6 +24,14 @@ def r2_key_speaker(meeting_id: uuid.UUID, user_id: uuid.UUID) -> str:
     return f"meetings/{meeting_id}/speakers/{user_id}.mp3"
 
 
+def r2_key_mix_webm(meeting_id: uuid.UUID) -> str:
+    return f"meetings/{meeting_id}/mix.webm"
+
+
+def r2_key_mix_segment(meeting_id: uuid.UUID, index: int) -> str:
+    return f"meetings/{meeting_id}/mix-segments/{index:06d}.webm"
+
+
 def _storage():
     try:
         from src.services.storage_service import StorageError, get_storage_service
@@ -47,6 +55,34 @@ def upload_local_mp3(local_path: Path, object_key: str) -> None:
         )
     except err_type:
         logger.warning("R2 upload skipped key=%s", object_key)
+
+
+def upload_bytes(content: bytes, object_key: str, content_type: str) -> bool | None:
+    """Return True for verified handoff, None when R2 is intentionally unconfigured."""
+    client, err_type = _storage()
+    if client is None:
+        return None
+    try:
+        client.upload_file(
+            file_obj=BytesIO(content),
+            object_key=object_key,
+            content_type=content_type,
+        )
+        return True
+    except err_type:
+        logger.exception("R2 upload failed key=%s", object_key)
+        return False
+
+
+def download_bytes(object_key: str) -> bytes | None:
+    client, err_type = _storage()
+    if client is None:
+        return None
+    try:
+        return client.download_file(object_key)
+    except err_type:
+        logger.warning("R2 download failed key=%s", object_key)
+        return None
 
 
 def presigned_url(object_key: str) -> str | None:

@@ -19,6 +19,7 @@ from src.api.endpoints import (
     facts,
     health,
     meeting,
+    meeting_stream,
     meeting_summary,
     persons,
     storage,
@@ -35,6 +36,7 @@ router.include_router(storage.router)
 router.include_router(voice.router)
 router.include_router(dashboard.router)
 router.include_router(meeting.router)
+router.include_router(meeting_stream.router)
 router.include_router(meeting_summary.router)
 router.include_router(facts.router)
 router.include_router(persons.router)

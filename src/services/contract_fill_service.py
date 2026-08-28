@@ -8,6 +8,8 @@ raise `AppError` cho lỗi nghiệp vụ, nhận `Session` từ ngoài truyền 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -22,6 +24,7 @@ from src.config import get_settings
 from src.core.exceptions import BadRequestError, ConflictError, ExternalServiceError, NotFoundError
 from src.core.logging import get_logger
 from src.db.enums import (
+    CitationSourceType,
     ClaimType,
     ContractTemplateStatus,
     DocumentType,
@@ -48,8 +51,10 @@ from src.models.contract import (
     FieldCandidateResponse,
     FilledDocumentDownloadResponse,
     FilledDocumentFieldResponse,
+    FilledDocumentPreviewResponse,
     FilledDocumentResponse,
 )
+from src.models.contract import PreviewBlock, PreviewPart
 from src.models.voice import CitationItem
 from src.queue import get_queue
 from src.services import meeting_service, meeting_transcript_service
@@ -175,6 +180,9 @@ class ContractFillService:
             raise NotFoundError("Không tìm thấy trường")
 
         da_sua_gia_tri = value != field.value
+        # Rỗng vẫn GHI (thành ""), không đổi về None: `None` nghĩa là "hệ thống không tìm thấy",
+        # còn `""` nghĩa là "người dùng đã xem và xác nhận mục này để trống" — hai trạng thái
+        # khác nhau, gộp lại thì màn HITL không phân biệt được đã duyệt hay chưa.
         field.value = value
         field.needs_review = False
         field.edited_by_user = field.edited_by_user or da_sua_gia_tri
@@ -185,6 +193,126 @@ class ContractFillService:
             [field.source_fact_id] if field.source_fact_id else []
         )
         return self._field_to_response(field, citation_theo_fact)
+
+    def _render_docx(
+        self, filled, template, storage, *, danh_dau_o_trong: bool
+    ) -> bytes:
+        """Render `.docx` từ mẫu + giá trị hiện tại. KHÔNG upload, KHÔNG đổi trạng thái.
+
+        Dùng chung cho `xuat_ban` (rồi mới upload R2) và `xem_truoc_docx` (trả thẳng cho trình
+        duyệt). Gom một chỗ để bản xem trước và file tải về không bao giờ khác nhau — hai
+        đường render riêng là cách chắc chắn nhất để chúng lệch nhau sau vài lần sửa.
+
+        `danh_dau_o_trong=True` -> ô chưa có giá trị hiện "[CẦN ĐIỀN]" thay vì để trắng.
+        """
+        template_bytes = self._tai_mau_de_render(storage, template)
+        tf_theo_id = {
+            tf.id: tf
+            for tf in self._db.scalars(
+                select(TemplateField).where(TemplateField.template_id == template.id)
+            ).all()
+        }
+        gia_tri = {tf.field_key: "" for tf in tf_theo_id.values()}
+        field_types = {tf.field_key: tf.field_type.value for tf in tf_theo_id.values()}
+        for f in filled.fields:
+            tf = tf_theo_id.get(f.template_field_id)
+            if tf is None:
+                continue
+            if f.value:
+                gia_tri[tf.field_key] = f.value
+            elif danh_dau_o_trong:
+                gia_tri[tf.field_key] = "[CẦN ĐIỀN]"
+
+        from src.services.document_exporter import DocumentExporter
+
+        return DocumentExporter().xuat_docx(
+            template_bytes,
+            gia_tri,
+            field_types=field_types,
+            la_ban_nhap=any(f.needs_review for f in filled.fields),
+        )
+
+    def xem_truoc_docx(self, user_id: uuid.UUID, filled_document_id: uuid.UUID) -> bytes:
+        """Bytes `.docx` để trình duyệt render bản Word THẬT — không đụng R2, không đổi
+        `status`, không cần `allow_draft`.
+
+        Khác `xuat_ban` ở đúng chỗ đó: xuất bản là một HÀNH ĐỘNG (ghi file lên R2, đánh dấu
+        `exported`, sinh link chia sẻ được), còn xem trước chỉ là nhìn. Gộp hai thứ khiến mỗi
+        lần liếc qua bản nháp lại đẻ ra một file trên R2 và một mốc "đã xuất" sai sự thật.
+        """
+        filled = self._lay_filled_cua_toi(user_id, filled_document_id)
+        if filled.status == "processing":
+            raise BadRequestError("Đang điền tự động, đợi xong rồi mới xem trước được")
+        template = self._db.get(ContractTemplate, filled.template_id)
+        if template is None:
+            raise NotFoundError("Không tìm thấy mẫu của tài liệu này")
+        return self._render_docx(
+            filled, template, get_storage_service(), danh_dau_o_trong=True
+        )
+
+    def xem_truoc_pdf(self, user_id: uuid.UUID, filled_document_id: uuid.UUID) -> bytes:
+        """PDF dàn trang THẬT của bản nháp — bản xem trước sát Word nhất hiện có.
+
+        Ném `ExternalServiceError` khi máy chủ không có LibreOffice lẫn Word: giao diện bắt lỗi
+        này để lùi về tab `docx-preview` kèm lý do, thay vì hiện một khung trắng không rõ vì
+        sao. KHÔNG tự dựng một bản PDF "gần đúng" thay thế — tab này tồn tại chỉ vì cần bản
+        chuẩn.
+        """
+        from src.services.docx_to_pdf import bo_chuyen_kha_dung, chuyen_sang_pdf
+
+        docx_bytes = self.xem_truoc_docx(user_id, filled_document_id)
+        if bo_chuyen_kha_dung() is None:
+            raise ExternalServiceError(
+                "Máy chủ chưa cài LibreOffice nên không dựng được bản in PDF. "
+                "Dùng tab 'Bản Word' để xem, hoặc tải file .docx về."
+            )
+        pdf = chuyen_sang_pdf(docx_bytes)
+        if pdf is None:
+            raise ExternalServiceError("Chuyển bản nháp sang PDF thất bại")
+        return pdf
+
+    # ------------------------------------------------------------------
+    # Xem trước (bản nháp sống, chỉnh trực tiếp)
+    # ------------------------------------------------------------------
+
+    def xem_truoc(
+        self, user_id: uuid.UUID, filled_document_id: uuid.UUID
+    ) -> FilledDocumentPreviewResponse:
+        """Dựng bản xem trước từ CHÍNH file mẫu đã chuyển Jinja.
+
+        Không dựng lại bố cục ở frontend: mẫu là của người dùng, mỗi mẫu một kiểu, nên bất kỳ
+        bản dựng lại nào cũng sẽ lệch với file xuất ra — mà lệch ở đây nghĩa là người dùng
+        duyệt một đằng, sếp nhận một nẻo. Đọc thẳng file rồi cắt `{{field_key}}` thành ô điền
+        được là cách duy nhất giữ hai bên khớp nhau.
+
+        KHÔNG render bằng `docxtpl`: render ra `.docx` nhị phân thì trình duyệt không hiện
+        được, và cũng mất luôn thông tin "chỗ này là ô nào" — thứ mà việc sửa trực tiếp cần.
+        """
+        filled = self._lay_filled_cua_toi(user_id, filled_document_id)
+        if filled.status == "processing":
+            raise BadRequestError("Đang điền tự động, đợi xong rồi mới xem trước được")
+
+        template = self._db.get(ContractTemplate, filled.template_id)
+        if template is None:
+            raise NotFoundError("Không tìm thấy mẫu của tài liệu này")
+
+        tf_theo_id = {
+            tf.id: tf
+            for tf in self._db.scalars(
+                select(TemplateField).where(TemplateField.template_id == template.id)
+            ).all()
+        }
+        truong_theo_key: dict[str, tuple] = {}
+        for f in filled.fields:
+            tf = tf_theo_id.get(f.template_field_id)
+            if tf is not None:
+                truong_theo_key[tf.field_key] = (f, tf)
+
+        docx_bytes = self._tai_mau_de_render(get_storage_service(), template)
+        blocks, bi_cat = _dung_blocks(docx_bytes, truong_theo_key)
+        return FilledDocumentPreviewResponse(
+            filled_document_id=filled.id, blocks=blocks, bi_cat=bi_cat
+        )
 
     # ------------------------------------------------------------------
     # Xuất file
@@ -232,34 +360,25 @@ class ContractFillService:
             )
 
         template = self._db.get(ContractTemplate, filled.template_id)
+
+        # Nội dung y nguyên so với lần xuất trước -> KHÔNG chạy lại gì cả, chỉ ký lại URL.
+        # Chặn ở ĐÂY (trước khi tải mẫu về) chứ không chặn ở bước upload: phần đắt nhất là
+        # tải mẫu từ R2 + render `docxtpl`, chặn muộn thì vẫn tốn đúng chỗ đó.
+        dau_hien_tai = _dau_noi_dung(filled, allow_draft)
+        if (
+            filled.status == "exported"
+            and filled.exported_object_key
+            and _dau_da_xuat.get(filled.id) == dau_hien_tai
+        ):
+            logger.info(
+                "Xuất lại filled_document %s: nội dung không đổi — dùng lại file cũ",
+                filled.id,
+            )
+            return self._url_tai_ve(filled)
+
         storage = get_storage_service()
-        template_bytes = self._tai_mau_de_render(storage, template)
-
-        tf_theo_id = {
-            tf.id: tf
-            for tf in self._db.scalars(
-                select(TemplateField).where(TemplateField.template_id == template.id)
-            ).all()
-        }
-        gia_tri = {
-            tf.field_key: ""
-            for tf in tf_theo_id.values()
-        }
-        field_types = {tf.field_key: tf.field_type.value for tf in tf_theo_id.values()}
-        for f in fields:
-            tf = tf_theo_id.get(f.template_field_id)
-            if tf is None:
-                continue
-            if f.value:
-                gia_tri[tf.field_key] = f.value
-            elif allow_draft:
-                gia_tri[tf.field_key] = "[CẦN ĐIỀN]"
-
-        from src.services.document_exporter import DocumentExporter
-
-        exporter = DocumentExporter()
-        docx_bytes = exporter.xuat_docx(
-            template_bytes, gia_tri, field_types=field_types, la_ban_nhap=con_can_xem_lai
+        docx_bytes = self._render_docx(
+            filled, template, storage, danh_dau_o_trong=allow_draft
         )
 
         object_key = f"templates/{user_id}/{template.id}/filled/{filled.id}.docx"
@@ -281,6 +400,7 @@ class ContractFillService:
         filled.exported_at = datetime.now(UTC)
         self._db.commit()
 
+        _ghi_dau_da_xuat(filled.id, dau_hien_tai)
         return self._url_tai_ve(filled)
 
     def lay_url_tai_ve(
@@ -521,6 +641,21 @@ def _dien_bang_minutes_resolver(
 
     summary_items = list(db.scalars(select(SummaryItem).where(summary_filter)).all())
 
+    # Trích dẫn của các ý tóm tắt — đường DUY NHẤT nối một ý về lại người đã nói ra nó, cần cho
+    # mục "Ý kiến phát biểu của từng thành viên". Query theo `claim_id` (có index
+    # `ix_citations_claim`) chứ không quét cả bảng.
+    trich_dan: list[Citation] = []
+    if summary_items:
+        trich_dan = list(
+            db.scalars(
+                select(Citation).where(
+                    Citation.claim_type == ClaimType.SUMMARY_ITEM.value,
+                    Citation.claim_id.in_([it.id for it in summary_items]),
+                    Citation.source_type == CitationSourceType.TRANSCRIPT_SEGMENT.value,
+                )
+            ).all()
+        )
+
     ten_nguoi: dict[uuid.UUID, str] = {}
     person_ids = {s.speaker_person_id for s in segments if s.speaker_person_id is not None}
     if person_ids:
@@ -538,6 +673,7 @@ def _dien_bang_minutes_resolver(
         segments=segments,
         summary_items=summary_items,
         ten_nguoi=ten_nguoi,
+        trich_dan=trich_dan,
     )
     return resolver.giai_quyet(template_fields)
 
@@ -714,3 +850,151 @@ def _lay_citation_rows_theo_fact(
     for row in rows:
         ket_qua.setdefault(row.claim_id, []).append(row)
     return ket_qua
+
+
+# Dấu nội dung của lần xuất gần nhất, theo `filled_document_id`.
+#
+# Trong TIẾN TRÌNH, cố ý — cùng lựa chọn với `docx_to_pdf._dem_pdf`. Đây là bộ nhớ đệm thuần
+# tối ưu: mất nó (restart, hoặc Render chạy nhiều tiến trình) chỉ khiến một lần xuất chạy lại
+# như cũ, không sai kết quả bao giờ. Đưa lên DB thì phải thêm cột + migration cho một thứ mà
+# hỏng cũng không hại gì.
+_dau_da_xuat: dict[uuid.UUID, str] = {}
+_SO_DAU_GIU = 64
+
+
+def _khoa_truong(field) -> str:
+    """Key sắp xếp tách riêng thành hàm (ràng buộc OOP của dự án: không dùng `lambda`)."""
+    return str(field.template_field_id)
+
+
+def _dau_noi_dung(filled: FilledDocument, allow_draft: bool) -> str:
+    """Vân tay của thứ sẽ được render, tính từ GIÁ TRỊ các trường chứ không phải từ file.
+
+    Không băm file `.docx` đã render: muốn có nó thì phải render xong rồi, tức đã tốn đúng
+    phần đắt nhất. Băm giá trị thì rẻ và đủ chính xác — mẫu không đổi (`template_id`), giá trị
+    không đổi thì file render ra chắc chắn giống hệt.
+
+    `allow_draft` nằm trong vân tay vì nó đổi NỘI DUNG: ô trống hiện "[CẦN ĐIỀN]" thay vì để
+    trắng. `needs_review` cũng vậy — nó quyết định có đóng dấu "BẢN NHÁP" lên đầu file không.
+    """
+    phan = [str(filled.template_id), "nhap" if allow_draft else "chinh"]
+    for field in sorted(filled.fields, key=_khoa_truong):
+        phan.append(
+            f"{field.template_field_id}\x1f{field.value or ''}\x1f{int(field.needs_review)}"
+        )
+    return hashlib.sha256("\x1e".join(phan).encode("utf-8")).hexdigest()
+
+
+def _ghi_dau_da_xuat(filled_id: uuid.UUID, dau: str) -> None:
+    if filled_id not in _dau_da_xuat and len(_dau_da_xuat) >= _SO_DAU_GIU:
+        # Bỏ bản CŨ NHẤT (dict giữ thứ tự chèn) — tài liệu vừa xuất mới là cái người dùng đang
+        # bấm đi bấm lại.
+        _dau_da_xuat.pop(next(iter(_dau_da_xuat)))
+    _dau_da_xuat[filled_id] = dau
+
+
+# ---------------------------------------------------------------------------
+# Dựng bản xem trước (module-level, chỉ `ContractFillService.xem_truoc` gọi — cùng quy ước
+# `_ghi_ket_qua_dien`/`_dien_bang_minutes_resolver` ở trên)
+# ---------------------------------------------------------------------------
+
+# Biến Jinja trong bản `.docx` đã chuyển (`template_jinja_converter`). Cùng cú pháp docxtpl
+# render, nên cắt ở đây và render lúc xuất file luôn nhìn thấy đúng một tập biến.
+_BIEN_JINJA = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
+
+# Mẫu dài quá thì payload phình và trình duyệt khựng. 400 khối đủ cho mọi biên bản thực tế
+# (mẫu dài nhất đo được: 26 đoạn); vượt ngưỡng thì cắt và BÁO cho FE biết, không im lặng.
+_TOI_DA_KHOI = 400
+
+_CAN_LE = {0: "left", 1: "center", 2: "right", 3: "justify"}
+
+
+def _dung_blocks(docx_bytes: bytes, truong_theo_key: dict) -> tuple[list, bool]:
+    """`.docx` (bản Jinja) -> danh sách khối cho FE render."""
+    from docx import Document as _Doc
+
+    document = _Doc(BytesIO(docx_bytes))
+    blocks: list[PreviewBlock] = []
+
+    for paragraph in document.paragraphs:
+        blocks.append(
+            PreviewBlock(
+                kind="paragraph",
+                align=_CAN_LE.get(
+                    paragraph.alignment if paragraph.alignment is None else int(paragraph.alignment)
+                ),
+                dam=_doan_in_dam(paragraph),
+                parts=_cat_thanh_parts(paragraph.text, truong_theo_key),
+            )
+        )
+        if len(blocks) >= _TOI_DA_KHOI:
+            return blocks, True
+
+    for table in document.tables:
+        rows: list[list[list[PreviewPart]]] = []
+        for row in table.rows:
+            rows.append(
+                [_cat_thanh_parts(cell.text, truong_theo_key) for cell in row.cells]
+            )
+        blocks.append(PreviewBlock(kind="table", rows=rows))
+        if len(blocks) >= _TOI_DA_KHOI:
+            return blocks, True
+
+    return blocks, False
+
+
+def _doan_in_dam(paragraph) -> bool:
+    """Đoạn coi là in đậm khi MỌI run có chữ đều đậm — dùng để bản xem trước phân biệt tiêu đề
+    với thân bài. `run.bold` là `None` khi độ đậm đến từ character style (mẫu tải trên mạng hay
+    dùng `rStyle="Strong"`), nên phải kiểm cả hai chỗ."""
+    from docx.oxml.ns import qn
+
+    co_chu = False
+    for run in paragraph.runs:
+        if not run.text.strip():
+            continue
+        co_chu = True
+        if run.bold:
+            continue
+        rpr = run._element.find(qn("w:rPr"))
+        style = rpr.find(qn("w:rStyle")) if rpr is not None else None
+        if style is not None and style.get(qn("w:val")) in {"Strong", "Emphasis"}:
+            continue
+        return False
+    return co_chu
+
+
+def _cat_thanh_parts(text: str, truong_theo_key: dict) -> list:
+    """Cắt `"Hôm nay vào hồi {{gio}} ngày {{ngay}}"` thành xen kẽ chữ-cố-định / ô-điền.
+
+    Biến KHÔNG có trường tương ứng (mẫu Jinja người dùng tự soạn có biến lạ) được giữ nguyên
+    dạng chữ, không nuốt: nuốt đi thì bản xem trước trông đủ trong khi file xuất ra vẫn còn
+    `{{ten_bien}}` chình ình.
+    """
+    parts: list[PreviewPart] = []
+    vi_tri = 0
+    for khop in _BIEN_JINJA.finditer(text):
+        if khop.start() > vi_tri:
+            parts.append(PreviewPart(kind="text", text=text[vi_tri : khop.start()]))
+        vi_tri = khop.end()
+
+        cap = truong_theo_key.get(khop.group(1))
+        if cap is None:
+            parts.append(PreviewPart(kind="text", text=khop.group(0)))
+            continue
+        field, tf = cap
+        parts.append(
+            PreviewPart(
+                kind="field",
+                field_id=field.id,
+                field_key=tf.field_key,
+                label=tf.label,
+                field_type=tf.field_type.value,
+                value=field.value,
+                needs_review=field.needs_review,
+            )
+        )
+
+    if vi_tri < len(text):
+        parts.append(PreviewPart(kind="text", text=text[vi_tri:]))
+    return parts

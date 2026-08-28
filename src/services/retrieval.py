@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from src.db.enums import FactSourceType
 from src.db.models import AudioJob, ConversationMember, Fact, Message
-from src.services.embedding import embed_texts
+from src.services.embedding import embed_query
 
 logger = logging.getLogger(__name__)
 
@@ -182,9 +182,11 @@ def _hybrid_postgres(
     job_id: uuid.UUID | None,
     limit: int,
 ) -> list[RetrievedFact]:
-    qvec = embed_texts([query])
-    has_vec = bool(qvec)
-    vec_literal = _vector_literal(qvec[0]) if qvec else _vector_literal([0.0] * 1024)
+    # `embed_query` chứ không phải `embed_texts`: xem docstring của nó — nạp model local ở
+    # tiến trình web là OOM kill trên Render, và OOM kill thì không có exception để bắt.
+    qvec = embed_query(query)
+    has_vec = qvec is not None
+    vec_literal = _vector_literal(qvec) if qvec is not None else _vector_literal([0.0] * 1024)
 
     sql = text(
         """

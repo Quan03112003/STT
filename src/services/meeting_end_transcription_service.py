@@ -55,11 +55,15 @@ def transcribe_ended_meeting(meeting_id: uuid.UUID) -> None:
             return
 
         recording_path = Path(meeting.recording_object_key or "")
+        if not recording_path.is_file() and meeting.recording_object_key:
+            from src.security.recording_store import download_to_local, r2_key_mix
+
+            download_to_local(r2_key_mix(meeting_id), recording_path)
         if not recording_path.is_file():
             meeting.progress_stage = "Không tìm thấy bản ghi để voice-to-text"
             meeting.progress_pct = None
             db.commit()
-            return
+            raise FileNotFoundError(f"Meeting recording is unavailable: {meeting_id}")
 
         meeting.progress_stage = "Đang kết nối PhoWhisper trên Modal GPU"
         meeting.progress_pct = 1

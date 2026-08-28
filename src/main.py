@@ -55,9 +55,19 @@ async def lifespan(app: FastAPI):
             "run_worker_in_process=True — chạy RQ worker bằng thread nền trong tiến "
             "trình web. Job đang xử lý sẽ mất nếu dyno bị restart giữa chừng."
         )
-        threading.Thread(
-            target=run_worker, kwargs={"burst": False}, daemon=True, name="rq-worker-inproc"
-        ).start()
+
+        def _chay_worker_nen() -> None:
+            try:
+                # install_signal_handlers=False BẮT BUỘC: RQ mặc định cài SIGINT/
+                # SIGTERM, mà Python chỉ cho cài signal handler ở main thread. Đây
+                # là thread nền -> không tắt thì crash ngay dòng đầu, job nằm hàng
+                # đợi mãi không ai xử lý (đã gặp thật, không log lỗi rõ ràng vì
+                # exception chết trong thread, không lan lên tiến trình chính).
+                run_worker(burst=False, install_signal_handlers=False)
+            except Exception:
+                logger.exception("Worker nền (run_worker_in_process) crash")
+
+        threading.Thread(target=_chay_worker_nen, daemon=True, name="rq-worker-inproc").start()
 
     yield
     logger.info("Shutting down...")

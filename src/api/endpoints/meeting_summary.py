@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter
+from fastapi import APIRouter, status
 
 from src.api.deps import CurrentUser, DbSession
 from src.models.common import ErrorResponse
@@ -29,6 +29,7 @@ def get_meeting_summary(
 @router.post(
     "/{meeting_id}/summary",
     response_model=LiveMeetingSummaryResponse,
+    status_code=status.HTTP_202_ACCEPTED,
     summary="Xếp hàng tóm tắt (ghép start_ms → multi-agent). Poll GET để lấy %.",
     responses={400: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
 )

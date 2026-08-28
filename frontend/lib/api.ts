@@ -27,6 +27,7 @@ import type {
 import type { DashboardOverview } from "@/types/dashboard";
 import type {
   ContractTemplate,
+  FilledDocumentPreview,
   CreateFillRequest,
   DocumentType,
   ExportFilledDocumentRequest,
@@ -45,7 +46,42 @@ import type {
   MeetingTranscript,
 } from "@/types/meeting";
 
-export const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
+/** Tên host loopback — khác tên nhau nhưng cùng trỏ về máy này. */
+const _HOST_NOI_BO = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+
+/**
+ * Ép host của API trùng với host của trang đang mở, KHI CẢ HAI đều là loopback.
+ *
+ * Với cookie, `localhost` và `127.0.0.1` là HAI SITE KHÁC NHAU (port không tính, tên host thì
+ * có). Mở trang ở `localhost:3000` mà gọi API ở `127.0.0.1:8000` là cross-site, nên
+ * `SameSite=Lax` chặn cookie `refresh_token` -> `/auth/refresh` trả 401 "Thiếu refresh token"
+ * -> F5 phát nào là đá về màn đăng nhập phát đó. Đo được 2026-08-26; triệu chứng không hề trỏ
+ * về nguyên nhân vì đăng nhập vẫn chạy bình thường, chỉ khôi phục phiên là hỏng.
+ *
+ * Chỉ đụng vào khi CẢ HAI đầu đều là loopback — địa chỉ production không bao giờ bị viết lại.
+ */
+function _dongBoHostLoopback(base: string): string {
+  if (typeof window === "undefined") return base;
+  try {
+    const dich = new URL(base);
+    const hienTai = window.location.hostname;
+    if (
+      _HOST_NOI_BO.has(dich.hostname)
+      && _HOST_NOI_BO.has(hienTai)
+      && dich.hostname !== hienTai
+    ) {
+      dich.hostname = hienTai;
+      return dich.toString().replace(/\/$/, "");
+    }
+  } catch {
+    // URL không hợp lệ -> để nguyên, lỗi sẽ lộ ra ở lần fetch đầu tiên chứ không nuốt ở đây.
+  }
+  return base;
+}
+
+export const API_BASE_URL = _dongBoHostLoopback(
+  (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, ""),
+);
 
 /**
  * Cờ mock dùng cho các màn đang chưa có backend thật.
@@ -98,6 +134,25 @@ async function apiFetch<T>(path: string, init?: RequestInit, allowRetry = true):
   if (!response.ok) throw await toError(response);
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
+}
+
+/**
+ * Như `apiFetch` nhưng trả về `Blob` — cho endpoint sinh file (.docx).
+ *
+ * Phải đi qua đúng đường 401 -> refresh -> thử lại của `apiFetch`: bản xem trước Word được
+ * tải lại mỗi lần người dùng sửa một trường, tức rất dễ rơi trúng lúc access token vừa hết
+ * hạn. Gọi `rawFetch` thẳng (như `downloadStarterMinutesTemplate` làm) sẽ ném lỗi ngay ở lần
+ * đầu thay vì tự làm mới phiên.
+ */
+async function apiFetchBlob(path: string, init?: RequestInit, allowRetry = true): Promise<Blob> {
+  let response = await rawFetch(path, init);
+  if (response.status === 401 && allowRetry) {
+    const renewed = await refreshSession();
+    if (!renewed) throw await toError(response);
+    response = await rawFetch(path, init);
+  }
+  if (!response.ok) throw await toError(response);
+  return response.blob();
 }
 
 /**
@@ -372,6 +427,29 @@ export const api = {
     apiFetch<FilledDocument["fields"][number]>(
       `/api/v1/contracts/fill/${filledDocumentId}/fields/${fieldId}`,
       { method: "PATCH", body: JSON.stringify(payload) },
+    ),
+
+  /** Blob `.docx` render tại chỗ — dùng cho `WordPreview`. Không phải link tải file:
+   *  endpoint này KHÔNG upload R2 và không đánh dấu tài liệu đã xuất. */
+  getContractFillPreviewDocx: async function getContractFillPreviewDocx(
+    filledDocumentId: string,
+  ): Promise<Blob> {
+    return apiFetchBlob(
+      `/api/v1/contracts/fill/${filledDocumentId}/preview.docx`,
+    );
+  },
+
+  /** Blob PDF dàn trang thật. Ném ApiError khi máy chủ chưa có bộ chuyển — giao diện
+   *  hiện lý do rồi mời dùng tab 'Bản Word'. */
+  getContractFillPreviewPdf: async function getContractFillPreviewPdf(
+    filledDocumentId: string,
+  ): Promise<Blob> {
+    return apiFetchBlob(`/api/v1/contracts/fill/${filledDocumentId}/preview.pdf`);
+  },
+
+  getContractFillPreview: async (filledDocumentId: string) =>
+    apiFetch<FilledDocumentPreview>(
+      `/api/v1/contracts/fill/${filledDocumentId}/preview`,
     ),
 
   exportContractFill: async (filledDocumentId: string, payload: ExportFilledDocumentRequest) =>
@@ -866,10 +944,11 @@ sendVoiceMessage: async (
   updateMeetingMedia: async (id: string, payload: { is_muted?: boolean; is_camera_off?: boolean }) =>
     apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/media`, { method: "PATCH", body: JSON.stringify(payload) }),
   leaveMeeting: async (id: string) => apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/leave`, { method: "POST" }),
-  endMeeting: async (id: string, recording?: Blob | null) => {
+  endMeeting: async (id: string, recording?: Blob | null, finalSegmentCount?: number) => {
     const form = new FormData();
     if (recording && recording.size > 0) form.append("recording", recording, `meeting-${id}.webm`);
-    return apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/end`, { method: "POST", body: form });
+    const query = finalSegmentCount === undefined ? "" : `?final_segment_count=${finalSegmentCount}`;
+    return apiFetch<MeetingDetail>(`/api/v1/meetings/${id}/end${query}`, { method: "POST", body: form });
   },
   deleteMeetingRecording: async (id: string) =>
     apiFetch<MeetingSummary>(`/api/v1/meetings/${id}/recording`, { method: "DELETE" }),
@@ -925,6 +1004,21 @@ sendVoiceMessage: async (
   },
   listSpeakerRecordings: async (id: string) =>
     apiFetch<MeetingSpeakerRecording[]>(`/api/v1/meetings/${id}/speakers`),
+  /** Stage 7: Upload 1 segment ghi âm nhỏ trong lúc họp (chỉ host) — không giữ blob trong RAM. */
+  uploadRecordingSegment: async (id: string, blob: Blob, index: number) => {
+    const form = new FormData();
+    form.append("file", blob, `segment-${index}.webm`);
+    return apiFetch<{ status: string; index: number; total_segments: number }>(
+      `/api/v1/meetings/${id}/stream/recording-segment?index=${index}`,
+      { method: "POST", body: form },
+    );
+  },
+  /** Stage 7: Ghép các segment ghi âm thành MP3 cuối cùng (chỉ host, lúc End Meeting). */
+  finalizeRecordingSegments: async (id: string) =>
+    apiFetch<{ meeting_id: string; merged: boolean; segments: number; reason?: string }>(
+      `/api/v1/meetings/${id}/stream/recording-finalize`,
+      { method: "POST" },
+    ),
   getMeetingSummary: async (id: string) =>
     apiFetch<LiveMeetingSummary>(`/api/v1/meetings/${id}/summary`),
   runMeetingSummary: async (id: string) =>

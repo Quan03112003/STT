@@ -44,6 +44,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from rq import SimpleWorker  # noqa: E402
 from rq.job import Job  # noqa: E402
 from rq.queue import Queue  # noqa: E402
+from rq.timeouts import TimerDeathPenalty  # noqa: E402
 
 from src.config import get_settings  # noqa: E402
 from src.core.logging import setup_logging  # noqa: E402
@@ -105,12 +106,18 @@ class WorkerCoNhipTim(SimpleWorker):
         return SONG_THEM_GIAY
 
 
-def run_worker(burst: bool = False) -> int:
+def run_worker(burst: bool = False, install_signal_handlers: bool = True) -> int:
     """Chạy `WorkerCoNhipTim` cho tới khi bị ngắt (hoặc hết job nếu `burst=True`).
 
     Tách khỏi `main()` để dùng lại được từ nơi khác ngoài CLI — vd. thread nền trong
     `src/main.py` khi `settings.run_worker_in_process=True` (deploy 1 service, không
     có Background Worker riêng).
+
+    `install_signal_handlers=False` BẮT BUỘC khi gọi từ thread nền (không phải main
+    thread): RQ mặc định cài SIGINT/SIGTERM handler lúc `work()`, mà Python chỉ cho
+    cài signal handler ở main thread — gọi từ thread khác sẽ `ValueError` ngay lập
+    tức, thread chết âm thầm, và job nằm hàng đợi mãi không ai xử lý (không có log lỗi
+    rõ ràng vì exception nằm trong thread, không lan lên tiến trình chính).
     """
     setup_logging()
     settings = get_settings()
@@ -142,6 +149,20 @@ def run_worker(burst: bool = False) -> int:
         )
 
     worker = WorkerCoNhipTim([get_queue()], connection=get_redis())
+    if not install_signal_handlers:
+        # rq 2.x: work() KHONG con nhan tham so install_signal_handlers nua, no
+        # luon tu goi self._install_signal_handlers() ben trong (goi signal.signal()
+        # -> ValueError o thread khong phai main thread). Ghi de thang phuong thuc
+        # nay thanh no-op cho DUNG instance nay (khong dung chung 1 lop worker
+        # subclass cho ca 2 truong hop nen an toan de override tren instance).
+        worker._install_signal_handlers = lambda: None  # type: ignore[method-assign]
+        # Cung ly do: death_penalty_class mac dinh (UnixSignalDeathPenalty) dung
+        # SIGALRM de canh timeout MOI JOB - cung chi chay duoc o main thread. Da
+        # gap that: job chay xong roi ValueError ngay o buoc setup_death_penalty(),
+        # RQ tu retry roi lai loi y het, job khong bao gio xong. TimerDeathPenalty
+        # dung threading.Timer + PyThreadState_SetAsyncExc thay vi signal - chay
+        # duoc tu thread bat ky.
+        worker.death_penalty_class = TimerDeathPenalty
     worker.work(burst=burst, with_scheduler=DUNG_SCHEDULER)
     return 0
 

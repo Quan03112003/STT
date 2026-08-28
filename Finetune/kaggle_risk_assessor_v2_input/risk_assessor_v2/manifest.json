@@ -1,0 +1,177 @@
+{
+  "counts": {
+    "accepted": 8465,
+    "by_dataset": {
+      "synthetic_number": 8000,
+      "workshop": 731
+    },
+    "by_register": {
+      "government": 2413,
+      "meeting": 1936,
+      "support": 1084,
+      "technical": 2567,
+      "workshop_it_meeting": 731
+    },
+    "cross_tab_needs_correction_x_need_curator": {
+      "correction NO / curator NO": 134,
+      "correction NO / curator YES": 74,
+      "correction YES / curator NO": 340,
+      "correction YES / curator YES": 183
+    },
+    "group_keys": 26,
+    "label_distribution_accepted": {
+      "abnormal_risk": {
+        "HIGH": 23,
+        "LOW": 8349,
+        "MEDIUM": 93
+      },
+      "asr_risk": {
+        "HIGH": 112,
+        "LOW": 8249,
+        "MEDIUM": 104
+      },
+      "need_curator": {
+        "NO": 310,
+        "YES": 155
+      },
+      "needs_correction": {
+        "NO": 2751,
+        "YES": 5714
+      },
+      "number_risk": {
+        "HIGH": 5208,
+        "LOW": 3019,
+        "MEDIUM": 238
+      },
+      "technical_risk": {
+        "HIGH": 143,
+        "LOW": 7364,
+        "MEDIUM": 958
+      }
+    },
+    "label_distribution_all": {
+      "abnormal_risk": {
+        "HIGH": 69,
+        "LOW": 8450,
+        "MEDIUM": 212
+      },
+      "asr_risk": {
+        "HIGH": 288,
+        "LOW": 8286,
+        "MEDIUM": 157
+      },
+      "need_curator": {
+        "NO": 474,
+        "YES": 257
+      },
+      "needs_correction": {
+        "NO": 2772,
+        "YES": 5959
+      },
+      "number_risk": {
+        "HIGH": 5228,
+        "LOW": 3237,
+        "MEDIUM": 266
+      },
+      "technical_risk": {
+        "HIGH": 321,
+        "LOW": 7426,
+        "MEDIUM": 984
+      }
+    },
+    "need_curator_coverage": {
+      "reason_without": "synthetic text has no DeepSeek Curator output to measure against",
+      "records_with_need_curator": 731,
+      "records_without": 8000
+    },
+    "number_risk_before_after": {
+      "v1_workshop_accepted": {
+        "HIGH": 1,
+        "LOW": 463,
+        "MEDIUM": 7
+      },
+      "v2_merged_accepted": {
+        "HIGH": 5208,
+        "LOW": 3019,
+        "MEDIUM": 238
+      }
+    },
+    "review": 266,
+    "shortcut_check_asr_vs_need_curator": {
+      "asr HIGH -> curator NO": "221 (77% of asr HIGH)",
+      "asr HIGH -> curator YES": "67 (23% of asr HIGH)",
+      "asr LOW -> curator NO": "164 (57% of asr LOW)",
+      "asr LOW -> curator YES": "122 (43% of asr LOW)",
+      "asr MEDIUM -> curator NO": "89 (57% of asr MEDIUM)",
+      "asr MEDIUM -> curator YES": "68 (43% of asr MEDIUM)"
+    },
+    "synthetic": 8000,
+    "total": 8731,
+    "workshop": 731,
+    "workshop_accepted_only": {
+      "abnormal_risk": {
+        "HIGH": 23,
+        "LOW": 349,
+        "MEDIUM": 93
+      },
+      "asr_risk": {
+        "HIGH": 112,
+        "LOW": 249,
+        "MEDIUM": 104
+      },
+      "need_curator": {
+        "NO": 310,
+        "YES": 155
+      },
+      "needs_correction": {
+        "NO": 187,
+        "YES": 278
+      },
+      "number_risk": {
+        "HIGH": 1,
+        "LOW": 455,
+        "MEDIUM": 9
+      },
+      "technical_risk": {
+        "HIGH": 143,
+        "LOW": 256,
+        "MEDIUM": 66
+      }
+    }
+  },
+  "created_utc": "2026-08-28T12:09:15.039238+00:00",
+  "gold_unmodified": true,
+  "no_fine_tuning_performed": true,
+  "purpose": "Training data for a Qwen ASR Risk Assessor. NO model was fine-tuned.",
+  "sha256": {
+    "cache/deepseek_arbitration.jsonl": "bdf6be0fc09726398f44968efa81b4f7f97d328895ee8f3440b0870e69eef603",
+    "labeling_report_v2.md": "c10860ecf03640a49c456ed77c4ea0d17d14163fa01738d05e507e550109bd04",
+    "review_queue.jsonl": "ebe66942dbe759672b0aef5f78e03eaf2f9663927427005838a842f73f668abc",
+    "risk_assessor_v2.jsonl": "203e1d583f099ec0043fc35ce85c9b28e4bf4bc8089fbc34a9d5e705af06930d",
+    "risk_assessor_v2_accepted.jsonl": "9fed3e7daa20a877064706fd198ad078ecd7e77d61717c27b99bcecae70ad71f",
+    "risk_labels.jsonl": "9ec513fc689357486a59b461c6d590e8a5e0e21b439a8dd7ad75a8bf658b0b55",
+    "summary_workshop.json": "18c2abfec6332ddd7008722166d50bb34656e134555ef65c5d97f65408224764"
+  },
+  "sources": {
+    "synthetic_number": "risk_number_synthetic_v1, deterministic generator, round-tripped through src/services/vi_numerals.",
+    "workshop": "risk_assessor_v1 segments relabelled; Gold = audio-verified teacher_cleaned from workshop_openai_v1 (OpenAI gpt-audio-1.5 / Gemini). NOT workshop_gemini/gemini_cleaned, which is Deepgram-contaminated."
+  },
+  "split_safety": {
+    "government_frozen_benchmark_included": false,
+    "note": "Workshop group_key is audio_job_id: split by whole job, never inside one. Synthetic group_key is the number category. Nothing is pre-split.",
+    "random_split_performed": false,
+    "split_key": "group_key"
+  },
+  "targets": {
+    "asr_risk / technical_risk / number_risk / abnormal_risk": "LOW|MEDIUM|HIGH",
+    "need_curator": "YES|NO — is calling the CURRENT DeepSeek Curator better than keeping RAW? Measured from RAW vs GOLD against DEEPSEEK vs GOLD, on content AND punctuation. null on synthetic records.",
+    "needs_correction": "YES|NO — does RAW need fixing at all? RAW vs GOLD only; the DeepSeek output is not consulted for this target."
+  },
+  "version": "risk_assessor_v2",
+  "what_changed_from_v1": [
+    "V1 collapsed need_curator onto asr_risk (asr LOW -> NO 268/286, asr HIGH -> YES 286/288). The cause was metric blindness: routing was decided from one normalised WER gain, and the evaluator strips punctuation, so 527 of 720 DeepSeek outputs scored exactly 0.0 gain when only 62 truly gained nothing.",
+    "V2 adds needs_correction as a separate target so 'RAW is broken' and 'this Curator fixes it' are no longer the same question.",
+    "V2 decides routing from content AND structure metrics, with DeepSeek used only as a secondary judge on genuinely ambiguous cases.",
+    "V2 adds 8000 synthetic Number/Date samples because Workshop held exactly 1 number_risk HIGH in its accepted pool."
+  ]
+}

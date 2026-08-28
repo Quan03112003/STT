@@ -1,0 +1,46 @@
+{
+  "definition": {
+    "government_benchmark_full": "every packed benchmark example",
+    "government_benchmark_primary": "examples containing no record with coverage_flag == RAW_COVERAGE_INSERTION; flagged records are packed alone so PRIMARY loses exactly the flagged segment"
+  },
+  "flagged_government_sample_ids": [
+    "gov_021_transport_minister_qna_2022::w009"
+  ],
+  "full_example_ids": [
+    "government_gov_003_qh6_qna_open_2023_B1_S1_S8",
+    "government_gov_003_qh6_qna_open_2023_B2_S9_S16",
+    "government_gov_003_qh6_qna_open_2023_B3_S17_S24",
+    "government_gov_003_qh6_qna_open_2023_B4_S25_S32",
+    "government_gov_003_qh6_qna_open_2023_B5_S33_S40",
+    "government_gov_003_qh6_qna_open_2023_B6_S41_S48",
+    "government_gov_003_qh6_qna_open_2023_B7_S49_S54",
+    "government_gov_013_pm_qna_ly_tiet_hanh_2023_P01_B1_S1_S1",
+    "government_gov_013_pm_qna_ly_tiet_hanh_2023_P02_B1_S1_S1",
+    "government_gov_021_transport_minister_qna_2022_B1_S1_S4",
+    "government_gov_021_transport_minister_qna_2022_B2_S5_S8",
+    "government_gov_021_transport_minister_qna_2022_B3_S9_S9",
+    "government_gov_021_transport_minister_qna_2022_B4_S10_S10",
+    "government_gov_021_transport_minister_qna_2022_B5_S11_S14",
+    "government_gov_021_transport_minister_qna_2022_B6_S15_S18",
+    "government_gov_021_transport_minister_qna_2022_B7_S19_S21"
+  ],
+  "full_examples": 16,
+  "primary_example_ids": [
+    "government_gov_003_qh6_qna_open_2023_B1_S1_S8",
+    "government_gov_003_qh6_qna_open_2023_B2_S9_S16",
+    "government_gov_003_qh6_qna_open_2023_B3_S17_S24",
+    "government_gov_003_qh6_qna_open_2023_B4_S25_S32",
+    "government_gov_003_qh6_qna_open_2023_B5_S33_S40",
+    "government_gov_003_qh6_qna_open_2023_B6_S41_S48",
+    "government_gov_003_qh6_qna_open_2023_B7_S49_S54",
+    "government_gov_013_pm_qna_ly_tiet_hanh_2023_P01_B1_S1_S1",
+    "government_gov_013_pm_qna_ly_tiet_hanh_2023_P02_B1_S1_S1",
+    "government_gov_021_transport_minister_qna_2022_B1_S1_S4",
+    "government_gov_021_transport_minister_qna_2022_B2_S5_S8",
+    "government_gov_021_transport_minister_qna_2022_B3_S9_S9",
+    "government_gov_021_transport_minister_qna_2022_B5_S11_S14",
+    "government_gov_021_transport_minister_qna_2022_B6_S15_S18",
+    "government_gov_021_transport_minister_qna_2022_B7_S19_S21"
+  ],
+  "primary_examples": 15
+}

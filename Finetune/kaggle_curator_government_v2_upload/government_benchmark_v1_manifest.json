@@ -1,0 +1,148 @@
+{
+  "benchmark_version": "government_benchmark_v1",
+  "runner_version": "freeze_government_benchmark_v1",
+  "frozen_at": "2026-08-27T16:36:03.042648+00:00",
+  "immutable": true,
+  "llm_calls_made": 0,
+  "split_version": "government_batch_a_split_v1",
+  "composition": {
+    "from_stage_c_deterministic": 56,
+    "from_human_audio_review": 21,
+    "total_pairs": 77
+  },
+  "totals": {
+    "pairs": 77,
+    "hours": 0.4161,
+    "events": 3,
+    "speakers": [
+      "Bộ trưởng Bộ Giao thông Vận tải Nguyễn Văn Thể",
+      "Chủ tịch Quốc hội Vương Đình Huệ",
+      "Thủ tướng Phạm Minh Chính"
+    ],
+    "raw_words": 5462,
+    "gold_words": 5404
+  },
+  "by_event": {
+    "gov_003_qh6_qna_open_2023": {
+      "pairs": 54,
+      "hours": 0.1368,
+      "speakers": [
+        "Chủ tịch Quốc hội Vương Đình Huệ"
+      ],
+      "styles": [
+        "meeting_procedural"
+      ]
+    },
+    "gov_013_pm_qna_ly_tiet_hanh_2023": {
+      "pairs": 2,
+      "hours": 0.0303,
+      "speakers": [
+        "Thủ tướng Phạm Minh Chính"
+      ],
+      "styles": [
+        "spontaneous_qna"
+      ]
+    },
+    "gov_021_transport_minister_qna_2022": {
+      "pairs": 21,
+      "hours": 0.249,
+      "speakers": [
+        "Bộ trưởng Bộ Giao thông Vận tải Nguyễn Văn Thể"
+      ],
+      "styles": [
+        "spontaneous_qna"
+      ]
+    }
+  },
+  "by_gold_source": {
+    "official_alignment_verified": 38,
+    "human_audio_verified": 21,
+    "official_plus_gemini_audio_verified": 11,
+    "gemini_audio_verified": 7
+  },
+  "by_speech_style": {
+    "meeting_procedural": 54,
+    "spontaneous_qna": 23
+  },
+  "by_transcript_class": {
+    "A_verified": 54,
+    "C_no_verbatim_gold": 23
+  },
+  "by_speaker_pairs": {
+    "Chủ tịch Quốc hội Vương Đình Huệ": 54,
+    "Bộ trưởng Bộ Giao thông Vận tải Nguyễn Văn Thể": 21,
+    "Thủ tướng Phạm Minh Chính": 2
+  },
+  "gov_013_restored": {
+    "present": true,
+    "pairs": 2
+  },
+  "quality": {
+    "raw_to_gold_wer": 0.0879,
+    "raw_to_gold_cer": 0.065,
+    "identity_rate": 0.2727,
+    "gold_raw_ratio_p50": 1.0,
+    "gold_raw_ratio_p95": 1.0566,
+    "gold_raw_ratio_max": 2.0,
+    "correction_counts": {
+      "NUMBER": 25,
+      "PERSON_NAME_OR_LOCATION": 18,
+      "DATE": 11,
+      "ORGANIZATION": 5,
+      "PERCENT": 5,
+      "DOCUMENT_TYPE": 2,
+      "TITLE_ROLE": 1,
+      "MONEY_BUDGET": 1
+    },
+    "coverage_flagged_pairs": [
+      "gov_021_transport_minister_qna_2022::w009"
+    ]
+  },
+  "human_review": {
+    "items_reviewed": 21,
+    "audio_minutes_reviewed": 14.96,
+    "decisions": {
+      "ACCEPT_GEMINI": 21
+    },
+    "accept_rate": 1.0,
+    "note": "Human listened to audio and confirmed Gemini transcript."
+  },
+  "validation": {
+    "source_event_leakage": 0,
+    "non_benchmark_events_present": 0,
+    "sample_in_train_or_dev": 0,
+    "duplicate_sample_ids": 0,
+    "unresolved_benchmark_items": 0,
+    "missing_provenance": 0,
+    "empty_text_pairs": 0,
+    "human_gold_normalised": 0,
+    "human_gold_differs_from_stage_b": 0,
+    "raw_mutated": 0,
+    "overlapping_audio_spans": 0,
+    "detail": {
+      "leakage": {},
+      "duplicates": {},
+      "cross_split": [],
+      "unresolved": [],
+      "missing_provenance": [],
+      "overlapping_audio_spans": []
+    }
+  },
+  "unchanged_by_this_step": [
+    "gold_stage_c/final_gold_pairs.jsonl",
+    "gold_stage_c/final_train.jsonl",
+    "gold_stage_c/final_dev.jsonl",
+    "gold_stage_c/final_benchmark.jsonl",
+    "gold_stage_c/manual_review_remaining.jsonl",
+    "audio_selected_v2/"
+  ],
+  "outputs": {
+    "government_benchmark_v1.jsonl": 77,
+    "human_review_decisions.jsonl": 21
+  },
+  "GOVERNMENT_BENCHMARK_V1_FROZEN": true,
+  "sha256": {
+    "government_benchmark_v1.jsonl": "2972642b31a7128e385d821ee85a23210c69b81736b33bafb0b5ccbbbc4d2e49",
+    "human_review_decisions.jsonl": "225458e5d8918a6e01897d74362d44cdbb24c5536632354d409509c5fe0fd8b7"
+  }
+}

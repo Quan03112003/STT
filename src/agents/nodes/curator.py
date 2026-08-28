@@ -18,7 +18,9 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 import unicodedata
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 from functools import lru_cache
 from pathlib import Path
@@ -26,6 +28,9 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from src.agents.formatting import Block, Segment, as_numbered_transcript, batched_by_block
+from src.agents.nodes.curator_guard import guard_batch
+from src.agents.nodes.curator_router import load_router_config, route_targets
+from src.config import get_settings
 from src.services.agent_telemetry_service import invoke_agent_llm
 from src.services.llm import get_structured_llm
 from src.services.punctuation import load_glossary
@@ -42,6 +47,9 @@ MAX_CONCURRENCY = 4
 
 # Tắt được để đo xem glossary đóng góp bao nhiêu (script dùng cờ --no-glossary).
 USE_GLOSSARY = True
+
+BACKEND_DEEPSEEK = "deepseek"
+BACKEND_QWEN = "qwen"
 
 
 class CuratedSegment(BaseModel):
@@ -231,8 +239,12 @@ def guard_invented_terms(segments: list[Segment]) -> list[str]:
     return vi_pham
 
 
-async def _curate_batch(batch: list[Segment], attempt: int = 1) -> dict[str, str]:
-    """Làm sạch một lô. Trả về {segment_id: text_cleaned}. Lỗi thì trả về dict rỗng."""
+async def _curate_batch_deepseek(batch: list[Segment], attempt: int = 1) -> list[tuple[str, str]]:
+    """Làm sạch một lô. Trả về [(segment_id, text_cleaned)] THEO ĐÚNG THỨ TỰ MODEL SINH RA.
+
+    Phải giữ thứ tự chứ không trả dict: `curator_guard.check_structure` cần thấy đảo thứ tự
+    và id bịa thêm, mà dict thì xoá sạch hai bằng chứng đó.
+    """
     llm = get_structured_llm(CuratedBatch, temperature=0.0)
     prompt = CURATOR_PROMPT.format(
         n=len(batch),
@@ -259,10 +271,11 @@ async def _curate_batch(batch: list[Segment], attempt: int = 1) -> dict[str, str
         logger.warning("Curator lô %s: LLM không trả về kết quả hợp lệ (lần %d)", batch[0].id, attempt)
         return await _retry_or_give_up(batch, attempt)
 
-    got = {s.id: s.text.strip() for s in result.segments if s.text.strip()}
+    got = [(s.id, s.text.strip()) for s in result.segments if s.text.strip()]
     expected = {s.id for s in batch}
-    missing = expected - got.keys()
-    extra = got.keys() - expected
+    got_ids = {i for i, _ in got}
+    missing = expected - got_ids
+    extra = got_ids - expected
 
     if missing or extra:
         logger.warning(
@@ -273,15 +286,15 @@ async def _curate_batch(batch: list[Segment], attempt: int = 1) -> dict[str, str
             sorted(extra),
         )
         # Giữ lại phần LLM trả đúng — chỉ những đoạn thiếu mới phải fallback.
-        partial = {k: v for k, v in got.items() if k in expected}
+        partial = [(k, v) for k, v in got if k in expected]
         return await _retry_or_give_up(batch, attempt, partial)
 
     return got
 
 
 async def _retry_or_give_up(
-    batch: list[Segment], attempt: int, partial: dict[str, str] | None = None
-) -> dict[str, str]:
+    batch: list[Segment], attempt: int, partial: list[tuple[str, str]] | None = None
+) -> list[tuple[str, str]]:
     """Thử lại 1 lần. Vẫn hỏng thì trả về phần đã lấy được (có thể rỗng).
 
     Không vứt cả lô: 7/8 đoạn đúng mà bỏ hết là lãng phí một lần gọi LLM đã trả tiền.
@@ -293,19 +306,273 @@ async def _retry_or_give_up(
             len(partial or {}),
             len(batch),
         )
-        return partial or {}
+        return partial or []
     await asyncio.sleep(1.0)
-    retried = await _curate_batch(batch, attempt + 1)
-    return retried or (partial or {})
+    retried = await _curate_batch_deepseek(batch, attempt + 1)
+    return retried or (partial or [])
+
+
+# ---------------------------------------------------------------------------
+# TẦNG PROVIDER — DeepSeek vs Qwen trên cùng một lô
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class CuratorVariant:
+    """Kết quả của MỘT backend Curator trên MỘT lô, để đối chiếu.
+
+    `cleaned` luôn dùng được: backend hỏng thì đây là dict rỗng, và `curate_segments` sẽ
+    tự rơi về `text_raw` đúng như cam kết cũ. Phân biệt hỏng hay không đọc ở `ok`/`error`.
+
+    Đúng MỘT variant có `used=True` — bản thật sự ghi vào `text_cleaned`.
+    """
+
+    backend: str
+    model: str
+    cleaned: dict[str, str]
+    latency_ms: int
+    ok: bool
+    error: str | None = None
+    used: bool = False
+    meta: dict | None = None
+    # Đúng thứ tự model sinh ra, kèm cả id lạ nếu có — `cleaned` đã mất hai thông tin đó nên
+    # không dùng để kiểm tra cấu trúc được.
+    ordered: tuple[tuple[str, str], ...] = ()
+
+
+def _nhan_model(backend: str) -> str:
+    if backend == BACKEND_QWEN:
+        from src.services.modal_curator import MODEL_LABEL
+
+        return MODEL_LABEL
+    return get_settings().model_name
+
+
+async def _curate_batch_qwen(batch: list[Segment]) -> tuple[list[tuple[str, str]], dict]:
+    """Gọi Qwen trên Modal cho một lô. Trả `([(id, text)] theo thứ tự model, meta)`.
+
+    KHÔNG lọc id lạ ở đây nữa. Trước kia lọc ngay tại chỗ nghĩa là "Qwen bịa thêm một đoạn"
+    trông y hệt "Qwen trả đúng" — bằng chứng bị xoá trước khi guard kịp nhìn. Giờ trả nguyên
+    văn, và `curator_guard.check_structure` mới là chỗ phát hiện rồi cho CẢ LÔ rơi về
+    `text_raw`. Bất biến 1-1 vẫn được giữ, chỉ là do đúng một chỗ giữ.
+    """
+    from src.services.modal_curator import curate_batch_modal
+
+    payload = await curate_batch_modal(
+        [{"id": s.id, "start_ms": s.start_ms, "text": s.text_raw} for s in batch]
+    )
+    ordered = [
+        (str(r.get("id")), str(r.get("text") or "").strip())
+        for r in payload.get("segments", [])
+    ]
+    return ordered, dict(payload.get("meta") or {})
+
+
+async def _chay_backend(backend: str, batch: list[Segment]) -> CuratorVariant:
+    """Chạy một backend trên một lô, đo thời gian, KHÔNG cho lỗi thoát ra ngoài."""
+    t0 = time.perf_counter()
+    meta: dict | None = None
+    try:
+        if backend == BACKEND_QWEN:
+            ordered, meta = await _curate_batch_qwen(batch)
+        else:
+            ordered = await _curate_batch_deepseek(batch)
+    except Exception as exc:
+        logger.warning("Curator (%s) lô %s lỗi: %s", backend, batch[0].id, exc)
+        return CuratorVariant(
+            backend=backend,
+            model=_nhan_model(backend),
+            cleaned={},
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+            ok=False,
+            error=str(exc)[:500],
+        )
+    hop_le = {s.id for s in batch}
+    return CuratorVariant(
+        backend=backend,
+        model=_nhan_model(backend),
+        # `cleaned` chỉ để in log/đối chiếu nên vẫn lọc về id hợp lệ; `ordered` giữ nguyên văn.
+        cleaned={i: x for i, x in ordered if i in hop_le and x},
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+        ok=True,
+        meta=meta,
+        ordered=tuple(ordered),
+    )
+
+
+def _danh_dau(v: CuratorVariant, *, dung: bool) -> CuratorVariant:
+    return CuratorVariant(
+        backend=v.backend,
+        model=v.model,
+        cleaned=v.cleaned,
+        latency_ms=v.latency_ms,
+        ok=v.ok,
+        error=v.error,
+        used=dung,
+        meta=v.meta,
+        ordered=v.ordered,
+    )
+
+
+async def _curate_batch(batch: list[Segment]) -> tuple[CuratorVariant, list[CuratorVariant]]:
+    """Một lô -> (bản được chọn, các variant). Đúng một variant có `used=True`.
+
+    HAI CHẾ ĐỘ, ĐỪNG TRỘN:
+
+        production (mặc định) — chỉ chạy `CURATOR_BACKEND`. Một lượt gọi model, y như trước.
+        compare (`CURATOR_COMPARE=true`) — chạy CẢ HAI song song để đối chiếu.
+
+    Ở chế độ compare KHÔNG có chuyện rơi sang backend kia: bản đem đi dùng luôn là của
+    backend chính, kể cả khi nó lỗi. Cho phép thay thế là làm hỏng biến kiểm soát — và
+    nguy hiểm hơn, là âm thầm đổi hành vi production sang Qwen.
+    """
+    settings = get_settings()
+    chinh = settings.curator_backend
+
+    if not settings.curator_compare:
+        dau = _danh_dau(await _chay_backend(chinh, batch), dung=True)
+        return dau, [dau]
+
+    phu = BACKEND_QWEN if chinh == BACKEND_DEEPSEEK else BACKEND_DEEPSEEK
+    ket_qua = await asyncio.gather(
+        *(_chay_backend(b, batch) for b in (chinh, phu))
+    )
+    variants = [_danh_dau(v, dung=v.backend == chinh) for v in ket_qua]
+    return next(v for v in variants if v.used), variants
+
+
+# ---------------------------------------------------------------------------
+# LOG ĐỐI CHIẾU — in ra terminal để NGƯỜI đọc, không phải để máy parse
+# ---------------------------------------------------------------------------
+
+_VACH = "=" * 60
+_GACH = "-" * 60
+
+
+def _cat(text: str) -> str:
+    """Cắt bớt theo `CURATOR_DEBUG_TRUNCATE_CHARS`, trừ khi bật debug đầy đủ.
+
+    Transcript là dữ liệu người dùng nên mặc định KHÔNG đổ hết ra log production.
+    `CURATOR_DEBUG_FULL_IO=true` là công tắc cố ý, dùng khi đang ngồi soi tại máy.
+    """
+    settings = get_settings()
+    if settings.curator_debug_full_io:
+        return text
+    gioi_han = settings.curator_debug_truncate_chars
+    if len(text) <= gioi_han:
+        return text
+    return text[:gioi_han] + f"\n... (cắt {len(text) - gioi_han} ký tự, đặt CURATOR_DEBUG_FULL_IO=true để xem đủ)"
+
+
+def _ban_ra(cleaned: dict[str, str], lot: list[Segment]) -> str:
+    return "\n".join(f"[{seg.id}] {cleaned.get(seg.id, '(thiếu -> giữ text_raw)')}" for seg in lot)
+
+
+def _so_sanh(lot: list[Segment], a: CuratorVariant, b: CuratorVariant) -> str:
+    """Vài con số cấu trúc để soi nhanh. KHÔNG dùng LLM chấm điểm.
+
+    Đo những thứ Curator KHÔNG được phép làm hỏng: số đoạn (ánh xạ 1-1), chữ số và token
+    Latin (tên riêng/thuật ngữ) — đó là chỗ hallucination hiện ra rõ nhất.
+    """
+
+    def so(d: dict[str, str]) -> set[str]:
+        return set(re.findall(r"\d+(?:[.,/]\d+)*", " ".join(d.values())))
+
+    def latin(d: dict[str, str]) -> set[str]:
+        return {w.lower() for w in re.findall(r"\b[A-Za-z][A-Za-z0-9.+#-]*\b", " ".join(d.values()))}
+
+    tho = {seg.id: seg.text_raw for seg in lot}
+    dong = []
+    dong.append(f"{'chỉ số':<26}{'thô':>10}{a.backend:>14}{b.backend:>14}")
+    dong.append(f"{'số đoạn':<26}{len(lot):>10}{len(a.cleaned):>14}{len(b.cleaned):>14}")
+    dong.append(
+        f"{'độ dài ký tự':<26}{sum(len(v) for v in tho.values()):>10}"
+        f"{sum(len(v) for v in a.cleaned.values()):>14}"
+        f"{sum(len(v) for v in b.cleaned.values()):>14}"
+    )
+    dong.append(f"{'chữ số giữ lại':<26}{len(so(tho)):>10}{len(so(a.cleaned)):>14}{len(so(b.cleaned)):>14}")
+    dong.append(
+        f"{'token Latin':<26}{len(latin(tho)):>10}{len(latin(a.cleaned)):>14}{len(latin(b.cleaned)):>14}"
+    )
+    dong.append(f"{'latency_ms':<26}{'-':>10}{a.latency_ms:>14}{b.latency_ms:>14}")
+
+    # Token Latin MỚI so với bản thô = ứng viên bịa từ. Đây là thứ `guard_invented_terms`
+    # sẽ hoàn nguyên, nhưng ở đây in ra để thấy backend nào bịa nhiều hơn.
+    for v in (a, b):
+        moi = sorted(latin(v.cleaned) - latin(tho))
+        if moi:
+            dong.append(f"  {v.backend}: token Latin mới = {moi[:12]}")
+    khac = sum(1 for k in a.cleaned if k in b.cleaned and a.cleaned[k] != b.cleaned[k])
+    dong.append(f"  số đoạn hai backend cho kết quả KHÁC nhau: {khac}")
+    return "\n".join(dong)
+
+
+def _ghi_log_doi_chieu(
+    lots: list[list[Segment]],
+    results: list[tuple[dict[str, str], list[CuratorVariant]]],
+    nguon: dict | None,
+) -> None:
+    """In bảng đối chiếu khi chạy nhiều hơn 1 backend. Chạy 1 backend thì im lặng."""
+    if not any(len(v) > 1 for _, v in results):
+        return
+
+    meta = nguon or {}
+    print(_VACH)
+    print("[CURATOR INPUT — FROM PHOWHISPER]")
+    print()
+    print(f"source_type: {meta.get('source_type', '(không truyền)')}")
+    print(f"source_id: {meta.get('source_id', '(không truyền)')}")
+    print(f"meeting_id/job_id: {meta.get('meeting_id') or meta.get('job_id') or '(không truyền)'}")
+    print(f"số lô: {len(lots)} | BATCH_SIZE={BATCH_SIZE}")
+    print()
+    print(_cat("\n\n".join(as_numbered_transcript(lot, use_cleaned=False) for lot in lots)))
+
+    for lot, (_, variants) in zip(lots, results, strict=True):
+        if len(variants) < 2:
+            continue
+        for v in variants:
+            print(_GACH)
+            print(f"[CURATOR {v.backend.upper()} OUTPUT]  lô {lot[0].id}..{lot[-1].id}")
+            print()
+            print(f"model: {v.model}")
+            print(f"latency_ms: {v.latency_ms}")
+            if v.meta:
+                print(f"meta: {v.meta}")
+            if not v.ok:
+                print(f"LỖI: {v.error}")
+            print()
+            print(_cat(_ban_ra(v.cleaned, lot)))
+        print(_GACH)
+        print("[CURATOR SO SÁNH CẤU TRÚC]")
+        print()
+        print(_so_sanh(lot, variants[0], variants[1]))
+
+    chon = next((v for _, vs in results for v in vs if v.used), None)
+    print(_GACH)
+    print("[CURATOR SELECTED BACKEND]")
+    print()
+    print(chon.backend if chon else "(không có)")
+    print(_GACH)
+    print("[CURATOR SELECTED OUTPUT]")
+    print()
+    for lot, (cleaned, _) in zip(lots, results, strict=True):
+        print(_cat(_ban_ra(cleaned, lot)))
+    print(_VACH)
 
 
 async def curate_segments(
-    segments: list[Segment], blocks: list[Block] | None = None
+    segments: list[Segment],
+    blocks: list[Block] | None = None,
+    *,
+    nguon: dict | None = None,
 ) -> list[Segment]:
     """Làm sạch toàn bộ transcript, ghi vào `text_cleaned` tại chỗ.
 
     Truyền `blocks` để lô KHÔNG vắt qua ranh giới block — một lô trộn hai block là trộn hai
     mạch hội thoại cách nhau nhiều phút, LLM sẽ hiểu sai ngữ cảnh khi sửa từ.
+
+    `nguon` chỉ để in header lúc đối chiếu (`{"source_type", "source_id", ...}`) — không
+    ảnh hưởng kết quả.
 
     Đoạn nào LLM xử lý hỏng sẽ nhận `text_cleaned = text_raw` — pipeline phía sau vẫn chạy
     được, chỉ là đoạn đó chưa được làm sạch.
@@ -317,31 +584,73 @@ async def curate_segments(
         blocks = [Block(id="B1", header="", start_ms=0, end_ms=0, segments=segments)]
     lots = batched_by_block(blocks, BATCH_SIZE)
     sem = asyncio.Semaphore(MAX_CONCURRENCY)
+    router = load_router_config()
+    allowed = _allowed_terms()
 
-    async def run(lot: list[Segment]) -> dict[str, str]:
+    async def run(lot: list[Segment]) -> tuple[CuratorVariant | None, list[CuratorVariant], set[str]]:
+        # Router TẮT = hành vi cũ: mọi đoạn đều được thử. Router BẬT = chỉ đoạn confidence
+        # thấp mới được thử; đoạn tự tin vẫn nằm trong prompt để làm ngữ cảnh nhưng KHÔNG
+        # bao giờ được ghi đè (guard nhận `target_ids`).
+        targets = route_targets(lot, router) if router.enabled else {s.id for s in lot}
+        if not targets:
+            return None, [], targets  # cả lô tự tin -> khỏi tốn một lượt gọi model
         async with sem:
-            return await _curate_batch(lot)
+            chon, variants = await _curate_batch(lot)
+        return chon, variants, targets
 
     results = await asyncio.gather(*(run(lot) for lot in lots))
 
-    cleaned: dict[str, str] = {}
-    for r in results:
-        cleaned.update(r)
+    committed: dict[str, str] = {}
+    guard_log: list[str] = []
+    routed_total = 0
+    for lot, (chon, variants, targets) in zip(lots, results, strict=True):
+        routed_total += len(targets)
+        if chon is None:
+            continue
+        raw_by_id = {s.id: s.text_raw for s in lot}
+        verdict = guard_batch(
+            raw_by_id, [s.id for s in lot], list(chon.ordered), allowed, target_ids=targets
+        )
+        if not verdict.structure_ok:
+            logger.warning(
+                "Curator lô %s vi phạm cấu trúc (%s) -> cả lô giữ text_raw",
+                lot[0].id, "; ".join(verdict.reasons),
+            )
+        for sv in verdict.segments:
+            if sv.reasons and sv.reasons != ("not_routed",):
+                guard_log.append(f"{sv.segment_id}: {'; '.join(sv.reasons)}")
+            if sv.reverted_terms:
+                logger.warning("Curator bịa từ ở %s: %s -> hoàn nguyên cụm đó",
+                               sv.segment_id, list(sv.reverted_terms))
+            if sv.accepted:
+                committed[sv.segment_id] = sv.text
+
+    _ghi_log_doi_chieu(
+        lots,
+        [((chon.cleaned if chon else {}), variants) for chon, variants, _ in results],
+        nguon,
+    )
 
     for s in segments:
-        s.text_cleaned = cleaned.get(s.id, s.text_raw)  # fallback: giữ nguyên bản thô
+        s.text_cleaned = committed.get(s.id, s.text_raw)  # fallback: giữ nguyên bản thô
 
-    guard_invented_terms(segments)
-
-    n_failed = sum(1 for s in segments if s.id not in cleaned)
-    if n_failed:
-        logger.warning("Curator: %d/%d đoạn giữ nguyên text_raw", n_failed, len(segments))
+    n_raw = sum(1 for s in segments if s.id not in committed)
+    if n_raw:
+        logger.warning(
+            "Curator: %d/%d đoạn giữ nguyên text_raw (router routed=%d, guard từ chối %d)",
+            n_raw, len(segments), routed_total, len(guard_log),
+        )
+    if guard_log:
+        logger.info("Curator guard từ chối: %s", guard_log[:20])
 
     return segments
 
 
 def curate_segments_sync(
-    segments: list[Segment], blocks: list[Block] | None = None
+    segments: list[Segment],
+    blocks: list[Block] | None = None,
+    *,
+    nguon: dict | None = None,
 ) -> list[Segment]:
     """Bản đồng bộ cho script CLI và RQ worker."""
-    return asyncio.run(curate_segments(segments, blocks))
+    return asyncio.run(curate_segments(segments, blocks, nguon=nguon))

@@ -18,7 +18,10 @@ class Settings(BaseSettings):
     app_port: int = Field(default=8000, ge=1, le=65535)
     app_host: str = "0.0.0.0"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
-    cors_origins: str = "http://localhost:3000"
+    # Cả hai tên loopback: người dùng mở trang bằng tên nào thì trình duyệt gửi Origin tên đó.
+    # Thiếu một cái thì cross-origin bị chặn ở bước preflight, mà thông báo lỗi CORS không hề
+    # gợi ý là do thiếu origin trong danh sách.
+    cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     frontend_url: str = "http://localhost:3000"
 
     # SMTP — dùng để gửi thư mời họp.
@@ -91,6 +94,18 @@ class Settings(BaseSettings):
     # Environment trên dashboard: https://modal.com/apps/hung-ai-labs/main
     modal_environment: str = "main"
 
+    # Chuyển `.docx` -> PDF cho tab "Bản in" ở màn duyệt biên bản:
+    #   auto  — Modal nếu bật được, không thì LibreOffice/Word cục bộ (mặc định)
+    #   modal — bắt buộc qua Modal; máy dev Windows cũng đi Modal cho giống production
+    #   local — chỉ dùng soffice/Word trên máy, KHÔNG gọi Modal
+    #   off   — tắt hẳn tab PDF
+    # Đo được (python:3.11-slim, 2026-08-26): LibreOffice +427 MB image, 225 MB RAM/lần chuyển.
+    # Render free tier chỉ 512 MB và web+worker chạy chung tiến trình, nên production nên đi
+    # Modal thay vì nhét vào image — xem docs/guide/tu-dong-dien-bien-ban.md §8.
+    pdf_backend: Literal["auto", "modal", "local", "off"] = "auto"
+    modal_pdf_app_name: str = "p034-libreoffice"
+    modal_pdf_function_name: str = "chuyen_docx_sang_pdf"
+
     # Embedding `facts.content`: local | modal (app CPU riêng, lab Hùng)
     embedding_backend: Literal["local", "modal"] = "local"
     modal_embed_app_name: str = "p034-embed"
@@ -114,11 +129,16 @@ class Settings(BaseSettings):
     query_rewriter_fallback: Literal["deepseek", "modal", "none"] = "deepseek"
     modal_rewriter_app_name: str = "p034-query-rewriter"
     modal_rewriter_class_name: str = "QueryRewriter"
-    # Trần chờ MỖI backend. Ở chế độ so sánh hai backend chạy song song nên câu trả lời phải
-    # chờ cái chậm hơn — chính là trần này khi Modal nguội.
-    # 60s chứ không phải 30s: đo thật trên container nguội ra 26,5s và 30,1s (lần sau timeout
-    # đúng ở mốc 30s). Cold start ~20s trong tài liệu là cận dưới, không phải cận trên.
-    query_rewriter_timeout_sec: float = Field(default=60.0, gt=0, le=180)
+    # Trần chờ MỖI backend — thực chất là trần cho cold start của Modal, vì container ấm trả
+    # lời trong ~0,9s.
+    # 120s, đo ngày 2026-08-23 trên container nguội thật (đã chờ hết scaledown_window):
+    #   nạp 4 shard + lượng tử 4-bit   7-13s   (chênh 1,8 lần giữa các node)
+    #   tổng một lượt gọi nguội        27,9s
+    # Vậy 120s là ~4 lần mức điển hình. Để rộng vậy vì biến thiên giữa node rất lớn: production
+    # đã gặp lượt vượt 60s, mà cận trên thật thì chưa đo được. Trần này KHÔNG nằm trên đường
+    # bình thường — chỉ câu đầu của một phiên mới nguội, và container sống sót qua việc client
+    # bỏ cuộc nên câu kế tiếp vẫn ~1s.
+    query_rewriter_timeout_sec: float = Field(default=120.0, gt=0, le=300)
 
     # Diarization (sherpa-onnx) — tải bằng scripts/download_diarization_models.ps1
     diarization_segmentation_model: str = (
@@ -177,6 +197,41 @@ class Settings(BaseSettings):
     contract_field_confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
     # Parser V2 còn phải đo trên mẫu thật trước khi bật production (TASK-008 §4B).
     enable_heuristic_template_parse: bool = False
+    template_parser_backend: Literal["deepseek", "qwen_v5"] = "deepseek"
+    template_parser_compare: bool = False
+    template_parser_qwen_v5_enabled: bool = False
+    template_parser_qwen_v5_timeout_seconds: float = Field(default=120.0, gt=0, le=300)
+    template_parser_fallback_deepseek: bool = True
+    modal_templateparser_v5_app_name: str = "p034-templateparser-v5"
+    modal_templateparser_v5_class_name: str = "TemplateParserV5"
+
+    # Curator — DeepSeek vs Qwen Stage-1 LoRA tự host (xem agents/nodes/curator.py).
+    # `curator_backend` quyết định bản ĐEM ĐI DÙNG cho pipeline phía sau; đổi sang "qwen"
+    # là đổi hành vi production, không phải bật thêm log.
+    curator_backend: Literal["deepseek", "qwen"] = "deepseek"
+    # Bật để chạy CẢ HAI backend trên cùng đầu vào rồi in bảng đối chiếu. Không ảnh hưởng
+    # `curator_backend`: bản được chọn vẫn là backend chính, kể cả khi nó lỗi.
+    curator_compare: bool = False
+    # In nguyên văn đầu vào/đầu ra Curator ra terminal. Mặc định TẮT vì transcript họp là
+    # dữ liệu người dùng; chỉ bật khi đang ngồi soi tại máy.
+    curator_debug_full_io: bool = False
+    # Số ký tự mỗi khối khi KHÔNG bật `curator_debug_full_io`.
+    curator_debug_truncate_chars: int = Field(default=800, ge=100, le=100_000)
+    curator_modal_timeout_sec: float = Field(default=180.0, gt=0, le=600)
+    modal_curator_app_name: str = "p034-curator-qwen"
+    modal_curator_class_name: str = "CuratorQwen"
+
+    # Confidence router (agents/nodes/curator_router.py). Segment nào PhoWhisper tự tin thì
+    # giữ nguyên text_raw; chỉ segment độ tin cậy thấp mới được PHÉP THỬ qua Qwen — "được
+    # thử", không phải "được tin": guard vẫn quyết định có nhận hay không.
+    # MẶC ĐỊNH TẮT. Bật lên là đổi hành vi production, phải có manifest ngưỡng đã đóng băng.
+    curator_router_enabled: bool = False
+    # NGUỒN SỰ THẬT DUY NHẤT của ngưỡng T — một file manifest sinh ra từ tập calibration,
+    # không phải hằng số rải rác trong code. Thiếu file / hỏng file => rơi về RAW (không bao
+    # giờ rơi về "gửi hết sang Qwen"), xem `curator_router.load_router_config`.
+    curator_router_config_path: str = (
+        "Finetune/curator_finetune/runs/curator_router_benchmark_v1/confidence_threshold.json"
+    )
 
     # Database
     database_url: str = "sqlite:///./data/app.db"

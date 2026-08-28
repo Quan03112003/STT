@@ -1618,10 +1618,13 @@ export function VoiceAiPanel({
                         Tạo tài liệu từ mẫu
                       </h4>
                       <p>
-                        Tải lên mẫu .docx (chứa biến dạng
+                        Tải lên mẫu biên bản .docx của bạn — hệ thống
+                        nhận ra các mục theo nhãn tiếng Việt ("Thành
+                        phần tham dự", "Nội dung cuộc họp", "Kết
+                        luận"...) rồi điền từ nội dung cuộc họp này.
+                        Mẫu có sẵn biến
                         {" {{ten_bien}} "}
-                        ) để AI tự động điền từ nội dung
-                        cuộc họp này.
+                        cũng dùng được.
                       </p>
                     </div>
                   </div>

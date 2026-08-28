@@ -64,7 +64,10 @@ export function AppShell({
 
   const [meetingInvites, setMeetingInvites] = useState<MeetingInvite[]>([]);
 
-  const [storageBytes, setStorageBytes] = useState<number | null>(null);
+  const [storageUsage, setStorageUsage] = useState<{
+    bytes: number;
+    files: number;
+  } | null>(null);
 
   const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(
     null,
@@ -166,7 +169,7 @@ export function AppShell({
    */
   useEffect(() => {
     if (role !== "user" || !user || USE_MOCK_AUTH) {
-      setStorageBytes(null);
+      setStorageUsage(null);
       return;
     }
 
@@ -177,11 +180,14 @@ export function AppShell({
         const overview = await api.getDashboardOverview();
 
         if (active) {
-          setStorageBytes(Math.max(0, overview.storage_bytes));
+          setStorageUsage({
+            bytes: Math.max(0, overview.storage_bytes),
+            files: Math.max(0, overview.total_files),
+          });
         }
       } catch {
         if (active) {
-          setStorageBytes(null);
+          setStorageUsage(null);
         }
       }
     };
@@ -353,17 +359,35 @@ export function AppShell({
         ========================== */}
         <div className="sidebar-bottom">
           {role === "user" && (
-            <div className="usage-card">
-              <div className="usage-head">
-                <span>Dung lượng đã dùng</span>
-                <b>
-                  {storageBytes === null
-                    ? "Đang tải..."
-                    : formatStorageBytes(storageBytes)}
-                </b>
+            <div className="usage-card" aria-label="Thông tin dung lượng đã dùng">
+              <span className="usage-card-glow" aria-hidden="true" />
+
+              <div className="usage-card-title">
+                <span className="usage-card-icon">
+                  <Icon name="storage" size={17} />
+                </span>
+                <span>
+                  <small>KHO LƯU TRỮ</small>
+                  <b>Dung lượng đã dùng</b>
+                </span>
               </div>
 
-              <small>Tổng dung lượng các tệp đã tải lên</small>
+              <strong className="usage-card-value">
+                {storageUsage === null
+                  ? "Đang đồng bộ..."
+                  : formatStorageBytes(storageUsage.bytes)}
+              </strong>
+
+              <div className="usage-card-meta">
+                <span>
+                  {storageUsage === null
+                    ? "Đang lấy dữ liệu tài khoản"
+                    : `${storageUsage.files.toLocaleString("vi-VN")} tệp đã tải lên`}
+                </span>
+                <span className="usage-card-live">
+                  <i aria-hidden="true" /> Trực tiếp
+                </span>
+              </div>
             </div>
           )}
 

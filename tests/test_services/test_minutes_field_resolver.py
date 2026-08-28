@@ -9,7 +9,15 @@ import uuid
 from datetime import date, datetime
 
 from src.db.enums import FactType
-from src.db.models import AudioJob, Fact, SummaryItem, TemplateField, TranscriptSegment
+from src.db.enums import ClaimType, CitationSourceType
+from src.db.models import (
+    AudioJob,
+    Citation,
+    Fact,
+    SummaryItem,
+    TemplateField,
+    TranscriptSegment,
+)
 from src.services.minutes_field_resolver import (
     MinutesFieldResolver,
     chuan_hoa_field_key,
@@ -55,7 +63,7 @@ def _fact(
 def _segment(
     *, start_ms: int = 0, speaker_label: str | None = None, speaker_person_id=None
 ) -> TranscriptSegment:
-    return TranscriptSegment(
+    seg = TranscriptSegment(
         job_id=None,
         start_ms=start_ms,
         end_ms=start_ms + 1000,
@@ -63,6 +71,20 @@ def _segment(
         text_cleaned="",
         speaker_label=speaker_label,
         speaker_person_id=speaker_person_id,
+    )
+    # `Citation.source_id` trỏ tới đây, nên đoạn phải có id ngay cả khi không đụng DB.
+    seg.id = uuid.uuid4()
+    return seg
+
+
+def _trich_dan(*, item: SummaryItem, seg: TranscriptSegment, start_ms: int | None = None) -> Citation:
+    return Citation(
+        claim_type=ClaimType.SUMMARY_ITEM.value,
+        claim_id=item.id,
+        source_type=CitationSourceType.TRANSCRIPT_SEGMENT.value,
+        source_id=seg.id,
+        quote="",
+        start_ms=start_ms if start_ms is not None else seg.start_ms,
     )
 
 
@@ -78,11 +100,13 @@ def _field(key: str, *, vai_goi_y: str | None = None) -> TemplateField:
 
 
 def _summary_item(*, order_index: int, content: str, topic: str | None = None) -> SummaryItem:
-    return SummaryItem(job_id=None, order_index=order_index, topic=topic, content=content)
+    item = SummaryItem(job_id=None, order_index=order_index, topic=topic, content=content)
+    item.id = uuid.uuid4()
+    return item
 
 
 def _resolver(
-    *, job=None, facts=None, segments=None, summary_items=None, ten_nguoi=None
+    *, job=None, facts=None, segments=None, summary_items=None, ten_nguoi=None, trich_dan=None
 ) -> MinutesFieldResolver:
     return MinutesFieldResolver(
         job=job or _job(),
@@ -90,6 +114,7 @@ def _resolver(
         segments=segments or [],
         summary_items=summary_items or [],
         ten_nguoi=ten_nguoi or {},
+        trich_dan=trich_dan or [],
     )
 
 
@@ -365,3 +390,81 @@ def test_ket_qua_resolver_khong_bao_gio_co_candidates():
     resolver = _resolver(facts=facts)
     da_dien, _ = resolver.giai_quyet([_field("ds_quyet_dinh")])
     assert da_dien[0].candidates == []
+
+
+# ------------------------------------------------ y_kien_phat_bieu (2026-08-26)
+
+
+def _canh_y_kien():
+    """Hai người nói, ba ý tóm tắt — dựng đúng đường `SummaryItem -> Citation -> Segment`."""
+    an = _segment(start_ms=1_000, speaker_label="Nguyễn Văn A")
+    binh = _segment(start_ms=5_000, speaker_label="Trần Thị B")
+    y1 = _summary_item(order_index=0, content="Đề xuất tăng ngân sách")
+    y2 = _summary_item(order_index=1, content="Lo ngại tiến độ tuần 5")
+    y3 = _summary_item(order_index=2, content="Chốt dùng T4 thay vì L4")
+    trich = [
+        _trich_dan(item=y1, seg=an),
+        _trich_dan(item=y2, seg=binh),
+        _trich_dan(item=y3, seg=an, start_ms=9_000),
+    ]
+    return [an, binh], [y1, y2, y3], trich
+
+
+def test_y_kien_phat_bieu_gom_theo_nguoi_noi():
+    """Mục này gom theo NGƯỜI ("ai nói gì"), khác `noi_dung_thao_luan` gom theo CHỦ ĐỀ."""
+    segments, items, trich = _canh_y_kien()
+    resolver = _resolver(segments=segments, summary_items=items, trich_dan=trich)
+
+    ket_qua, _ = resolver.giai_quyet([_field("y_kien_phat_bieu")])
+
+    gia_tri = ket_qua[0].value
+    assert "Nguyễn Văn A:" in gia_tri
+    assert "Trần Thị B:" in gia_tri
+    assert "   - Đề xuất tăng ngân sách" in gia_tri
+    assert "   - Chốt dùng T4 thay vì L4" in gia_tri
+
+
+def test_y_kien_phat_bieu_sap_nguoi_theo_luot_noi_dau_tien():
+    """Biên bản đọc theo diễn biến, không theo bảng chữ cái."""
+    segments, items, trich = _canh_y_kien()
+    resolver = _resolver(segments=segments, summary_items=items, trich_dan=trich)
+
+    gia_tri = resolver.giai_quyet([_field("y_kien_phat_bieu")])[0][0].value
+
+    assert gia_tri.index("Nguyễn Văn A:") < gia_tri.index("Trần Thị B:")
+
+
+def test_y_kien_phat_bieu_khong_co_trich_dan_thi_de_trong():
+    """Thiếu trích dẫn là KHÔNG suy ra được ai nói gì — để trống cho thư ký, không đoán."""
+    segments, items, _ = _canh_y_kien()
+    resolver = _resolver(segments=segments, summary_items=items, trich_dan=[])
+
+    ket_qua, _ = resolver.giai_quyet([_field("y_kien_phat_bieu")])
+
+    assert ket_qua[0].value is None
+    assert ket_qua[0].needs_review is True
+
+
+def test_y_kien_phat_bieu_mot_y_nhieu_nguoi_tinh_cho_nguoi_noi_som_nhat():
+    """Chia cho tất cả sẽ nhân bản cùng một câu dưới nhiều tên, đọc như mọi người phát biểu y
+    hệt nhau."""
+    an = _segment(start_ms=1_000, speaker_label="Nguyễn Văn A")
+    binh = _segment(start_ms=5_000, speaker_label="Trần Thị B")
+    y1 = _summary_item(order_index=0, content="Đề xuất tăng ngân sách")
+    trich = [
+        _trich_dan(item=y1, seg=binh, start_ms=5_000),
+        _trich_dan(item=y1, seg=an, start_ms=1_000),
+    ]
+
+    gia_tri = _resolver(
+        segments=[an, binh], summary_items=[y1], trich_dan=trich
+    ).giai_quyet([_field("y_kien_phat_bieu")])[0][0].value
+
+    assert "Nguyễn Văn A:" in gia_tri
+    assert "Trần Thị B:" not in gia_tri
+
+
+def test_y_kien_phat_bieu_bat_moi_bi_danh_trong_mau_that():
+    """Nhãn mẫu thật dài hơn hẳn từ khoá ngắn."""
+    assert vai_cua_field_key("Ý kiến phát biểu của từng thành viên dự họp") is not None
+    assert vai_cua_field_key("y_kien_cac_thanh_vien") is not None

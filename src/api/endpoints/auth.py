@@ -204,7 +204,15 @@ def google_callback(
 
 
 def _set_refresh_cookie(response: Response, token: str) -> None:
-    """Đặt refresh token vào httpOnly cookie (không bao giờ trả trong response body)."""
+    """Đặt refresh token vào httpOnly cookie (không bao giờ trả trong response body).
+
+    `samesite="none"` BẮT BUỘC vì FE (`p-034-frontend-*.onrender.com`) và BE
+    (`p-034-*.onrender.com`) là 2 domain khác nhau → mọi `fetch()` gọi `/auth/refresh`
+    là cross-site. `SameSite=Lax` (giá trị cũ) chặn cookie trên cross-site fetch (chỉ cho
+    qua top-level GET navigation), nên F5/refresh luôn nhận `refresh_token=None` dù cookie
+    vẫn còn trong trình duyệt. `SameSite=None` bắt buộc đi kèm `Secure` — đã có sẵn qua
+    `cookie_secure` (True khi APP_ENV=production, tức luôn đúng trên Render vì chỉ chạy HTTPS).
+    """
     settings = get_settings()
     response.set_cookie(
         REFRESH_COOKIE_NAME,
@@ -212,6 +220,6 @@ def _set_refresh_cookie(response: Response, token: str) -> None:
         max_age=settings.refresh_token_expire_days * 24 * 3600,
         httponly=True,
         secure=settings.cookie_secure,  # chỉ gửi qua HTTPS khi APP_ENV=production
-        samesite="lax",
+        samesite="none" if settings.cookie_secure else "lax",
         path=COOKIE_PATH,
     )

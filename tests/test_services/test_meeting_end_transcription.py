@@ -23,6 +23,15 @@ def test_transcribe_ended_meeting_persists_batch_transcript(db_session, monkeypa
     db_session.add(meeting)
     db_session.commit()
     meeting_id = meeting.id
+    db_session.add(
+        TranscriptSegment(
+            meeting_id=meeting_id,
+            start_ms=0,
+            end_ms=400,
+            text_raw="live UX text",
+        )
+    )
+    db_session.commit()
 
     monkeypatch.setattr(service, "SessionLocal", lambda: db_session)
     monkeypatch.setattr(

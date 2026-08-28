@@ -1,0 +1,8 @@
+{
+  "dev_canonical.jsonl": "b68e7b3707f5c1cb0e19f4df9cfb72f798eae83e42cd4dfb7e498ffd3c3f630e",
+  "dev_government.jsonl": "a9ca79198cfd2902b0fb3c68358e0c180c39d9e315c74513d75ebc4d66010c5c",
+  "government_benchmark_canonical.jsonl": "4023a99b3b6edc54883c39941aa8f11704f936f32a33da4224eadf6bf1454317",
+  "government_benchmark_sft.jsonl": "8e8af1190f77b215029b92263dea30a233452888b2649603bebd631c48823a69",
+  "train_canonical.jsonl": "e929feef9ac92a2adaba8dc2c66eda503f8bed15e1005ddb96ffaf96e07a22e3",
+  "train_sft.jsonl": "c53107ae0ccb3a434114d1daacc10d294e30a52a9f18db88bfc4d83f1f9b9e1b"
+}

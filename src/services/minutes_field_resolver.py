@@ -45,8 +45,8 @@ from src.agents.nodes.field_mapper import (
     ReasonCode,
 )
 from src.core.logging import get_logger
-from src.db.enums import FactType
-from src.db.models import Fact, SummaryItem, TemplateField, TranscriptSegment
+from src.db.enums import ClaimType, FactType
+from src.db.models import Citation, Fact, SummaryItem, TemplateField, TranscriptSegment
 
 logger = get_logger(__name__)
 
@@ -56,12 +56,22 @@ class FieldRole(StrEnum):
 
     TIEU_DE = "tieu_de"
     NGAY_HOP = "ngay_hop"
+    # Bốn vai dưới đây tách nhỏ NGAY_HOP cho câu mở đầu chuẩn của biên bản hành chính VN:
+    # "Hôm nay vào hồi …… giờ …… phút, ngày …… tháng …… năm ……". Ô đó cần đúng MỘT con số,
+    # nhét cả chuỗi "26/08/2026" của NGAY_HOP vào sẽ ra "ngày 26/08/2026 tháng ...".
+    GIO = "gio"
+    PHUT = "phut"
+    NGAY = "ngay"
+    THANG = "thang"
+    NAM = "nam"
     THOI_LUONG = "thoi_luong"
     NGUOI_THAM_DU = "nguoi_tham_du"
     QUYET_DINH = "quyet_dinh"
+    KET_LUAN = "ket_luan"
     VIEC_CAN_LAM = "viec_can_lam"
     VAN_DE_TON_DONG = "van_de_ton_dong"
     NOI_DUNG_THAO_LUAN = "noi_dung_thao_luan"
+    Y_KIEN_PHAT_BIEU = "y_kien_phat_bieu"
     MUC_DICH = "muc_dich"
 
 
@@ -88,6 +98,13 @@ _VAI_THEO_KEY: dict[str, str] = {
     "tieu_de": "tieu_de",
     "ngay_hop": "ngay_hop",
     "thoi_gian_hop": "ngay_hop",
+    "gio": "gio",
+    "gio_hop": "gio",
+    "gio_bat_dau": "gio",
+    "phut": "phut",
+    "ngay": "ngay",
+    "thang": "thang",
+    "nam": "nam",
     "thoi_luong": "thoi_luong",
     "thoi_luong_cuoc_hop": "thoi_luong",
     # -- danh sách --
@@ -95,6 +112,7 @@ _VAI_THEO_KEY: dict[str, str] = {
     "nguoi_tham_du": "nguoi_tham_du",
     "thanh_phan_tham_du": "nguoi_tham_du",
     "cac_thanh_vien_co_mat": "nguoi_tham_du",
+    "cac_thanh_vien_du_hop": "nguoi_tham_du",
     "thanh_vien_co_mat": "nguoi_tham_du",
     "thanh_phan_co_mat": "nguoi_tham_du",
     "nguoi_co_mat": "nguoi_tham_du",
@@ -103,8 +121,11 @@ _VAI_THEO_KEY: dict[str, str] = {
     "ds_quyet_dinh": "quyet_dinh",
     "quyet_dinh": "quyet_dinh",
     "cac_quyet_dinh": "quyet_dinh",
-    "ket_luan": "quyet_dinh",
-    "ket_luan_cuoc_hop": "quyet_dinh",
+    "cac_quyet_dinh_da_duoc_thong_qua": "quyet_dinh",
+    "cac_quyet_dinh_duoc_thong_qua": "quyet_dinh",
+    "cac_noi_dung_da_duoc_thong_qua": "quyet_dinh",
+    "ket_luan": "ket_luan",
+    "ket_luan_cuoc_hop": "ket_luan",
     "nghi_quyet": "quyet_dinh",
     "ds_viec_can_lam": "viec_can_lam",
     "viec_can_lam": "viec_can_lam",
@@ -118,6 +139,17 @@ _VAI_THEO_KEY: dict[str, str] = {
     "noi_dung_trao_doi": "noi_dung_thao_luan",
     "dien_bien_cuoc_hop": "noi_dung_thao_luan",
     "noi_dung_chinh": "noi_dung_thao_luan",
+    "y_kien_phat_bieu": "y_kien_phat_bieu",
+    "y_kien_phat_bieu_cua_tung_thanh_vien": "y_kien_phat_bieu",
+    "y_kien_phat_bieu_cua_tung_thanh_vien_du_hop": "y_kien_phat_bieu",
+    "y_kien_cua_tung_thanh_vien": "y_kien_phat_bieu",
+    "y_kien_tung_thanh_vien": "y_kien_phat_bieu",
+    "y_kien_cac_thanh_vien": "y_kien_phat_bieu",
+    "cac_y_kien_phat_bieu": "y_kien_phat_bieu",
+    "y_kien_thanh_vien_du_hop": "y_kien_phat_bieu",
+    "cac_van_de_duoc_thao_luan": "noi_dung_thao_luan",
+    "cac_van_de_duoc_thao_luan_va_bieu_quyet_tai_cuoc_hop": "noi_dung_thao_luan",
+    "cac_van_de_thao_luan": "noi_dung_thao_luan",
     # -- nội dung tổng hợp đã qua Analyst + Critic --
     "muc_dich": "muc_dich",
     "muc_dich_hop": "muc_dich",
@@ -126,14 +158,43 @@ _VAI_THEO_KEY: dict[str, str] = {
     "chuong_trinh_hop": "muc_dich",
     "noi_dung_hop": "muc_dich",
     "ly_do_hop": "muc_dich",
+    "muc_dich_chuong_trinh_va_noi_dung_hop": "muc_dich",
+    "muc_dich_va_noi_dung_hop": "muc_dich",
+    "muc_dich_chuong_trinh_hop": "muc_dich",
 }
 
 VAI_HOP_LE: frozenset[str] = frozenset(vai.value for vai in FieldRole)
 
+# Vai -> khoá CHÍNH TẮC để đặt tên biến khi bộ quét tự sinh trường (`MinutesSectionScanner`:
+# mẫu chỉ có nhãn tiếng Việt, không có `{{ten_bien}}` nào để lấy tên).
+#
+# Phải là một khoá CÓ MẶT trong `_VAI_THEO_KEY` ở trên, nếu không thì trường sinh ra sẽ không
+# tự khớp lại vai của chính nó — `_kiem_tra_khoa_chinh_tac` bên dưới chặn sai sót đó ngay lúc
+# import chứ không để phát hiện muộn ở runtime.
+KHOA_CHINH_TAC_THEO_VAI: dict[FieldRole, str] = {
+    FieldRole.TIEU_DE: "tieu_de_cuoc_hop",
+    FieldRole.NGAY_HOP: "ngay_hop",
+    FieldRole.GIO: "gio",
+    FieldRole.PHUT: "phut",
+    FieldRole.NGAY: "ngay",
+    FieldRole.THANG: "thang",
+    FieldRole.NAM: "nam",
+    FieldRole.THOI_LUONG: "thoi_luong",
+    FieldRole.NGUOI_THAM_DU: "ds_nguoi_tham_du",
+    FieldRole.QUYET_DINH: "ds_quyet_dinh",
+    FieldRole.KET_LUAN: "ket_luan",
+    FieldRole.VIEC_CAN_LAM: "ds_viec_can_lam",
+    FieldRole.VAN_DE_TON_DONG: "ds_van_de_ton_dong",
+    FieldRole.NOI_DUNG_THAO_LUAN: "noi_dung_thao_luan",
+    FieldRole.Y_KIEN_PHAT_BIEU: "y_kien_phat_bieu",
+    FieldRole.MUC_DICH: "muc_dich",
+}
+
 # Vai nào cho ra nhiều dòng -> `template_fields.field_type = 'list'` -> `DocumentExporter` bọc
 # `docxtpl.Listing`. Dùng chung với `TemplateFieldParser` nên để ở đây, một nguồn sự thật.
 _VAI_DANG_DANH_SACH: frozenset[str] = frozenset(
-    {"nguoi_tham_du", "quyet_dinh", "viec_can_lam", "van_de_ton_dong", "noi_dung_thao_luan"}
+    {"nguoi_tham_du", "quyet_dinh", "ket_luan", "viec_can_lam", "van_de_ton_dong",
+     "noi_dung_thao_luan", "y_kien_phat_bieu"}
 )
 
 
@@ -184,6 +245,26 @@ def la_truong_danh_sach(field_key: str) -> bool:
     return vai is not None and vai in _VAI_DANG_DANH_SACH
 
 
+def _kiem_tra_khoa_chinh_tac() -> None:
+    """Bắt lỗi lúc import: mọi vai phải có khoá chính tắc, và khoá đó phải khớp lại đúng vai.
+
+    Không có bước này thì thêm một `FieldRole` mới mà quên `KHOA_CHINH_TAC_THEO_VAI` sẽ nổ
+    `KeyError` ở giữa một RQ job (`parse_template_job`) — nơi lỗi bị nuốt thành
+    `status=failed` với thông báo "File có thể hỏng", tức đổ oan cho file của người dùng.
+    """
+    for vai in FieldRole:
+        khoa = KHOA_CHINH_TAC_THEO_VAI.get(vai)
+        if khoa is None:
+            raise RuntimeError(f"KHOA_CHINH_TAC_THEO_VAI thiếu vai '{vai.value}'")
+        if vai_cua_field_key(khoa) is not vai:
+            raise RuntimeError(
+                f"Khoá chính tắc '{khoa}' của vai '{vai.value}' không có trong _VAI_THEO_KEY"
+            )
+
+
+_kiem_tra_khoa_chinh_tac()
+
+
 class MinutesFieldResolver:
     """Không giữ state giữa các lần dùng — tạo mới mỗi lần chạy `fill_document_job`, giống
     quy ước `FieldMapper`/`TemplateFieldParser`/`VoiceprintMatcher`.
@@ -192,7 +273,9 @@ class MinutesFieldResolver:
     thuần tính toán, không đụng DB — nhờ đó test được bằng object dựng tay, không cần fixture DB.
     """
 
-    __slots__ = ("_job", "_facts", "_segments", "_summary_items", "_ten_nguoi")
+    __slots__ = (
+        "_job", "_facts", "_segments", "_summary_items", "_ten_nguoi", "_trich_dan"
+    )
 
     def __init__(
         self,
@@ -202,6 +285,7 @@ class MinutesFieldResolver:
         segments: list[TranscriptSegment],
         summary_items: list[SummaryItem],
         ten_nguoi: dict[uuid.UUID, str],
+        trich_dan: list[Citation] | None = None,
     ) -> None:
         """`ten_nguoi` gộp CHUNG hai nguồn tên vào một map `id -> họ tên`:
         `persons.id` (người nói nhận ra bằng vân giọng) và `users.id` (chủ nhiệm việc trong
@@ -213,6 +297,11 @@ class MinutesFieldResolver:
         self._segments = segments
         self._summary_items = summary_items
         self._ten_nguoi = ten_nguoi
+        # Trích dẫn `summary_item -> transcript_segment`. Đây là ĐƯỜNG DUY NHẤT nối một ý tóm
+        # tắt về lại người đã nói ra nó — `SummaryItem` không có cột người nói, `Fact` cũng
+        # không. Mặc định rỗng để mọi caller cũ (và test dựng object bằng tay) chạy nguyên vẹn;
+        # thiếu nó thì `_y_kien_phat_bieu` trả None chứ KHÔNG đoán bừa.
+        self._trich_dan = list(trich_dan or ())
 
     # ---------------------------------------------------------------- điểm vào
 
@@ -247,12 +336,19 @@ class MinutesFieldResolver:
         bo_xu_ly: dict[FieldRole, Callable[[], str | None]] = {
             FieldRole.TIEU_DE: self._tieu_de,
             FieldRole.NGAY_HOP: self._ngay_hop,
+            FieldRole.GIO: self._gio,
+            FieldRole.PHUT: self._phut,
+            FieldRole.NGAY: self._ngay,
+            FieldRole.THANG: self._thang,
+            FieldRole.NAM: self._nam,
             FieldRole.THOI_LUONG: self._thoi_luong,
             FieldRole.NGUOI_THAM_DU: self._nguoi_tham_du,
             FieldRole.QUYET_DINH: self._quyet_dinh,
+            FieldRole.KET_LUAN: self._ket_luan,
             FieldRole.VIEC_CAN_LAM: self._viec_can_lam,
             FieldRole.VAN_DE_TON_DONG: self._van_de_ton_dong,
             FieldRole.NOI_DUNG_THAO_LUAN: self._noi_dung_thao_luan,
+            FieldRole.Y_KIEN_PHAT_BIEU: self._y_kien_phat_bieu,
             FieldRole.MUC_DICH: self._muc_dich,
         }
         xu_ly = bo_xu_ly.get(vai)
@@ -264,12 +360,17 @@ class MinutesFieldResolver:
         reason_code = ReasonCode.DETERMINISTIC_SOURCE
         if vai in {
             FieldRole.QUYET_DINH,
+            FieldRole.KET_LUAN,
             FieldRole.VIEC_CAN_LAM,
             FieldRole.VAN_DE_TON_DONG,
         }:
             needs_review = True
             reason_code = ReasonCode.AI_GENERATED_VALUE
-        elif vai in {FieldRole.NOI_DUNG_THAO_LUAN, FieldRole.MUC_DICH}:
+        elif vai in {
+            FieldRole.NOI_DUNG_THAO_LUAN,
+            FieldRole.Y_KIEN_PHAT_BIEU,
+            FieldRole.MUC_DICH,
+        }:
             needs_review = True
             reason_code = ReasonCode.SYNTHESIZED_VALUE
         elif vai is FieldRole.NGUOI_THAM_DU and self._co_nhan_nguoi_noi_tho():
@@ -303,6 +404,23 @@ class MinutesFieldResolver:
     def _quyet_dinh(self) -> str | None:
         return self._gach_dau_dong_fact(FactType.DECISION)
 
+    def _ket_luan(self) -> str | None:
+        """Vai riêng cho field_key "kết luận"/"kết luận cuộc họp" — KHÔNG dùng chung xử lý
+        với `_quyet_dinh`.
+
+        Lý do tách: đo được trên dữ liệu thật (10 cuộc họp mẫu, `docs/architecture` review
+        2026-08-25) — 9/10 cuộc họp không có `Fact.type=DECISION` nào, vì bản chất là buổi
+        trao đổi/mentor/Q&A chứ không phải họp ra quyết định. Nếu dùng chung `_quyet_dinh`,
+        mục "Kết luận cuộc họp" của mẫu do người dùng tự soạn (`biên bản chung.doc`) sẽ trống
+        oan ở phần lớn trường hợp, dù "kết luận" trong văn phong hành chính VN rộng hơn
+        "quyết định" — nó chấp nhận một bản TỔNG KẾT nội dung ngay cả khi không ai chốt gì.
+
+        Ưu tiên quyết định thật khi có (đúng nghĩa hẹp của "kết luận" ở cuộc họp CÓ ra quyết
+        định); không có thì rơi về `overview` — cùng nguồn với `_muc_dich`, đã qua Analyst.
+        """
+        quyet_dinh = self._gach_dau_dong_fact(FactType.DECISION)
+        return quyet_dinh if quyet_dinh else self._job.overview
+
     def _muc_dich(self) -> str | None:
         return self._job.overview
 
@@ -316,6 +434,30 @@ class MinutesFieldResolver:
         if not isinstance(tao_luc, datetime):
             return None
         return tao_luc.strftime("%d/%m/%Y")
+
+    def _mot_phan_thoi_gian(self, dinh_dang: str) -> str | None:
+        """Một mảnh của mốc thời gian bắt đầu, theo `strftime`. Cùng nguồn `created_at` với
+        `_ngay_hop` nên thừa hưởng đúng cảnh báo ở đó: audio dùng lúc upload, có thể lệch ngày
+        họp thật; người dùng sửa tay ở HITL #2."""
+        tao_luc = self._job.created_at
+        if not isinstance(tao_luc, datetime):
+            return None
+        return tao_luc.strftime(dinh_dang)
+
+    def _gio(self) -> str | None:
+        return self._mot_phan_thoi_gian("%H")
+
+    def _phut(self) -> str | None:
+        return self._mot_phan_thoi_gian("%M")
+
+    def _ngay(self) -> str | None:
+        return self._mot_phan_thoi_gian("%d")
+
+    def _thang(self) -> str | None:
+        return self._mot_phan_thoi_gian("%m")
+
+    def _nam(self) -> str | None:
+        return self._mot_phan_thoi_gian("%Y")
 
     def _thoi_luong(self) -> str | None:
         giay = self._job.duration_sec
@@ -415,6 +557,64 @@ class MinutesFieldResolver:
             chu_de = (item.topic or "").strip()
             dong.append(f"- {chu_de}: {noi_dung}" if chu_de else f"- {noi_dung}")
         return "\n".join(dong) if dong else None
+
+    def _y_kien_phat_bieu(self) -> str | None:
+        """Mục "Ý kiến phát biểu của từng thành viên dự họp" — gom ý tóm tắt THEO NGƯỜI NÓI.
+
+        Khác `_noi_dung_thao_luan` ở trục gom: mục kia gom theo CHỦ ĐỀ ("đã bàn những gì"),
+        mục này gom theo NGƯỜI ("ai nói gì") — biên bản hành chính VN cần cả hai, và mục ý kiến
+        là mục có giá trị pháp lý riêng (ghi nhận phát biểu của từng thành viên).
+
+        Đường nối người nói: `SummaryItem` -> `Citation` (claim_type=summary_item,
+        source_type=transcript_segment) -> `TranscriptSegment.speaker_*`. Không có cột nào nối
+        thẳng ý tóm tắt về người nói, nên thiếu `trich_dan` là KHÔNG suy ra được — lúc đó trả
+        `None` để mục bỏ trống cho thư ký, tuyệt đối không đoán.
+
+        Một ý có trích dẫn từ nhiều người thì tính cho người có đoạn SỚM NHẤT — người nêu ra ý
+        đó. Chia cho tất cả sẽ nhân bản cùng một câu dưới nhiều tên, đọc như thể mỗi người đều
+        phát biểu y hệt nhau.
+        """
+        doan_theo_id = {seg.id: seg for seg in self._segments}
+
+        # summary_item.id -> (start_ms sớm nhất, tên người nói)
+        nguoi_theo_y: dict[uuid.UUID, tuple[int, str]] = {}
+        for tr in self._trich_dan:
+            if tr.claim_type != ClaimType.SUMMARY_ITEM.value:
+                continue
+            seg = doan_theo_id.get(tr.source_id)
+            if seg is None:
+                continue
+            ten = self._ten_nguoi_noi(seg)
+            if not ten:
+                continue
+            moc = tr.start_ms if tr.start_ms is not None else (seg.start_ms or 0)
+            cu = nguoi_theo_y.get(tr.claim_id)
+            if cu is None or moc < cu[0]:
+                nguoi_theo_y[tr.claim_id] = (moc, ten)
+
+        if not nguoi_theo_y:
+            return None
+
+        # Giữ thứ tự người theo lần phát biểu ĐẦU TIÊN trong cuộc họp, không theo bảng chữ cái
+        # — biên bản đọc theo diễn biến, cùng lý do `_nguoi_tham_du` sắp theo thứ tự xuất hiện.
+        thu_tu_nguoi: dict[str, int] = {}
+        y_theo_nguoi: dict[str, list[str]] = {}
+        for item in sorted(self._summary_items, key=_khoa_thu_tu):
+            ghi_nhan = nguoi_theo_y.get(item.id)
+            if ghi_nhan is None:
+                continue
+            moc, ten = ghi_nhan
+            thu_tu_nguoi.setdefault(ten, moc)
+            y_theo_nguoi.setdefault(ten, []).append(item.content.strip())
+
+        if not y_theo_nguoi:
+            return None
+
+        dong: list[str] = []
+        for ten in sorted(y_theo_nguoi, key=thu_tu_nguoi.__getitem__):
+            dong.append(f"{ten}:")
+            dong.extend(f"   - {y}" for y in y_theo_nguoi[ten])
+        return "\n".join(dong)
 
     def _gach_dau_dong_fact(self, loai: FactType) -> str | None:
         dong = [f"- {fact.content.strip()}" for fact in self._loc_fact(loai)]
