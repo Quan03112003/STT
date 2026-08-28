@@ -5,9 +5,9 @@ và `voice_service.co_doan_can_xem_lai`/`set_for_contract` (HITL #1, cổng cho 
 from src.agents.formatting import Block, Segment, Transcript
 from src.config import Settings
 from src.db.enums import AudioJobStatus, UserRole
-from src.db.models import AudioJob, TranscriptSegment, User
+from src.db.models import AudioJob, Person, TranscriptSegment, User
 from src.services import voice_service
-from src.services.audio_pipeline_service import _ghi_transcript, _xoa_transcript
+from src.services.audio_pipeline_service import _ghi_transcript, _transcribe, _xoa_transcript
 
 _NGUONG_TEST = Settings(stt_confidence_threshold=0.55)
 
@@ -136,6 +136,63 @@ def test_chay_lai_stt_thu_hoi_bypass_cua_transcript_cu(db_session):
     db_session.refresh(job)
     assert job.stt_confidence_bypassed is False
     assert db_session.query(TranscriptSegment).filter_by(job_id=job.id).count() == 0
+
+
+def test_retranscribe_invokes_identity_matching_with_prior_profiles(db_session, monkeypatch):
+    user = _user(db_session)
+    job = _job(db_session, user)
+    person = Person(full_name="Nguyễn Đức Hải", embedding=None, voiceprint_sample_count=1)
+    db_session.add(person)
+    db_session.flush()
+    old_segment = TranscriptSegment(
+        job_id=job.id,
+        start_ms=0,
+        end_ms=4_000,
+        text_raw="old",
+        speaker_label="SPEAKER_00",
+        speaker_person_id=person.id,
+    )
+    db_session.add(old_segment)
+    db_session.commit()
+    captured = {}
+
+    monkeypatch.setattr(
+        "src.services.audio_pipeline_service._tai_ve_tam",
+        lambda _key: "source.mp3",
+    )
+    monkeypatch.setattr(
+        "src.services.audio_pipeline_service._chay_stt",
+        lambda *_args: ([{
+            "text": "new",
+            "start": 0.0,
+            "duration": 4.0,
+            "speaker_label": "SPEAKER_07",
+            "confidence": 0.9,
+        }], 4.0),
+    )
+    monkeypatch.setattr("src.services.audio_pipeline_service.os.unlink", lambda _path: None)
+
+    def fake_suggest(db, user_id, job_id, audio_path, *, prior_person_ids):
+        captured.update(
+            db=db,
+            user_id=user_id,
+            job_id=job_id,
+            audio_path=audio_path,
+            prior_person_ids=prior_person_ids,
+        )
+        return 1
+
+    monkeypatch.setattr(
+        "src.services.speaker_identity_service.suggest_identities_for_job",
+        fake_suggest,
+    )
+
+    _transcribe(db_session, job)
+
+    assert captured["user_id"] == user.id
+    assert captured["job_id"] == job.id
+    assert captured["audio_path"] == "source.mp3"
+    assert captured["prior_person_ids"] == {person.id}
 
 
 # ---------------------------------------------------------------------------

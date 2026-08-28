@@ -24,6 +24,7 @@ from src.db.models import (
     AudioJob,
     Citation,
     Fact,
+    Person,
     SummaryItem,
     TranscriptSegment,
 )
@@ -379,6 +380,18 @@ def get_transcript(
         )
     ).all()
 
+    suggested_ids = {
+        row.speaker_suggested_person_id
+        for row in rows
+        if row.speaker_suggested_person_id is not None
+    }
+    suggested_people = (
+        {person.id: person for person in db.scalars(select(Person).where(Person.id.in_(suggested_ids)))}
+        if suggested_ids
+        else {}
+    )
+    high_threshold = get_settings().voiceprint_high_threshold
+
     segments = [
         TranscriptSegmentItem(
             id=row.id,
@@ -391,6 +404,21 @@ def get_transcript(
                 or ""
             ),
             speaker_label=row.speaker_label,
+            suggested_person_id=row.speaker_suggested_person_id,
+            suggested_name=(
+                suggested_people[row.speaker_suggested_person_id].full_name
+                if row.speaker_suggested_person_id in suggested_people
+                else None
+            ),
+            speaker_match_confidence=row.speaker_match_confidence,
+            speaker_match_status=(
+                "high_confidence"
+                if row.speaker_match_confidence is not None
+                and row.speaker_match_confidence >= high_threshold
+                else "review"
+                if row.speaker_match_confidence is not None
+                else None
+            ),
             confidence=row.confidence,
             needs_review=row.needs_review,
             words=row.words,
@@ -411,6 +439,54 @@ def get_transcript(
             s.text for s in segments if s.text
         ),
     )
+
+
+def refresh_speaker_suggestions(
+    db: Session,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> TranscriptResponse:
+    """Best-effort lazy matching for transcripts completed before this feature existed."""
+    job = _lay_job_cua_toi(db, user_id, job_id)
+    anonymous_without_suggestion = db.scalar(
+        select(TranscriptSegment.id)
+        .where(
+            TranscriptSegment.job_id == job.id,
+            TranscriptSegment.speaker_label.ilike("speaker%"),
+            TranscriptSegment.speaker_suggested_person_id.is_(None),
+        )
+        .limit(1)
+    )
+    if anonymous_without_suggestion is None:
+        return get_transcript(db, user_id, job.id)
+
+    # Avoid downloading the source if this user has no confirmed/reviewable voice profile.
+    from src.services.voiceprint_service import _nguon_person_thuoc_ve_user
+
+    has_profile = db.scalar(
+        _nguon_person_thuoc_ve_user(db, user_id)
+        .where(Person.embedding.is_not(None))
+        .limit(1)
+    )
+    if has_profile is None:
+        return get_transcript(db, user_id, job.id)
+
+    pcm = _thu_tai_pcm_goc(job)
+    if pcm is not None:
+        try:
+            from src.services.speaker_identity_service import suggest_identities_from_pcm
+
+            suggest_identities_from_pcm(db, user_id, job.id, pcm)
+            db.commit()
+        except Exception:
+            logger.warning(
+                "Lazy speaker matching thất bại cho job=%s; giữ nhãn ẩn danh",
+                job.id,
+                exc_info=True,
+            )
+            db.rollback()
+
+    return get_transcript(db, user_id, job.id)
 
 
 def set_for_contract(
@@ -591,7 +667,13 @@ def _dat_ten_nguoi_noi(
 
         gan = _thu_noi_van_giong(db, user_id, pcm, segs, ten) if pcm is not None else None
 
-        gia_tri_cap_nhat = {"speaker_label": ten}
+        # Human input is authoritative; never retain a stale automatic suggestion/candidate.
+        gia_tri_cap_nhat = {
+            "speaker_label": ten,
+            "speaker_person_id": None,
+            "speaker_suggested_person_id": None,
+            "speaker_match_confidence": None,
+        }
         if gan is not None:
             gia_tri_cap_nhat["speaker_person_id"] = gan.person.id
 

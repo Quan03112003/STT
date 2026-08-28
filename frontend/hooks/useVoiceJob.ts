@@ -216,6 +216,12 @@ export function useVoiceJob() {
     [chay],
   );
 
+  const refreshSpeakerSuggestions = useCallback(async (jobId: string) => {
+    const phien = phienRef.current;
+    const refreshed = await api.refreshVoiceSpeakerSuggestions(jobId);
+    if (phien === phienRef.current) setTranscript(refreshed);
+  }, []);
+
 
   const reset = useCallback(() => {
     phienRef.current += 1;
@@ -239,6 +245,7 @@ export function useVoiceJob() {
     select,
     runTranscribe,
     runSummarize,
+    refreshSpeakerSuggestions,
     reset,
   };
 }

@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from src.config import get_settings
@@ -65,7 +65,13 @@ def _nguon_person_thuoc_ve_user(db: Session, user_id: uuid.UUID) -> select:
     `user_id` — phạm vi tenant-isolation dùng chung cho cả matcher lẫn merge."""
     return (
         select(Person)
-        .join(TranscriptSegment, TranscriptSegment.speaker_person_id == Person.id)
+        .join(
+            TranscriptSegment,
+            or_(
+                TranscriptSegment.speaker_person_id == Person.id,
+                TranscriptSegment.speaker_suggested_person_id == Person.id,
+            ),
+        )
         .join(AudioJob, AudioJob.id == TranscriptSegment.job_id)
         .where(AudioJob.user_id == user_id)
         .distinct()
@@ -105,15 +111,28 @@ class VoiceprintMatcher:
         """Điểm vào chính — gọi mỗi khi thư ký gõ tên cho một `SPEAKER_0x`."""
         ung_vien = self.tim_ung_vien(embedding, top_k=self._settings.voiceprint_top_k)
 
-        if ung_vien and ung_vien[0].similarity >= self._settings.voiceprint_high_threshold:
-            person = self._db.get(Person, ung_vien[0].person_id)
+        # Voice similarity alone must never defeat an explicit human correction. A profile is
+        # reused only when the typed name confirms that candidate; otherwise create a new Person.
+        best = ung_vien[0] if ung_vien else None
+        ten_xac_nhan = self._chuan_hoa_ten(ten_nguoi_dung_go)
+        ten_ung_vien = self._chuan_hoa_ten(best.full_name) if best else ""
+        if (
+            best
+            and best.similarity >= self._settings.voiceprint_review_threshold
+            and ten_xac_nhan == ten_ung_vien
+        ):
+            person = self._db.get(Person, best.person_id)
             self._cap_nhat_trung_binh_dong(person, embedding)
             logger.info(
-                "Voiceprint tự gán person_id=%s (similarity=%.3f)",
+                "Voiceprint được xác nhận person_id=%s (similarity=%.3f)",
                 person.id,
-                ung_vien[0].similarity,
+                best.similarity,
             )
-            return GanNhanKetQua(person=person, auto_assigned=True, candidates=ung_vien)
+            return GanNhanKetQua(
+                person=person,
+                auto_assigned=best.similarity >= self._settings.voiceprint_high_threshold,
+                candidates=ung_vien,
+            )
 
         person = self._tao_person_moi(ten_nguoi_dung_go, embedding)
         logger.info("Voiceprint không đủ ngưỡng — tạo person mới id=%s", person.id)
@@ -144,6 +163,10 @@ class VoiceprintMatcher:
     @staticmethod
     def _diem_ung_vien(ung_vien: PersonCandidate) -> float:
         return ung_vien.similarity
+
+    @staticmethod
+    def _chuan_hoa_ten(ten: str) -> str:
+        return " ".join(ten.split()).casefold()
 
     @staticmethod
     def _cosine(a: list[float], b: list[float]) -> float:

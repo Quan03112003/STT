@@ -122,6 +122,51 @@ def test_voiceprint_loi_thi_fallback_doi_hien_thi(db_session, monkeypatch):
     assert resp.speaker_assignments == []
 
 
+def test_manual_override_clears_automatic_voice_suggestion(db_session, monkeypatch):
+    user = _user(db_session, "manual-override@example.com")
+    job = _job(db_session, user)
+    suggested = Person(full_name="Nguyễn Đức Hải", embedding=None, voiceprint_sample_count=1)
+    db_session.add(suggested)
+    db_session.flush()
+    segment = _segment(db_session, job, "SPEAKER_00")
+    segment.speaker_suggested_person_id = suggested.id
+    segment.speaker_match_confidence = 0.91
+    db_session.commit()
+    monkeypatch.setattr(voice_service, "_thu_tai_pcm_goc", _khong_co_pcm)
+
+    response = voice_service.update_transcript(
+        db_session,
+        user.id,
+        job.id,
+        TranscriptEditRequest(speaker_names={"SPEAKER_00": "Nguyễn Công Hoàng"}),
+    )
+
+    db_session.refresh(segment)
+    assert response.segments[0].speaker_label == "Nguyễn Công Hoàng"
+    assert segment.speaker_suggested_person_id is None
+    assert segment.speaker_match_confidence is None
+    assert segment.speaker_person_id is None
+
+
+def test_get_transcript_exposes_voice_suggestion_to_editor(db_session):
+    user = _user(db_session, "suggestion-dto@example.com")
+    job = _job(db_session, user)
+    person = Person(full_name="Phạm Thị Thanh Mai", embedding=None, voiceprint_sample_count=1)
+    db_session.add(person)
+    db_session.flush()
+    segment = _segment(db_session, job, "SPEAKER_02")
+    segment.speaker_suggested_person_id = person.id
+    segment.speaker_match_confidence = 0.84
+    db_session.commit()
+
+    response = voice_service.get_transcript(db_session, user.id, job.id)
+
+    assert response.segments[0].suggested_person_id == person.id
+    assert response.segments[0].suggested_name == "Phạm Thị Thanh Mai"
+    assert response.segments[0].speaker_match_confidence == 0.84
+    assert response.segments[0].speaker_match_status == "high_confidence"
+
+
 def test_voiceprint_thanh_cong_thi_ghi_person_id_va_tra_ve_assignment(db_session, monkeypatch):
     user = _user(db_session, "c@example.com")
     job = _job(db_session, user)

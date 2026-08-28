@@ -174,6 +174,29 @@ def transcribe_job(job_id: uuid.UUID) -> None:
 
 
 def _transcribe(db: Session, job: AudioJob) -> None:
+    # Retranscription deletes old segments, but the confirmed Person profiles are long-lived.
+    # Carry their IDs across this brief delete/recreate window so the new diarization labels can
+    # be suggested against the same people instead of losing the only ownership anchor.
+    prior_person_ids = {
+        person_id
+        for person_id in db.scalars(
+            select(TranscriptSegment.speaker_person_id).where(
+                TranscriptSegment.job_id == job.id,
+                TranscriptSegment.speaker_person_id.is_not(None),
+            )
+        )
+        if person_id is not None
+    }
+    prior_person_ids.update(
+        person_id
+        for person_id in db.scalars(
+            select(TranscriptSegment.speaker_suggested_person_id).where(
+                TranscriptSegment.job_id == job.id,
+                TranscriptSegment.speaker_suggested_person_id.is_not(None),
+            )
+        )
+        if person_id is not None
+    )
     _xoa_transcript(db, job)
     job.progress_stage = "đang tải file gốc từ R2"
     db.commit()
@@ -182,29 +205,48 @@ def _transcribe(db: Session, job: AudioJob) -> None:
     job_id = job.id
     try:
         items, do_dai = _chay_stt(db, job, tmp_path)
+
+        # `_chay_stt` có thể đã phải mở lại kết nối (xem commit_hoi_phuc) -> object `job`
+        # cũ không còn gắn với session. Lấy bản mới thay vì tin tham chiếu cũ.
+        job_moi = db.get(AudioJob, job_id)
+        if job_moi is None:
+            raise RuntimeError(f"Job {job_id} biến mất giữa chừng")
+        job = job_moi
+
+        job.duration_sec = round(do_dai)
+        job.progress_stage = "đang lưu transcript"
+        db.commit()
+
+        # Bọc output PHẲNG thành schema chuẩn — job_id = chính job này.
+        meeting_json = to_meeting_format(
+            items,
+            title=job.title,
+            job_id=str(job.id),
+            total_duration_sec=do_dai,
+        )
+        tr = parse_transcript(meeting_json, default_title=job.title)
+        _ghi_transcript(db, job, tr)
+
+        # Best-effort only: identity model/storage errors must not turn valid PhoWhisper output
+        # into a failed transcription job.
+        try:
+            from src.services.speaker_identity_service import suggest_identities_for_job
+
+            suggest_identities_for_job(
+                db,
+                job.user_id,
+                job.id,
+                tmp_path,
+                prior_person_ids=prior_person_ids,
+            )
+        except Exception:
+            logger.warning(
+                "Không tạo được gợi ý speaker cho job=%s; transcript vẫn hợp lệ",
+                job.id,
+                exc_info=True,
+            )
     finally:
         os.unlink(tmp_path)
-
-    # `_chay_stt` có thể đã phải mở lại kết nối (xem commit_hoi_phuc) -> object `job`
-    # cũ không còn gắn với session. Lấy bản mới thay vì tin tham chiếu cũ.
-    job_moi = db.get(AudioJob, job_id)
-    if job_moi is None:
-        raise RuntimeError(f"Job {job_id} biến mất giữa chừng")
-    job = job_moi
-
-    job.duration_sec = round(do_dai)
-    job.progress_stage = "đang lưu transcript"
-    db.commit()
-
-    # Bọc output PHẲNG thành schema chuẩn — job_id = chính job này.
-    meeting_json = to_meeting_format(
-        items,
-        title=job.title,
-        job_id=str(job.id),
-        total_duration_sec=do_dai,
-    )
-    tr = parse_transcript(meeting_json, default_title=job.title)
-    _ghi_transcript(db, job, tr)
 
 
 def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]:

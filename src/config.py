@@ -196,6 +196,9 @@ class Settings(BaseSettings):
     # ký đặt tên. similarity của ứng viên #1 >= ngưỡng này → tự gán, dưới ngưỡng → tạo person
     # mới, luôn trả top-K ứng viên để người dùng tự đổi nếu AI đoán sai (Human-in-the-loop).
     voiceprint_high_threshold: float = Field(default=0.75, ge=0.0, le=1.0)
+    # Below high: show a review-only candidate. A close runner-up suppresses the suggestion.
+    voiceprint_review_threshold: float = Field(default=0.65, ge=0.0, le=1.0)
+    voiceprint_min_margin: float = Field(default=0.05, ge=0.0, le=1.0)
     voiceprint_top_k: int = Field(default=5, ge=1, le=20)
 
     # STT confidence (`confidence_scorer.py`) — HITL #1 của tính năng hợp đồng

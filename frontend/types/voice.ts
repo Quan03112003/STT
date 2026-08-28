@@ -69,6 +69,11 @@ export interface TranscriptSegmentItem {
   end_ms: number;
   text: string;
   speaker_label: string | null;
+  /** Voiceprint candidate only; this is not a human-confirmed identity. */
+  suggested_person_id?: string | null;
+  suggested_name?: string | null;
+  speaker_match_confidence?: number | null;
+  speaker_match_status?: "high_confidence" | "review" | null;
 
   /**
    * Độ tin cậy STT 0..1. null = pipeline không cung cấp word probability (có thể là

@@ -130,6 +130,20 @@ def test_tim_ung_vien_khong_lo_person_cua_user_khac(db_session):
     assert p_bob.id not in [p.id for p in ung_vien_alice]
 
 
+def test_goi_y_persisted_giu_profile_trong_pham_vi_user(db_session):
+    alice = _user(db_session, "suggestion-owner@example.com")
+    job = _job(db_session, alice)
+    person = _person(db_session, "Phạm Thị Thanh Mai", sample_count=1)
+    segment = _gan_speaker(db_session, job, person)
+    segment.speaker_person_id = None
+    segment.speaker_suggested_person_id = person.id
+    db_session.commit()
+
+    people = list(db_session.scalars(_nguon_person_thuoc_ve_user(db_session, alice.id)))
+
+    assert [candidate.id for candidate in people] == [person.id]
+
+
 def _khong_ghi_that() -> None:
     """Thay `Session.flush`/`commit` — object Python vẫn đổi state thật, chỉ né vòng ghi
     xuống SQLite (nơi không bind được `list[float]` vào cột Vector-Text-variant)."""
@@ -185,13 +199,37 @@ def test_gan_nhan_ung_vien_dat_nguong_thi_tu_gan_va_cap_nhat_trung_binh(db_sessi
 
     monkeypatch.setattr(matcher, "tim_ung_vien", ung_vien_dat_nguong)
 
-    ket_qua = matcher.gan_nhan(embedding=[4.0, 4.0], ten_nguoi_dung_go="SPEAKER_00 (không dùng vì auto-assign)")
+    ket_qua = matcher.gan_nhan(embedding=[4.0, 4.0], ten_nguoi_dung_go="Anh Tiến")
 
     assert ket_qua.auto_assigned is True
     assert ket_qua.person.id == existing.id
     assert ket_qua.person.voiceprint_sample_count == 3
     # (1*2 + 4)/3 = 2.0
     assert ket_qua.person.embedding == pytest.approx([2.0, 2.0])
+
+
+def test_ten_nguoi_dung_khac_goi_y_thi_khong_tu_gan_profile_cu(db_session, monkeypatch):
+    alice = _user(db_session, "manual-wins@example.com")
+    existing = _person(db_session, "Nguyễn Đức Hải", sample_count=2)
+    monkeypatch.setattr(db_session, "flush", _khong_ghi_that)
+    existing.embedding = [1.0, 1.0]
+    matcher = VoiceprintMatcher(db_session, alice.id)
+    candidate = PersonCandidate(
+        person_id=existing.id,
+        full_name=existing.full_name,
+        similarity=0.92,
+    )
+    monkeypatch.setattr(matcher, "tim_ung_vien", lambda *_args, **_kwargs: [candidate])
+
+    result = matcher.gan_nhan(
+        embedding=[1.0, 1.0],
+        ten_nguoi_dung_go="Nguyễn Công Hoàng",
+    )
+
+    assert result.auto_assigned is False
+    assert result.person.id != existing.id
+    assert result.person.full_name == "Nguyễn Công Hoàng"
+    assert existing.voiceprint_sample_count == 2
 
 
 # --------------------------------------------------------------- PersonMergeService (DB thật)

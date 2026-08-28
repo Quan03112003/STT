@@ -3625,6 +3625,15 @@
   font-size:.68rem;
 }
 
+.tx-role-meta .tx-role-suggestion{
+  color:#9a6700;
+  font-weight:650;
+}
+
+.tx-role-meta .tx-role-suggestion.is-high{
+  color:#16734a;
+}
+
 .tx-role-input{
   width:100%;
   min-height:38px;

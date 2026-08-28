@@ -13,6 +13,7 @@ import {
   mocDungPhat,
   mucCanhBao,
 } from "@/lib/hitlUi";
+import { mergeSpeakerNameDefaults } from "@/lib/speakerIdentityUi";
 
 import type { TranscriptSegmentItem, TuTrongDoan } from "@/types/voice";
 
@@ -135,6 +136,9 @@ type RoleRow = {
   /** Các nhãn gốc trong DB (có thể lệch format) — rename phải đụng hết. */
   originals: string[];
   segments: TranscriptSegmentItem[];
+  suggestedName: string | null;
+  matchConfidence: number | null;
+  matchStatus: "high_confidence" | "review" | null;
 };
 
 
@@ -148,6 +152,7 @@ export function TranscriptEditor({
   nguongTinCay,
   onCancel,
   onSaved,
+  onRefreshSpeakerSuggestions,
 }: {
   jobId: string;
   segments: TranscriptSegmentItem[];
@@ -155,6 +160,7 @@ export function TranscriptEditor({
   nguongTinCay?: number;
   onCancel: () => void;
   onSaved: () => void | Promise<void>;
+  onRefreshSpeakerSuggestions: () => void | Promise<void>;
 }) {
   const nguong = nguongTinCay ?? NGUONG_TIN_CAY_MAC_DINH;
   const [texts, setTexts] = useState<Record<string, string>>(
@@ -167,6 +173,7 @@ export function TranscriptEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [dangPhat, setDangPhat] = useState<string | null>(null);
   const [dangXacNhanHet, setDangXacNhanHet] = useState(false);
+  const [dangDoiChieuGiong, setDangDoiChieuGiong] = useState(false);
   /** Chỉ hiện đoạn máy nghe không rõ. Cuộc họp dài có hàng trăm đoạn, mà cần sửa thường
       chỉ vài đoạn — không có bộ lọc thì phải cuộn tìm viền vàng bằng mắt. */
   const [chiHienCanXemLai, setChiHienCanXemLai] = useState(false);
@@ -174,6 +181,7 @@ export function TranscriptEditor({
   const audioRef = useRef<HTMLAudioElement>(null);
   /** Listener đang canh mốc dừng của đoạn hiện tại (nếu có) — xem `phatHoacDung`. */
   const mocDungRef = useRef<(() => void) | null>(null);
+  const suggestionJobRef = useRef<string | null>(null);
 
   const soDoanCanXemLai = useMemo(
     function demDoanCanXemLai() {
@@ -235,6 +243,28 @@ export function TranscriptEditor({
     };
   }, [jobId]);
 
+  useEffect(() => {
+    const needsSuggestion = segments.some((segment) => (
+      /^speaker[_\s-]?\d+$/i.test(segment.speaker_label?.trim() ?? "")
+      && !segment.suggested_person_id
+    ));
+    if (!needsSuggestion || suggestionJobRef.current === jobId) return undefined;
+
+    let cancelled = false;
+    suggestionJobRef.current = jobId;
+    setDangDoiChieuGiong(true);
+    void Promise.resolve(onRefreshSpeakerSuggestions())
+      .catch(() => {
+        if (!cancelled) setSaveError("Không đối chiếu được giọng nói đã biết");
+      })
+      .finally(() => {
+        if (!cancelled) setDangDoiChieuGiong(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [jobId, onRefreshSpeakerSuggestions, segments]);
+
   const roles = useMemo((): RoleRow[] => {
     const map = new Map<string, RoleRow>();
     for (const s of segments) {
@@ -246,6 +276,9 @@ export function TranscriptEditor({
           canonical,
           originals: [s.speaker_label],
           segments: [s],
+          suggestedName: s.suggested_name ?? null,
+          matchConfidence: s.speaker_match_confidence ?? null,
+          matchStatus: s.speaker_match_status ?? null,
         });
         continue;
       }
@@ -253,21 +286,22 @@ export function TranscriptEditor({
         row.originals.push(s.speaker_label);
       }
       row.segments.push(s);
+      const confidence = s.speaker_match_confidence ?? null;
+      if (
+        confidence !== null
+        && (row.matchConfidence === null || confidence > row.matchConfidence)
+      ) {
+        row.suggestedName = s.suggested_name ?? null;
+        row.matchConfidence = confidence;
+        row.matchStatus = s.speaker_match_status ?? null;
+      }
     }
     return [...map.values()];
   }, [segments]);
 
   // Prefill: nếu nhãn đã là tên thật (không còn SPEAKER_xx) thì hiện sẵn để sửa.
   useEffect(() => {
-    setSpeakerNames((prev) => {
-      const next = { ...prev };
-      for (const r of roles) {
-        if (next[r.canonical] !== undefined) continue;
-        const daLaTenThat = !/^SPEAKER_\d+$/i.test(r.canonical);
-        next[r.canonical] = daLaTenThat ? r.canonical : "";
-      }
-      return next;
-    });
+    setSpeakerNames((prev) => mergeSpeakerNameDefaults(prev, roles));
   }, [roles]);
 
   /** Gỡ listener canh mốc dừng. Gọi ở mọi lối ra, nếu không mốc cũ cắt ngang lần phát sau. */
@@ -397,6 +431,7 @@ export function TranscriptEditor({
             <div>
               <b>Gán tên người nói</b>
               <span>Mỗi role chỉ điền một lần</span>
+              {dangDoiChieuGiong ? <span>Đang đối chiếu giọng nói đã biết…</span> : null}
             </div>
             <em>{roles.length} người</em>
           </header>
@@ -423,6 +458,14 @@ export function TranscriptEditor({
                     <small>
                       {r.segments.length} đoạn · bắt đầu {mmss(mocDau.start_ms)}
                     </small>
+                    {r.suggestedName && r.matchConfidence !== null ? (
+                      <small className={`tx-role-suggestion ${r.matchStatus === "high_confidence" ? "is-high" : ""}`}>
+                        {r.matchStatus === "high_confidence"
+                          ? `Khớp giọng nói: ${r.suggestedName}`
+                          : `Gợi ý cần xác nhận: ${r.suggestedName}`}
+                        {` · ${Math.round(r.matchConfidence * 100)}%`}
+                      </small>
+                    ) : null}
                   </div>
 
                   <input

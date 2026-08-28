@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -20,7 +21,6 @@ from sqlalchemy import (
     Uuid,
     false,
 )
-from sqlalchemy import JSON
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -207,6 +207,13 @@ class TranscriptSegment(Base):
     speaker_person_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid, ForeignKey("persons.id", ondelete="SET NULL"), nullable=True
     )
+
+    # A model suggestion has no human-confirmed authority. Keep it separate so refetch/rematching
+    # can never silently overwrite `speaker_person_id` or a manually entered speaker name.
+    speaker_suggested_person_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("persons.id", ondelete="SET NULL"), nullable=True
+    )
+    speaker_match_confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     # ---- HITL #1 (STT confidence, tính năng hợp đồng) ----
     # NULL = job cũ trước khi có cột này (transcribe trước khi tính năng ra mắt), hoặc nguồn

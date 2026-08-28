@@ -183,6 +183,16 @@ class TranscriptSegmentItem(BaseModel):
             "không làm speaker diarization."
         ),
     )
+    suggested_person_id: uuid.UUID | None = Field(
+        default=None,
+        description="Voiceprint candidate; not a human-confirmed identity.",
+    )
+    suggested_name: str | None = None
+    speaker_match_confidence: float | None = Field(default=None, ge=-1.0, le=1.0)
+    speaker_match_status: str | None = Field(
+        default=None,
+        description="high_confidence prefills; review only displays a candidate.",
+    )
     confidence: float | None = Field(
         default=None,
         description=(

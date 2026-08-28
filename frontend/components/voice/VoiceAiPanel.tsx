@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import type { ChangeEvent } from "react";
@@ -15,6 +16,7 @@ import { MeetingSourcePanel } from "@/components/voice/MeetingSourcePanel";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
 import { api, ApiError } from "@/lib/api";
 import { tuAudioJob, tuMeeting } from "@/lib/sidebarItems";
+import { SourceSelectionState, sameSelection } from "@/lib/sourceSelection";
 import { useVoiceJob } from "@/hooks/useVoiceJob";
 
 import type { AudioJob } from "@/types/voice";
@@ -244,6 +246,18 @@ export function VoiceAiPanel({
     setActive,
   ] = useState<ActiveSource | null>(null);
 
+  // The identity is synchronous so an in-flight refresh always sees the latest user click.
+  const selectionStateRef = useRef<SourceSelectionState | null>(null);
+  if (selectionStateRef.current === null) {
+    selectionStateRef.current = new SourceSelectionState();
+  }
+  const activeRef = useRef<ActiveSource | null>(null);
+
+  const setCanonicalActive = useCallback((next: ActiveSource | null) => {
+    activeRef.current = next;
+    setActive(next);
+  }, []);
+
   const [
     loading,
     setLoading,
@@ -316,6 +330,7 @@ export function VoiceAiPanel({
     select,
     runTranscribe,
     runSummarize,
+    refreshSpeakerSuggestions,
     reset,
   } = useVoiceJob();
 
@@ -420,12 +435,21 @@ export function VoiceAiPanel({
           item.id,
         );
 
-        if (
-          job?.id
-          === item.id
-        ) {
+        const remainingJobs = jobs.filter((candidate) => candidate.id !== item.id);
+        const deletedSelection = { kind: "audio_job" as const, id: item.id };
+        const wasSelected = sameSelection(
+          selectionStateRef.current!.current,
+          deletedSelection,
+        );
+        const fallback = selectionStateRef.current!.delete(
+          deletedSelection,
+          remainingJobs.map((candidate) => candidate.id),
+          meetings.map((meeting) => meeting.id),
+        );
+
+        if (wasSelected) {
           reset();
-          setActive(null);
+          setCanonicalActive(null);
 
           setDangSuaTranscript(
             false,
@@ -433,15 +457,22 @@ export function VoiceAiPanel({
 
           setChatOpen(false);
           setMoRongKetQua(false);
+
+          if (fallback?.kind === "audio_job") {
+            const nextJob = remainingJobs.find((candidate) => candidate.id === fallback.id);
+            if (nextJob) {
+              setCanonicalActive({ kind: "audio_job", job: nextJob });
+              await select(nextJob);
+            }
+          } else if (fallback?.kind === "meeting") {
+            const nextMeeting = meetings.find((meeting) => meeting.id === fallback.id);
+            if (nextMeeting) {
+              setCanonicalActive({ kind: "meeting", meeting: nextMeeting });
+            }
+          }
         }
 
-        setJobs(
-          (current) =>
-            current.filter(
-              (x) =>
-                x.id !== item.id,
-            ),
-        );
+        setJobs(remainingJobs);
       } catch (err) {
         setListError(
           err instanceof Error
@@ -456,8 +487,11 @@ export function VoiceAiPanel({
     },
     [
       deletingId,
-      job?.id,
+      jobs,
+      meetings,
       reset,
+      select,
+      setCanonicalActive,
     ],
   );
 
@@ -468,26 +502,29 @@ export function VoiceAiPanel({
 
   const chonAudio = useCallback(
     async (item: AudioJob) => {
-      setActive({ kind: "audio_job", job: item });
+      selectionStateRef.current!.select({ kind: "audio_job", id: item.id });
+      setCanonicalActive({ kind: "audio_job", job: item });
       await select(item);
     },
-    [select],
+    [select, setCanonicalActive],
   );
 
   const chonMeeting = useCallback(
     (meeting: MeetingSummary) => {
+      selectionStateRef.current!.select({ kind: "meeting", id: meeting.id });
       reset();
       setDangSuaTranscript(false);
       setChatOpen(false);
       setMoRongKetQua(false);
-      setActive({ kind: "meeting", meeting });
+      setCanonicalActive({ kind: "meeting", meeting });
     },
-    [reset],
+    [reset, setCanonicalActive],
   );
 
   const napDanhSach =
     useCallback(
       async () => {
+        const refreshVersion = selectionStateRef.current!.beginRefresh();
         setLoading(true);
 
         const [audioResult, meetingResult] = await Promise.allSettled([
@@ -495,48 +532,73 @@ export function VoiceAiPanel({
           api.listMeetings({ recordings_only: true }),
         ]);
 
-        if (audioResult.status === "fulfilled") {
-          const result = audioResult.value;
-          setJobs(result);
+        if (!selectionStateRef.current!.isCurrentRefresh(refreshVersion)) {
+          return;
+        }
+
+        const nextJobs = audioResult.status === "fulfilled" ? audioResult.value : null;
+        const nextMeetings = meetingResult.status === "fulfilled" ? meetingResult.value : null;
+
+        if (nextJobs) {
+          setJobs(nextJobs);
           setListError(null);
-
-          /*
-           * Nếu vừa upload file mới
-           * thì tự chọn file đó.
-           */
-          if (initialJobId) {
-            const newJob =
-              result.find(
-                (item) =>
-                  item.id
-                  === initialJobId,
-              );
-
-            if (
-              newJob
-              && newJob.id
-              !== job?.id
-            ) {
-              await chonAudio(newJob);
-            }
-          }
         } else {
           setListError("Không tải được danh sách file");
         }
 
-        if (meetingResult.status === "fulfilled") {
-          setMeetings(meetingResult.value);
+        if (nextMeetings) {
+          setMeetings(nextMeetings);
           setMeetingListError(null);
         } else {
           setMeetingListError("Không tải được danh sách cuộc họp");
+        }
+
+        const selected = selectionStateRef.current!.applyRefresh(
+          refreshVersion,
+          {
+            audioJobIds: nextJobs?.map((item) => item.id) ?? null,
+            meetingIds: nextMeetings?.map((meeting) => meeting.id) ?? null,
+          },
+          initialJobId,
+        );
+
+        const currentIdentity = activeRef.current
+          ? activeRef.current.kind === "audio_job"
+            ? { kind: "audio_job" as const, id: activeRef.current.job.id }
+            : { kind: "meeting" as const, id: activeRef.current.meeting.id }
+          : null;
+
+        if (selected?.kind === "audio_job") {
+          const selectedJob = nextJobs?.find((item) => item.id === selected.id);
+          if (selectedJob) {
+            if (sameSelection(currentIdentity, selected)) {
+              setCanonicalActive({ kind: "audio_job", job: selectedJob });
+            } else {
+              await chonAudio(selectedJob);
+            }
+          }
+        } else if (selected?.kind === "meeting") {
+          const selectedMeeting = nextMeetings?.find((meeting) => meeting.id === selected.id);
+          if (selectedMeeting) {
+            if (sameSelection(currentIdentity, selected)) {
+              setCanonicalActive({ kind: "meeting", meeting: selectedMeeting });
+            } else {
+              chonMeeting(selectedMeeting);
+            }
+          }
+        } else if (!selected) {
+          reset();
+          setCanonicalActive(null);
         }
 
         setLoading(false);
       },
       [
         chonAudio,
+        chonMeeting,
         initialJobId,
-        job?.id,
+        reset,
+        setCanonicalActive,
       ],
     );
 
@@ -1825,6 +1887,9 @@ export function VoiceAiPanel({
                                   false,
                                 );
                               }
+                            }
+                            onRefreshSpeakerSuggestions={() =>
+                              refreshSpeakerSuggestions(job.id)
                             }
                           />
                         )

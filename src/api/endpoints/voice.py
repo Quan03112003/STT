@@ -285,6 +285,19 @@ def get_transcript(
     )
 
 
+@router.post(
+    "/jobs/{job_id}/speaker-suggestions",
+    response_model=TranscriptResponse,
+    summary="Đối chiếu voiceprint cho transcript đã xử lý trước đó",
+)
+def refresh_speaker_suggestions(
+    db: DbSession,
+    user: CurrentUser,
+    job_id: uuid.UUID,
+) -> TranscriptResponse:
+    return voice_service.refresh_speaker_suggestions(db, user.id, job_id)
+
+
 @router.put(
     "/jobs/{job_id}/transcript",
     response_model=TranscriptResponse,

@@ -352,6 +352,11 @@ export const api = {
   getVoiceTranscript: async (jobId: string) =>
     apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/transcript`),
 
+  refreshVoiceSpeakerSuggestions: async (jobId: string) =>
+    apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/speaker-suggestions`, {
+      method: "POST",
+    }),
+
   updateVoiceTranscript: async (jobId: string, payload: TranscriptEditRequest) =>
     apiFetch<JobTranscript>(`/api/v1/voice/jobs/${jobId}/transcript`, {
       method: "PUT",
