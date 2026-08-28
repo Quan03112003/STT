@@ -3741,8 +3741,8 @@
   margin-top:.15rem;
 }
 
-/* Lọc "chỉ hiện đoạn cần nghe lại". Dùng màu vàng cùng hệ với viền đoạn cần xem lại
-   (.tx-seg-needs-review) để mắt nối được hai thứ với nhau. */
+/* Lọc "chỉ hiện đoạn cần nghe lại". Nền đỏ chữ trắng để nổi hẳn trên header nhạt —
+   đây là lối tắt tới đúng phần việc người dùng vào màn này để làm. */
 .tx-loc-canxemlai{
   display:flex;
   flex:none;
@@ -3750,17 +3750,23 @@
   gap:.35rem;
   padding:.2rem .5rem;
   border-radius:6px;
-  background:#fffaf0;
-  color:#8a6a1f;
+  background:#c02626;
+  color:#fff;
   font-size:.7rem;
   font-weight:650;
   cursor:pointer;
   user-select:none;
 }
 
+.tx-loc-canxemlai:hover{
+  background:#a81f1f;
+}
+
+/* Ô tick trắng trên nền đỏ; `accent-color` trắng làm dấu check tự chuyển sang sẫm nên
+   vẫn đọc được lúc đang bật. */
 .tx-loc-canxemlai input{
   margin:0;
-  accent-color:#c99a2e;
+  accent-color:#fff;
   cursor:pointer;
 }
 
