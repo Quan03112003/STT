@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from src.core.exceptions import BadRequestError, ForbiddenError
 from src.core.logging import get_logger
 from src.db.models import Meeting, MeetingParticipant, TranscriptSegment, User
+from src.db.session import SessionLocal
 from src.models.meeting import (
     IngestMeetingTranscriptRequest,
     MeetingTranscriptBlock,
@@ -20,6 +21,8 @@ from src.models.meeting import (
     MeetingTranscriptSpeaker,
 )
 from src.services import meeting_service
+from src.services import operation_service
+from src.models.operation import OperationSourceType, OperationStatus, OperationType
 
 logger = get_logger(__name__)
 
@@ -155,7 +158,20 @@ def get_meeting_transcript(db: Session, user: User, meeting_id: uuid.UUID) -> Me
     rows = _load_segments(db, meeting_id)
     blocks = _group_blocks(rows, label_by_user=label_by_user)
 
-    if meeting.progress_pct == 100:
+    active_operation = operation_service.get_current_operation(
+        OperationSourceType.MEETING,
+        meeting_id,
+        OperationType.RETRANSCRIBE,
+    )
+    operation_processing = active_operation is not None and active_operation.status in {
+        OperationStatus.QUEUED,
+        OperationStatus.RUNNING,
+        OperationStatus.CANCEL_REQUESTED,
+    }
+
+    if operation_processing:
+        status = "processing"
+    elif meeting.progress_pct == 100:
         # Modal đã trả kết quả, kể cả trường hợp recording im lặng nên không sinh segment.
         # Đây vẫn là terminal state; client không được poll vô hạn ở 100%.
         status = "done"
@@ -179,7 +195,19 @@ def get_meeting_transcript(db: Session, user: User, meeting_id: uuid.UUID) -> Me
         progress_pct=meeting.progress_pct,
         speakers=speakers,
         blocks=blocks,
+        active_operation=active_operation,
     )
+
+
+def _transcribe_speaker_audio(audio_path: Path) -> list[dict[str, object]]:
+    from src.services.transcription import transcribe_audio_with_segments
+
+    _result, timed = transcribe_audio_with_segments(str(audio_path))
+    return [
+        {"start_ms": seg.start_ms, "end_ms": seg.end_ms, "text_raw": seg.text.strip()}
+        for seg in timed
+        if seg.text.strip()
+    ]
 
 
 def replace_meeting_transcript(
@@ -252,10 +280,8 @@ def ingest_speaker_audio_from_path(
     if not audio_path.is_file():
         raise BadRequestError("File audio không tồn tại")
 
-    from src.services.transcription import transcribe_audio_with_segments
-
     try:
-        _result, timed = transcribe_audio_with_segments(str(audio_path))
+        timed = _transcribe_speaker_audio(audio_path)
     except Exception as exc:
         logger.exception("STT speaker audio failed meeting=%s user=%s", meeting_id, user.id)
         raise BadRequestError(f"Không nhận dạng được giọng nói: {exc}") from exc
@@ -270,11 +296,11 @@ def ingest_speaker_audio_from_path(
 
     saved: list[dict[str, object]] = []
     for seg in timed:
-        text = seg.text.strip()
-        if not text:
-            continue
-        start_ms = offset_ms + seg.start_ms
-        end_ms = offset_ms + max(seg.end_ms, seg.start_ms)
+        text = str(seg["text_raw"])
+        start_raw = int(seg["start_ms"])
+        end_raw = int(seg["end_ms"])
+        start_ms = offset_ms + start_raw
+        end_ms = offset_ms + max(end_raw, start_raw)
         db.add(
             TranscriptSegment(
                 job_id=None,
@@ -388,7 +414,12 @@ def _tai_mp3_nguoi_noi(meeting_id: uuid.UUID, user_id: uuid.UUID) -> tuple[Path 
     return None, False
 
 
-def retranscribe_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> MeetingTranscriptResponse:
+def retranscribe_meeting(
+    db: Session,
+    user: User,
+    meeting_id: uuid.UUID,
+    run_id: uuid.UUID | None = None,
+) -> MeetingTranscriptResponse:
     """Chạy lại STT cho TỪNG người nói, giữ nguyên `speaker_user_id`.
 
     KHÔNG tách giọng từ file mix: mỗi người có track mic riêng nên danh tính là FK cứng tới
@@ -404,6 +435,7 @@ def retranscribe_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> Meet
     nguoi_can_chay = sorted(_participant_user_ids(meeting), key=str)
     da_chay: list[uuid.UUID] = []
     khong_co_audio: list[uuid.UUID] = []
+    staged: list[tuple[uuid.UUID, str, int, int, str]] = []
 
     for uid in nguoi_can_chay:
         nguoi = db.get(User, uid)
@@ -414,9 +446,22 @@ def retranscribe_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> Meet
             khong_co_audio.append(uid)
             continue
         try:
-            ingest_speaker_audio_from_path(
-                db, nguoi, meeting_id, duong_dan, offset_ms=_offset_da_biet(db, meeting_id, uid)
-            )
+            if run_id is not None:
+                operation_service.check_active(run_id)
+            offset = _offset_da_biet(db, meeting_id, uid)
+            label = _speaker_label(meeting, nguoi)
+            for seg in _transcribe_speaker_audio(duong_dan):
+                start_raw = int(seg["start_ms"])
+                end_raw = int(seg["end_ms"])
+                staged.append(
+                    (
+                        uid,
+                        label,
+                        offset + start_raw,
+                        offset + max(end_raw, start_raw),
+                        str(seg["text_raw"]),
+                    )
+                )
             da_chay.append(uid)
         finally:
             if la_tam:
@@ -431,6 +476,37 @@ def retranscribe_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> Meet
             "Bản ghi có thể đã bị xoá theo hạn lưu trữ."
         )
 
+    if run_id is not None:
+        operation_service.check_active(run_id)
+
+    def _swap() -> None:
+        db.execute(delete(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id))
+        for uid, label, start_ms, end_ms, text in sorted(staged, key=lambda item: (item[2], item[3])):
+            db.add(
+                TranscriptSegment(
+                    job_id=None,
+                    meeting_id=meeting_id,
+                    chunk_index=None,
+                    start_ms=start_ms,
+                    end_ms=end_ms,
+                    text_raw=text,
+                    text_cleaned=None,
+                    speaker_label=label,
+                    speaker_user_id=uid,
+                )
+            )
+        meeting.progress_stage = "transcript_ready"
+        meeting.progress_pct = 100
+        meeting.rq_job_id = None
+        db.commit()
+
+    if run_id is not None:
+        with operation_service.completion_guard(run_id):
+            _swap()
+            operation_service.mark_succeeded(run_id)
+    else:
+        _swap()
+
     logger.info(
         "Nhận dạng lại meeting=%s: %s người xong, %s người không có audio",
         meeting_id,
@@ -438,3 +514,37 @@ def retranscribe_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> Meet
         len(khong_co_audio),
     )
     return get_meeting_transcript(db, user, meeting_id)
+
+
+def run_retranscribe_meeting_job(
+    user_id: uuid.UUID,
+    meeting_id: uuid.UUID,
+    run_id: uuid.UUID,
+) -> None:
+    db = SessionLocal()
+    try:
+        operation_service.mark_running(run_id)
+        user = db.get(User, user_id)
+        if user is None:
+            raise BadRequestError("Không tìm thấy người dùng")
+        with operation_service.operation_context(run_id):
+            retranscribe_meeting(db, user, meeting_id, run_id)
+    except operation_service.OperationCanceled:
+        db.rollback()
+        logger.info(
+            "STALE_RESULT_DISCARDED operation_run_id=%s operation_type=retranscribe source_id=%s",
+            run_id,
+            meeting_id,
+        )
+    except Exception:
+        db.rollback()
+        operation_service.mark_failed(run_id)
+        meeting = db.get(Meeting, meeting_id)
+        if meeting is not None:
+            meeting.progress_stage = "failed_transcription"
+            meeting.progress_pct = None
+            db.commit()
+        logger.exception("Meeting retranscription failed meeting=%s run=%s", meeting_id, run_id)
+        raise
+    finally:
+        db.close()

@@ -66,6 +66,7 @@ from src.db.models import (
 )
 from src.db.session import SessionLocal
 from src.services import job_progress
+from src.services import operation_service
 from src.services.agent_telemetry_service import agent_user_context
 from src.services.confidence_scorer import ConfidenceScorer
 from src.services.storage_service import StorageError, get_storage_service
@@ -164,16 +165,18 @@ class PipelinePersistenceTarget:
 # ---------------------------------------------------------------------------
 
 
-def transcribe_job(job_id: uuid.UUID) -> None:
+def transcribe_job(job_id: uuid.UUID, run_id: uuid.UUID | None = None) -> None:
     """R2 → PhoWhisper → `transcript_segments`. KHÔNG gọi LLM, không tóm tắt.
 
     Chạy lại được: transcript cũ (và mọi tóm tắt dựa trên nó) bị xoá trước khi ghi bản mới —
     để không còn `citations` trỏ vào đoạn đã biến mất.
     """
-    _chay_mot_giai_doan(job_id, _transcribe, "STT")
+    _chay_mot_giai_doan(job_id, _transcribe, "STT", run_id=run_id)
 
 
-def _transcribe(db: Session, job: AudioJob) -> None:
+def _transcribe(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> None:
+    if run_id is not None:
+        operation_service.check_active(run_id)
     # Retranscription deletes old segments, but the confirmed Person profiles are long-lived.
     # Carry their IDs across this brief delete/recreate window so the new diarization labels can
     # be suggested against the same people instead of losing the only ownership anchor.
@@ -197,14 +200,15 @@ def _transcribe(db: Session, job: AudioJob) -> None:
         )
         if person_id is not None
     )
-    _xoa_transcript(db, job)
     job.progress_stage = "đang tải file gốc từ R2"
     db.commit()
 
     tmp_path = _tai_ve_tam(job.source_object_key)
     job_id = job.id
     try:
-        items, do_dai = _chay_stt(db, job, tmp_path)
+        if run_id is not None:
+            operation_service.check_active(run_id)
+        items, do_dai = _chay_stt(db, job, tmp_path, run_id=run_id)
 
         # `_chay_stt` có thể đã phải mở lại kết nối (xem commit_hoi_phuc) -> object `job`
         # cũ không còn gắn với session. Lấy bản mới thay vì tin tham chiếu cũ.
@@ -217,6 +221,9 @@ def _transcribe(db: Session, job: AudioJob) -> None:
         job.progress_stage = "đang lưu transcript"
         db.commit()
 
+        if run_id is not None:
+            operation_service.check_active(run_id)
+
         # Bọc output PHẲNG thành schema chuẩn — job_id = chính job này.
         meeting_json = to_meeting_format(
             items,
@@ -225,6 +232,9 @@ def _transcribe(db: Session, job: AudioJob) -> None:
             total_duration_sec=do_dai,
         )
         tr = parse_transcript(meeting_json, default_title=job.title)
+        # Old transcript/summary stays authoritative during inference. Only stage the swap
+        # after all expensive work has succeeded; the outer completion guard commits it.
+        _xoa_transcript(db, job)
         _ghi_transcript(db, job, tr)
 
         # Best-effort only: identity model/storage errors must not turn valid PhoWhisper output
@@ -249,7 +259,13 @@ def _transcribe(db: Session, job: AudioJob) -> None:
         os.unlink(tmp_path)
 
 
-def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]:
+def _chay_stt(
+    db: Session,
+    job: AudioJob,
+    path: str,
+    *,
+    run_id: uuid.UUID | None = None,
+) -> tuple[list[dict], float]:
     """Nhận dạng giọng nói, kèm tách người nói nếu có đủ model.
 
     Import muộn (trong hàm) chứ không ở đầu file: `diarize_stt` kéo theo sherpa-onnx và
@@ -277,6 +293,8 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
         moc_ghi = {"t": 0.0, "stt": -1, "diarize": -1}
 
         def ghi_tien_do_modal(pt: dict[str, int]) -> None:
+            if run_id is not None:
+                operation_service.check_active(run_id)
             stt = pt.get("stt", 0)
             diar = pt.get("diarize", 0)
             if stt == moc_ghi["stt"] and diar == moc_ghi["diarize"]:
@@ -361,6 +379,8 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
     moc_local = {"t": 0.0, "stt": -1, "diarize": -1}
 
     def ghi_tien_do(pt: dict[str, int]) -> None:
+        if run_id is not None:
+            operation_service.check_active(run_id)
         # Chỉ được gọi từ luồng chính của diarize_and_transcribe (nó đã gom số từ hai
         # luồng con rồi mới gọi ra) — nên chạm DB ở đây là an toàn.
         # Ghi Redis trước, Postgres chỉ là dự phòng — xem nhánh Modal ở trên.
@@ -464,25 +484,28 @@ def _ghi_transcript(db: Session, job: AudioJob, tr: Transcript) -> None:
 # ---------------------------------------------------------------------------
 
 
-def summarize_job(job_id: uuid.UUID) -> None:
+def summarize_job(job_id: uuid.UUID, run_id: uuid.UUID | None = None) -> None:
     """`transcript_segments` (đã có sẵn trong DB) → agent → tóm tắt + sự kiện + trích dẫn + highlight.
 
     KHÔNG chạy lại STT — đọc transcript từ DB. Nhờ vậy bấm "tóm tắt lại" chỉ tốn tiền LLM,
     không tốn thời gian nạp model PhoWhisper lần nữa.
     """
-    _chay_mot_giai_doan(job_id, _summarize, "tóm tắt")
+    _chay_mot_giai_doan(job_id, _summarize, "tóm tắt", run_id=run_id)
 
 
-def _summarize(db: Session, job: AudioJob) -> None:
+def _summarize(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> None:
+    if run_id is not None:
+        operation_service.check_active(run_id)
     tr, id_theo_ma = _transcript_tu_db(db, job)
     if not tr.segments:
         raise RuntimeError("Chưa có transcript — cần chạy voice-to-text trước khi tóm tắt")
 
-    _xoa_ket_qua_tom_tat(db, job)
     job.progress_stage = "làm sạch transcript (Curator)"
     db.commit()
 
     def bao_tien_do(ten_node: str, _snapshot: dict) -> None:
+        if run_id is not None:
+            operation_service.check_active(run_id)
         # Fact Extractor chạy song song; không ghi đè nhãn bước của nhánh tóm tắt.
         if ten_node == "fact_extractor":
             return
@@ -491,6 +514,14 @@ def _summarize(db: Session, job: AudioJob) -> None:
 
     with agent_user_context(job.user_id):
         payload = asyncio.run(run_meeting_pipeline(tr, on_step=bao_tien_do))
+
+    if run_id is not None:
+        operation_service.check_active(run_id)
+        if payload.get("pipeline_error"):
+            raise RuntimeError(f"Pipeline dừng giữa chừng: {payload['pipeline_error']}")
+
+    # Preserve the previous valid summary until the replacement is fully computed.
+    _xoa_ket_qua_tom_tat(db, job)
 
     # Curator sửa `tr.segments` TẠI CHỖ, nên sau pipeline `tr` đang giữ bản đã làm sạch.
     # Trước đây bản đó chỉ sống trong RAM để sinh tóm tắt rồi bị vứt — người dùng vẫn
@@ -774,8 +805,10 @@ def process_audio_job(job_id: uuid.UUID) -> None:
 
 def _chay_mot_giai_doan(
     job_id: uuid.UUID,
-    ham: Callable[[Session, AudioJob], None],
+    ham: Callable[[Session, AudioJob, uuid.UUID | None], None],
     ten: str,
+    *,
+    run_id: uuid.UUID | None = None,
 ) -> None:
     db = SessionLocal()
     try:
@@ -783,6 +816,9 @@ def _chay_mot_giai_doan(
         if job is None:
             logger.error("Không tìm thấy audio_job %s", job_id)
             return
+
+        if run_id is not None:
+            operation_service.mark_running(run_id)
 
         # KHÔNG chặn `status == PROCESSING` ở đây nữa. Endpoint đã đặt `processing` ngay
         # lúc bỏ vào hàng đợi (để giao diện biết là đang xếp hàng), nên nếu chặn thì worker
@@ -792,7 +828,8 @@ def _chay_mot_giai_doan(
         job.error_message = None
         db.commit()
 
-        ham(db, job)
+        with operation_service.operation_context(run_id):
+            ham(db, job, run_id)
 
         # `ham` có thể đã mở lại kết nối giữa chừng (bước STT chờ Modal nhiều phút,
         # xem commit_hoi_phuc) -> nạp lại job thay vì dùng tham chiếu cũ.
@@ -801,20 +838,38 @@ def _chay_mot_giai_doan(
             logger.error("audio_job %s biến mất sau bước %s", job_id, ten)
             return
 
-        job.status = AudioJobStatus.DONE
-        job.progress_stage = None
-        job.progress_stt = None
-        job.progress_diarize = None
-        job.completed_at = datetime.now(UTC)
-        db.commit()
+        if run_id is not None:
+            with operation_service.completion_guard(run_id):
+                job.status = AudioJobStatus.DONE
+                job.progress_stage = None
+                job.progress_stt = None
+                job.progress_diarize = None
+                job.completed_at = datetime.now(UTC)
+                db.commit()
+                operation_service.mark_succeeded(run_id)
+        else:
+            job.status = AudioJobStatus.DONE
+            job.progress_stage = None
+            job.progress_stt = None
+            job.progress_diarize = None
+            job.completed_at = datetime.now(UTC)
+            db.commit()
 
         # Tóm tắt xong gần như luôn kéo theo người dùng mở chat hỏi về file vừa xử lý.
         # Đánh thức container QueryRewriter ngay từ đây để họ không phải chờ cold start
         # (~30-60s nạp Qwen 7B). Không chặn, không ném lỗi — xem `prewarm_modal`.
-        from src.services.modal_query_rewriter import prewarm_modal
+        # from src.services.modal_query_rewriter import prewarm_modal
+        #
+        # prewarm_modal(f"xong audio_job {job_id}")
 
-        prewarm_modal(f"xong audio_job {job_id}")
-
+    except operation_service.OperationCanceled:
+        db.rollback()
+        logger.info(
+            "STALE_RESULT_DISCARDED operation_run_id=%s operation_type=%s source_id=%s",
+            run_id,
+            ten,
+            job_id,
+        )
     except Exception as exc:
         db.rollback()
         logger.exception("Bước %s của audio_job %s thất bại", ten, job_id)
@@ -825,6 +880,9 @@ def _chay_mot_giai_doan(
         # trạng thái giữ nguyên `processing` suốt các lần thử, đúng với thực tế.
         if _con_luot_thu_lai():
             raise
+
+        if run_id is not None:
+            operation_service.mark_failed(run_id)
 
         job = db.get(AudioJob, job_id)
         if job is not None:

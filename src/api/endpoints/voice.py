@@ -40,8 +40,10 @@ from src.models.voice import (
     TranscriptEditRequest,
     TranscriptResponse,
 )
+from src.models.operation import OperationSourceType, OperationStateResponse, OperationType
 from src.queue import get_queue
 from src.services import voice_service
+from src.services import operation_service, user_operation_service
 from src.services.audio_pipeline_service import (
     summarize_job,
     transcribe_job,
@@ -60,7 +62,8 @@ MAX_FILE_SIZE = 100 * 1024 * 1024
 def _dat_vao_hang_doi(
     db: DbSession,
     job_id: uuid.UUID,
-    ham: Callable[[uuid.UUID], None],
+    ham: Callable[[uuid.UUID, uuid.UUID | None], None],
+    operation_type: OperationType,
 ) -> AudioJobResponse:
     """Đẩy một bước AI vào hàng đợi RQ rồi đánh dấu job là đang xử lý.
 
@@ -75,21 +78,32 @@ def _dat_vao_hang_doi(
     kết quả cũ. Nhãn "đang chờ trong hàng đợi" cũng đúng sự thật hơn là im lặng.
     """
     settings = get_settings()
+    job = db.get(AudioJob, job_id)
+    operation = operation_service.create_operation(
+        operation_type=operation_type,
+        source_type=OperationSourceType.AUDIO_JOB,
+        source_id=job_id,
+        user_id=job.user_id,
+        progress_stage="đang chờ trong hàng đợi",
+    )
 
     try:
         rq_job = get_queue().enqueue(
             ham,
             job_id,
+            operation.run_id,
+            job_id=f"ai-operation-{operation.run_id}",
             # Thử lại cho lỗi chớp nhoáng (mạng R2, LLM rate limit). Giãn dần 30s -> 2 phút.
             # Cần worker chạy kèm scheduler — xem scripts/rq_worker.py.
             retry=Retry(max=settings.rq_max_retry, interval=[30, 120]),
         )
     except RedisError as exc:
+        operation_service.mark_failed(operation.run_id)
         raise ExternalServiceError(
             "Hàng đợi xử lý chưa sẵn sàng. Khởi động Redis bằng `docker compose up -d redis` rồi thử lại."
         ) from exc
 
-    job = db.get(AudioJob, job_id)
+    operation_service.attach_rq_job(operation.run_id, rq_job.id)
     job.rq_job_id = rq_job.id
     job.status = AudioJobStatus.PROCESSING
     job.progress_stage = "đang chờ trong hàng đợi"
@@ -265,6 +279,7 @@ def start_transcribe(
         db,
         job_id,
         transcribe_job,
+        OperationType.RETRANSCRIBE,
     )
 
 
@@ -401,6 +416,27 @@ def start_summarize(
         db,
         job_id,
         summarize_job,
+        OperationType.SUMMARY,
+    )
+
+
+@router.post(
+    "/jobs/{job_id}/operations/{run_id}/cancel",
+    response_model=OperationStateResponse,
+    summary="Huỷ đúng một lượt nhận dạng/tóm tắt của file",
+)
+def cancel_voice_operation(
+    db: DbSession,
+    user: CurrentUser,
+    job_id: uuid.UUID,
+    run_id: uuid.UUID,
+) -> OperationStateResponse:
+    return user_operation_service.cancel_user_operation(
+        db,
+        user.id,
+        OperationSourceType.AUDIO_JOB,
+        job_id,
+        run_id,
     )
 
 

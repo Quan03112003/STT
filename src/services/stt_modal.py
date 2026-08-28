@@ -25,6 +25,30 @@ class ModalSTTError(RuntimeError):
     """Không gọi được STT/pipeline trên Modal."""
 
 
+def _wait_cancellable_call(call):
+    """Persist a Modal FunctionCall ID and poll it with logical cancel checkpoints."""
+    from modal.exception import TimeoutError as ModalTimeoutError
+
+    from src.services import operation_service
+
+    run_id = operation_service.current_run_id()
+    if run_id is None:
+        return call.get()
+    call_id = str(call.object_id)
+    if not operation_service.attach_modal_call(run_id, call_id):
+        call.cancel()
+        raise operation_service.OperationCanceled(f"Operation {run_id} đã bị huỷ")
+    try:
+        while True:
+            operation_service.check_active(run_id)
+            try:
+                return call.get(timeout=1.0)
+            except ModalTimeoutError:
+                continue
+    finally:
+        operation_service.clear_modal_call(run_id, call_id)
+
+
 def prewarm_stt_modal() -> str:
     """Start PhoWhisper in background without sending audio or blocking the API."""
     worker = _lay_lop_gpu()()
@@ -228,7 +252,13 @@ def transcribe_file_modal(
             "hotwords": sanitize_hotwords(resolved_hotwords) or "",
             "language": request_language,
         }
-        if skip_context_probe and on_progress is None:
+        from src.services import operation_service
+
+        if operation_service.current_run_id() is not None:
+            # A blocking `.remote()`/generator has no externally addressable handle.
+            # Spawn the existing non-generator method so cancel API can stop exact GPU input.
+            kq = _wait_cancellable_call(worker.transcribe.spawn(du_lieu, **call_args))
+        elif skip_context_probe and on_progress is None:
             # Live preview không dùng progress nội bộ của GPU. Một RPC duy nhất giảm
             # round-trip và không chạy generator polling cho mỗi cửa sổ ngắn.
             kq = worker.transcribe.remote(du_lieu, **call_args)
@@ -426,28 +456,35 @@ def diarize_and_transcribe_modal(
 
     kq = None
     try:
-        for buoc in worker.pipeline_stream.remote_gen(
-            du_lieu,
-            beam_size=1 if fast_live else settings.whisper_beam_size,
-            num_speakers=n_spk,
-            cluster_threshold=thr,
-            merge_gap_s=settings.diarization_merge_gap_s,
-            hotwords=sanitize_hotwords(resolved_hotwords) or "",
-            language="vi" if fast_live else f"auto_{probe_language}",
-        ):
-            if buoc.get("loai") == "stt_ready":
-                if on_stt_ready:
-                    on_stt_ready(buoc)
-            elif buoc.get("loai") == "tien_do":
-                if on_progress:
-                    on_progress(
-                        {
-                            "stt": int(buoc.get("stt", 0)),
-                            "diarize": int(buoc.get("diarize", 0)),
-                        }
-                    )
-            else:
-                kq = buoc
+        from src.services import operation_service
+
+        call_args = {
+            "beam_size": 1 if fast_live else settings.whisper_beam_size,
+            "num_speakers": n_spk,
+            "cluster_threshold": thr,
+            "merge_gap_s": settings.diarization_merge_gap_s,
+            "hotwords": sanitize_hotwords(resolved_hotwords) or "",
+            "language": "vi" if fast_live else f"auto_{probe_language}",
+        }
+        if operation_service.current_run_id() is not None:
+            # `pipeline_stream` is a generator and Modal 1.5.3 rejects `.spawn()` for
+            # generators. `pipeline` is a thin non-generator wrapper over the same `_pipeline`.
+            kq = _wait_cancellable_call(worker.pipeline.spawn(du_lieu, **call_args))
+        else:
+            for buoc in worker.pipeline_stream.remote_gen(du_lieu, **call_args):
+                if buoc.get("loai") == "stt_ready":
+                    if on_stt_ready:
+                        on_stt_ready(buoc)
+                elif buoc.get("loai") == "tien_do":
+                    if on_progress:
+                        on_progress(
+                            {
+                                "stt": int(buoc.get("stt", 0)),
+                                "diarize": int(buoc.get("diarize", 0)),
+                            }
+                        )
+                else:
+                    kq = buoc
     except Exception as exc:
         raise ModalSTTError(f"Gọi Modal pipeline thất bại: {exc}") from exc
 

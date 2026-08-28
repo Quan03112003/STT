@@ -41,6 +41,7 @@ from src.models.voice import (
     TranscriptResponse,
     TranscriptSegmentItem,
 )
+from src.models.operation import OperationSourceType
 from src.queue import get_redis
 from src.services import job_progress
 from src.services.job_status_service import doi_chieu_voi_rq
@@ -123,6 +124,8 @@ def _to_response(
     if tu_redis is not None:
         pt_stt, pt_diarize = tu_redis
 
+    from src.services.operation_service import get_current_source_operation
+
     return AudioJobResponse(
         id=job.id,
         user_id=job.user_id,
@@ -145,6 +148,7 @@ def _to_response(
         for_contract=job.for_contract,
         stt_confidence_bypassed=job.stt_confidence_bypassed,
         stt_hotwords=job.stt_hotwords,
+        active_operation=get_current_source_operation(OperationSourceType.AUDIO_JOB, job.id),
     )
 
 

@@ -13,6 +13,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from src.db.enums import AudioJobStatus
+from src.models.operation import OperationStateResponse
 
 
 class AudioJobResponse(BaseModel):
@@ -148,6 +149,11 @@ class AudioJobResponse(BaseModel):
         default=None,
         description="Tên riêng, mã và thuật ngữ ưu tiên khi nhận dạng giọng nói.",
         max_length=180,
+    )
+
+    active_operation: OperationStateResponse | None = Field(
+        default=None,
+        description="Lượt retranscribe/summary hiện tại; lưu bền trong Redis, không chỉ React state.",
     )
 
 

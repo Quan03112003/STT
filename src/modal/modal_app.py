@@ -2105,6 +2105,39 @@ class PhoWhisperGPU:
             diar_threads,
         )
 
+    @modal.method()
+    def pipeline(
+        self,
+        audio_bytes: bytes,
+        beam_size: int = 5,
+        num_speakers: int = -1,
+        cluster_threshold: float = DIAR_CLUSTER_THRESHOLD,
+        merge_gap_s: float = 0.8,
+        hotwords: str = "",
+        language: str = "vi",
+        emb_model: str = "",
+        min_on: float = 0.4,
+        min_off: float = 0.6,
+        diar_threads: int = 0,
+    ) -> dict:
+        """Cancellable non-generator handle over the unchanged canonical pipeline."""
+        for event in self._pipeline(
+            audio_bytes,
+            beam_size,
+            num_speakers,
+            cluster_threshold,
+            merge_gap_s,
+            hotwords,
+            language,
+            emb_model,
+            min_on,
+            min_off,
+            diar_threads,
+        ):
+            if event.get("loai") == "ket_qua":
+                return event
+        raise RuntimeError("Modal pipeline không trả về kết quả cuối")
+
 
 # ĐO PHƯƠNG ÁN TÁCH TIẾN TRÌNH (doc 19 §7).
 #

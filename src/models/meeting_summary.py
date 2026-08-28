@@ -5,6 +5,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from src.models.operation import OperationStateResponse
+
 
 class LiveMeetingSummaryResponse(BaseModel):
     meeting_id: uuid.UUID
@@ -23,3 +25,4 @@ class LiveMeetingSummaryResponse(BaseModel):
     agent_timings_ms: dict[str, int] = Field(default_factory=dict)
     progress_stage: str | None = None
     progress_pct: int = Field(default=0, ge=0, le=100)
+    active_operation: OperationStateResponse | None = None

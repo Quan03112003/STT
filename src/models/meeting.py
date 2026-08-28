@@ -5,6 +5,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field
 
+from src.models.operation import OperationStateResponse
+
 
 class CreateMeetingRequest(BaseModel):
     title: str | None = Field(default=None, max_length=255, description="Tiêu đề cuộc họp")
@@ -196,3 +198,4 @@ class MeetingTranscriptResponse(BaseModel):
     progress_pct: int | None = Field(default=None, ge=0, le=100, description="Tiến độ voice-to-text")
     speakers: list[MeetingTranscriptSpeaker] = Field(default_factory=list)
     blocks: list[MeetingTranscriptBlock] = Field(default_factory=list)
+    active_operation: OperationStateResponse | None = None

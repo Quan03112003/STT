@@ -38,6 +38,7 @@ from src.models.meeting import (
     SendMeetingMessageRequest,
     UpdateMeetingMediaRequest,
 )
+from src.models.operation import OperationSourceType, OperationStateResponse, OperationStatus, OperationType
 from src.queue import get_queue
 from src.services import (
     livekit_service,
@@ -45,6 +46,8 @@ from src.services import (
     meeting_speaker_service,
     meeting_transcript_service,
     offline_meeting_stream_service,
+    operation_service,
+    user_operation_service,
 )
 from src.services.meeting_finalization_service import finalize_meeting_job
 from src.services.meeting_live_transcription_service import (
@@ -462,6 +465,7 @@ async def upload_live_pcm(
 @router.post(
     "/{meeting_id}/transcript/retranscribe",
     response_model=MeetingTranscriptResponse,
+    status_code=status.HTTP_202_ACCEPTED,
     summary="Chạy lại STT cho từng người nói (giữ nguyên danh tính) — chỉ host",
 )
 def retranscribe_meeting(
@@ -469,7 +473,64 @@ def retranscribe_meeting(
     db: DbSession,
     user: CurrentUser,
 ) -> MeetingTranscriptResponse:
-    return meeting_transcript_service.retranscribe_meeting(db, user, meeting_id)
+    meeting = meeting_service._load_meeting(db, meeting_id)
+    if meeting.host_id != user.id:
+        raise ForbiddenError("Chỉ chủ phòng được nhận dạng lại cuộc họp")
+    current = operation_service.get_current_operation(
+        OperationSourceType.MEETING, meeting_id, OperationType.RETRANSCRIBE
+    )
+    if current and current.status in {
+        OperationStatus.QUEUED,
+        OperationStatus.RUNNING,
+        OperationStatus.CANCEL_REQUESTED,
+    }:
+        return meeting_transcript_service.get_meeting_transcript(db, user, meeting_id)
+
+    operation = operation_service.create_operation(
+        operation_type=OperationType.RETRANSCRIBE,
+        source_type=OperationSourceType.MEETING,
+        source_id=meeting_id,
+        user_id=user.id,
+        progress_stage="đang chờ nhận dạng lại",
+    )
+    try:
+        rq_job = get_queue().enqueue(
+            meeting_transcript_service.run_retranscribe_meeting_job,
+            user.id,
+            meeting_id,
+            operation.run_id,
+            job_id=f"ai-operation-{operation.run_id}",
+            retry=Retry(max=get_settings().rq_max_retry, interval=[30, 120]),
+        )
+    except RedisError as exc:
+        operation_service.mark_failed(operation.run_id)
+        raise ExternalServiceError("Hàng đợi nhận dạng chưa sẵn sàng") from exc
+    operation_service.attach_rq_job(operation.run_id, rq_job.id)
+    meeting.rq_job_id = rq_job.id
+    meeting.progress_stage = "retranscribing"
+    meeting.progress_pct = 0
+    db.commit()
+    return meeting_transcript_service.get_meeting_transcript(db, user, meeting_id)
+
+
+@router.post(
+    "/{meeting_id}/operations/{run_id}/cancel",
+    response_model=OperationStateResponse,
+    summary="Huỷ đúng một lượt nhận dạng/tóm tắt của cuộc họp",
+)
+def cancel_meeting_operation(
+    meeting_id: uuid.UUID,
+    run_id: uuid.UUID,
+    db: DbSession,
+    user: CurrentUser,
+) -> OperationStateResponse:
+    return user_operation_service.cancel_user_operation(
+        db,
+        user.id,
+        OperationSourceType.MEETING,
+        meeting_id,
+        run_id,
+    )
 
 
 @router.post(

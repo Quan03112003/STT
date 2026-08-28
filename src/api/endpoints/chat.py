@@ -193,9 +193,9 @@ def prewarm_rewriter(user: CurrentUser) -> dict:
     tối ưu độ trễ, hỏng thì chat vẫn chạy như cũ. Bên trong đã tự chặn gọi dồn (2 phút)
     nên bấm đóng/mở liên tục không biến thành nhiều lần thuê GPU.
     """
-    from src.services.modal_query_rewriter import prewarm_modal
-
-    prewarm_modal("mở khung chat AI")
+    # from src.services.modal_query_rewriter import prewarm_modal
+    #
+    # prewarm_modal("mở khung chat AI")
     return {"status": "accepted"}
 
 

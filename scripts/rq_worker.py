@@ -6,7 +6,7 @@
 Đây là thứ thay `BackgroundTasks`. Vì worker nằm ngoài tiến trình web nên `uvicorn --reload`
 nhảy hay Ctrl+C server đều KHÔNG giết job đang chạy nữa.
 
-VÌ SAO `SimpleWorker` CHỨ KHÔNG PHẢI `Worker` MẶC ĐỊNH
+VÌ SAO `SpawnWorker` CHỨ KHÔNG PHẢI `SimpleWorker` / `Worker` MẶC ĐỊNH
 
 `Worker` mặc định fork một tiến trình con cho MỖI job. Với PhoWhisper điều đó rất đắt:
 
@@ -15,9 +15,10 @@ VÌ SAO `SimpleWorker` CHỨ KHÔNG PHẢI `Worker` MẶC ĐỊNH
     - trên macOS, fork sau khi đã nạp thư viện native (torch/ctranslate2) còn hay crash
       (phải đặt OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES mới tránh được)
 
-`SimpleWorker` chạy job ngay trong tiến trình worker, nên model nạp MỘT LẦN rồi giữ ấm cho
-mọi job sau. Đánh đổi: không có cách ly tiến trình — job làm sập worker thì mất cả worker
-(RQ tự đánh dấu job failed, và `job_status_service` sẽ dọn `status` trong Postgres).
+`SimpleWorker.kill_horse()` là no-op trong RQ 2.10, nên `send_stop_job_command()` không thể
+dừng đúng job đang chạy. `SpawnWorker` giữ worker cha sống và chạy mỗi job trong work-horse
+riêng, cho phép stop/cancel chính xác mà không dùng `fork()` sau khi native libs đã nạp.
+PhoWhisper production nằm trên Modal nên không mất cache GPU local khi đổi worker.
 
 `with_scheduler=True` là BẮT BUỘC: `Retry(interval=[30, 120])` bên `endpoints/voice.py` đặt
 job vào lịch chờ, không có scheduler thì job hẹn giờ nằm im mãi không ai chạy.
@@ -41,7 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from rq import SimpleWorker  # noqa: E402
+from rq import SpawnWorker  # noqa: E402
 from rq.job import Job  # noqa: E402
 from rq.queue import Queue  # noqa: E402
 from rq.timeouts import TimerDeathPenalty  # noqa: E402
@@ -65,12 +66,10 @@ SONG_THEM_GIAY = 90
 DUNG_SCHEDULER = sys.platform != "win32"
 
 
-class WorkerCoNhipTim(SimpleWorker):
-    """`SimpleWorker` + nhịp tim chạy nền trong lúc job làm việc.
+class WorkerCoNhipTim(SpawnWorker):
+    """`SpawnWorker` + nhịp tim ngắn trong lúc work-horse làm việc.
 
-    VÌ SAO PHẢI TỰ LÀM: `SimpleWorker.get_heartbeat_ttl()` khai báo TTL = `job.timeout + 60`
-    — với timeout 2 tiếng của mình là hơn 2 TIẾNG — rồi chạy job thẳng trong luồng chính,
-    không đập nhịp lần nào nữa cho tới khi job xong.
+    Giữ heartbeat 30s/TTL 90s để worker chết được phát hiện nhanh, độc lập với timeout job.
 
     Hệ quả nếu để nguyên: worker bị SIGKILL/OOM thì key của nó vẫn nằm trong Redis suốt 2
     tiếng, `Worker.all()` vẫn thấy nó "sống", và job kẹt `processing` đúng 2 tiếng mới được
