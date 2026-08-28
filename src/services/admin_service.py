@@ -9,7 +9,8 @@ from pathlib import Path
 
 from redis.exceptions import RedisError
 from rq import Retry
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, union_all
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from src.config import get_settings
@@ -21,17 +22,32 @@ from src.core.exceptions import (
 )
 from src.core.security import hash_password
 from src.db.enums import AudioJobStatus, UserRole
-from src.db.models import AudioJob, TranscriptSegment, User
+from src.db.models import (
+    AgentInvocation,
+    AudioJob,
+    FilledDocument,
+    Meeting,
+    MeetingParticipant,
+    Message,
+    TranscriptSegment,
+    User,
+)
 from src.models.admin import (
+    AdminAgentUsage,
     AdminDashboardResponse,
+    AdminFeatureUsage,
     AdminFileResponse,
     AdminJobResponse,
     AdminRecentActivity,
     AdminUploadPoint,
+    AdminUserActivityPoint,
+    AdminUserActivityResponse,
+    AdminUserAgentUsage,
     AdminUserResponse,
 )
 from src.queue import get_queue
 from src.services import auth_service, voice_service
+from src.services.agent_telemetry_service import AGENT_CATALOG
 from src.services.audio_pipeline_service import summarize_job, transcribe_job
 
 # ---------------------------------------------------------------------------
@@ -202,6 +218,136 @@ def get_dashboard(db: Session) -> AdminDashboardResponse:
         for i in range(7)
     ]
 
+    activity_first_day = today - timedelta(days=13)
+    activity_start_dt = datetime.combine(
+        activity_first_day,
+        datetime.min.time(),
+        tzinfo=UTC,
+    )
+
+    new_user_dates = db.scalars(
+        select(User.created_at).where(User.created_at >= activity_start_dt)
+    ).all()
+    new_users_by_date: dict[date, int] = defaultdict(int)
+    for created_at in new_user_dates:
+        value = created_at
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=UTC)
+        new_users_by_date[value.date()] += 1
+
+    # "Người dùng hoạt động" là tài khoản có ít nhất một thao tác thực tế trong
+    # ngày: upload/xử lý audio, gửi tin nhắn, tạo phòng họp hoặc tạo tài liệu.
+    activity_events = union_all(
+        select(
+            AudioJob.user_id.label("user_id"),
+            func.date(AudioJob.created_at).label("activity_date"),
+        ).where(AudioJob.created_at >= activity_start_dt),
+        select(
+            Message.sender_id.label("user_id"),
+            func.date(Message.created_at).label("activity_date"),
+        ).where(
+            Message.created_at >= activity_start_dt,
+            Message.sender_id.is_not(None),
+        ),
+        select(
+            Meeting.host_id.label("user_id"),
+            func.date(Meeting.created_at).label("activity_date"),
+        ).where(Meeting.created_at >= activity_start_dt),
+        select(
+            FilledDocument.user_id.label("user_id"),
+            func.date(FilledDocument.created_at).label("activity_date"),
+        ).where(FilledDocument.created_at >= activity_start_dt),
+    ).subquery()
+
+    active_rows = db.execute(
+        select(
+            activity_events.c.activity_date,
+            func.count(func.distinct(activity_events.c.user_id)),
+        )
+        .group_by(activity_events.c.activity_date)
+        .order_by(activity_events.c.activity_date)
+    ).all()
+    active_users_by_date = {
+        (value if isinstance(value, date) else date.fromisoformat(str(value))): int(count)
+        for value, count in active_rows
+    }
+
+    user_activity_14d = [
+        AdminUserActivityPoint(
+            date=(activity_first_day + timedelta(days=i)).isoformat(),
+            new_users=new_users_by_date[activity_first_day + timedelta(days=i)],
+            active_users=active_users_by_date.get(
+                activity_first_day + timedelta(days=i),
+                0,
+            ),
+        )
+        for i in range(14)
+    ]
+    active_users_7d = int(
+        db.scalar(
+            select(func.count(func.distinct(activity_events.c.user_id))).where(
+                activity_events.c.activity_date >= today - timedelta(days=6)
+            )
+        )
+        or 0
+    )
+
+    feature_counts = {
+        "voice": int(db.scalar(select(func.count(AudioJob.id))) or 0),
+        "chat": int(
+            db.scalar(
+                select(func.count(Message.id)).where(Message.sender_id.is_not(None))
+            )
+            or 0
+        ),
+        "meeting": int(db.scalar(select(func.count(Meeting.id))) or 0),
+        "document": int(db.scalar(select(func.count(FilledDocument.id))) or 0),
+    }
+    feature_labels = {
+        "voice": "Chuyển giọng nói",
+        "chat": "Nhắn tin",
+        "meeting": "Phòng họp",
+        "document": "Tạo tài liệu",
+    }
+    feature_usage = [
+        AdminFeatureUsage(key=key, label=feature_labels[key], count=count)
+        for key, count in sorted(
+            feature_counts.items(),
+            key=lambda item: item[1],
+            reverse=True,
+        )
+    ]
+
+    try:
+        agent_rows = db.execute(
+            select(
+                AgentInvocation.agent_key,
+                func.count(AgentInvocation.id),
+                func.sum(
+                    case((AgentInvocation.success.is_(False), 1), else_=0)
+                ),
+            ).group_by(AgentInvocation.agent_key)
+        ).all()
+    except SQLAlchemyError:
+        # Deployment chưa chạy migration telemetry vẫn phải mở được Admin Dashboard.
+        db.rollback()
+        agent_rows = []
+    agent_counts = {
+        key: (int(count), int(failed_count or 0))
+        for key, count, failed_count in agent_rows
+    }
+    agent_usage = [
+        AdminAgentUsage(
+            key=key,
+            label=label,
+            count=agent_counts.get(key, (0, 0))[0],
+            failed_count=agent_counts.get(key, (0, 0))[1],
+        )
+        for key, label in AGENT_CATALOG.items()
+    ]
+    agent_usage.sort(key=lambda item: item.count, reverse=True)
+    total_agent_calls = sum(item.count for item in agent_usage)
+
     recent_rows = db.execute(
         select(AudioJob, User.email)
         .join(User, User.id == AudioJob.user_id)
@@ -230,6 +376,12 @@ def get_dashboard(db: Session) -> AdminDashboardResponse:
         pending_jobs=pending_jobs,
         average_processing_sec=average_processing_sec,
         uploads_7d=uploads_7d,
+        user_activity_14d=user_activity_14d,
+        feature_usage=feature_usage,
+        active_users_7d=active_users_7d,
+        total_agents=len(AGENT_CATALOG),
+        total_agent_calls=total_agent_calls,
+        agent_usage=agent_usage,
         recent_activity=recent_activity,
     )
 
@@ -253,6 +405,121 @@ def list_users(db: Session) -> list[AdminUserResponse]:
         _to_user_response(user, int(file_count or 0))
         for user, file_count in rows
     ]
+
+
+def get_user_activity(
+    db: Session,
+    user_id: uuid.UUID,
+) -> AdminUserActivityResponse:
+    user = db.get(User, user_id)
+    if user is None:
+        raise NotFoundError("Không tìm thấy tài khoản")
+
+    total_files, total_storage_bytes, last_file_at = db.execute(
+        select(
+            func.count(AudioJob.id),
+            func.coalesce(func.sum(AudioJob.file_size_bytes), 0),
+            func.max(AudioJob.created_at),
+        ).where(AudioJob.user_id == user_id)
+    ).one()
+
+    meetings_hosted = int(
+        db.scalar(
+            select(func.count(Meeting.id)).where(Meeting.host_id == user_id)
+        )
+        or 0
+    )
+    meetings_joined = int(
+        db.scalar(
+            select(func.count(func.distinct(MeetingParticipant.meeting_id)))
+            .join(Meeting, Meeting.id == MeetingParticipant.meeting_id)
+            .where(
+                MeetingParticipant.user_id == user_id,
+                Meeting.host_id != user_id,
+            )
+        )
+        or 0
+    )
+    last_hosted_at = db.scalar(
+        select(func.max(Meeting.created_at)).where(Meeting.host_id == user_id)
+    )
+    last_joined_at = db.scalar(
+        select(func.max(MeetingParticipant.joined_at)).where(
+            MeetingParticipant.user_id == user_id
+        )
+    )
+
+    try:
+        agent_rows = db.execute(
+            select(
+                AgentInvocation.agent_key,
+                func.count(AgentInvocation.id),
+                func.sum(
+                    case((AgentInvocation.success.is_(False), 1), else_=0)
+                ),
+                func.coalesce(func.sum(AgentInvocation.input_tokens), 0),
+                func.coalesce(func.sum(AgentInvocation.output_tokens), 0),
+                func.max(AgentInvocation.created_at),
+            )
+            .where(AgentInvocation.user_id == user_id)
+            .group_by(AgentInvocation.agent_key)
+        ).all()
+    except SQLAlchemyError:
+        # Cho phép mở chi tiết user trong khoảng deployment chưa chạy migration mới.
+        db.rollback()
+        agent_rows = []
+
+    agent_usage = [
+        AdminUserAgentUsage(
+            key=key,
+            label=AGENT_CATALOG.get(key, key.replace("_", " ").title()),
+            call_count=int(call_count),
+            failed_count=int(failed_count or 0),
+            input_tokens=int(input_tokens or 0),
+            output_tokens=int(output_tokens or 0),
+            total_tokens=int(input_tokens or 0) + int(output_tokens or 0),
+            last_used_at=last_used_at,
+        )
+        for (
+            key,
+            call_count,
+            failed_count,
+            input_tokens,
+            output_tokens,
+            last_used_at,
+        ) in agent_rows
+    ]
+    agent_usage.sort(key=lambda item: item.call_count, reverse=True)
+
+    total_input_tokens = sum(item.input_tokens for item in agent_usage)
+    total_output_tokens = sum(item.output_tokens for item in agent_usage)
+    activity_times = [
+        value
+        for value in (
+            last_file_at,
+            last_hosted_at,
+            last_joined_at,
+            *(item.last_used_at for item in agent_usage),
+        )
+        if value is not None
+    ]
+
+    return AdminUserActivityResponse(
+        user_id=user.id,
+        full_name=user.full_name,
+        email=user.email,
+        total_files=int(total_files or 0),
+        total_storage_bytes=int(total_storage_bytes or 0),
+        meetings_hosted=meetings_hosted,
+        meetings_joined=meetings_joined,
+        total_meetings=meetings_hosted + meetings_joined,
+        total_agent_calls=sum(item.call_count for item in agent_usage),
+        total_input_tokens=total_input_tokens,
+        total_output_tokens=total_output_tokens,
+        total_tokens=total_input_tokens + total_output_tokens,
+        last_active_at=max(activity_times) if activity_times else None,
+        agent_usage=agent_usage,
+    )
 
 
 def create_user(

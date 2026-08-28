@@ -29,6 +29,23 @@ const adminNav: NavItem[] = [
 
 const SIDEBAR_STORAGE_KEY = "vinavoice-sidebar-collapsed";
 
+const storageNumberFormatter = new Intl.NumberFormat("vi-VN", {
+  maximumFractionDigits: 2,
+});
+
+function formatStorageBytes(bytes: number): string {
+  if (bytes <= 0) return "0 B";
+
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const unitIndex = Math.min(
+    Math.floor(Math.log(bytes) / Math.log(1024)),
+    units.length - 1,
+  );
+  const value = bytes / 1024 ** unitIndex;
+
+  return `${storageNumberFormatter.format(value)} ${units[unitIndex]}`;
+}
+
 export function AppShell({
   role,
   children,
@@ -46,6 +63,8 @@ export function AppShell({
   const [notificationsOpen, setNotificationsOpen] = useState(false);
 
   const [meetingInvites, setMeetingInvites] = useState<MeetingInvite[]>([]);
+
+  const [storageBytes, setStorageBytes] = useState<number | null>(null);
 
   const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(
     null,
@@ -140,6 +159,39 @@ export function AppShell({
       window.clearInterval(timer);
     };
   }, [user]);
+
+  /**
+   * Dung lượng thật của user, được backend tổng hợp từ các file đã tải lên.
+   * Admin không cần chỉ số cá nhân này nên không gọi API và không render thẻ.
+   */
+  useEffect(() => {
+    if (role !== "user" || !user || USE_MOCK_AUTH) {
+      setStorageBytes(null);
+      return;
+    }
+
+    let active = true;
+
+    const loadStorageUsage = async () => {
+      try {
+        const overview = await api.getDashboardOverview();
+
+        if (active) {
+          setStorageBytes(Math.max(0, overview.storage_bytes));
+        }
+      } catch {
+        if (active) {
+          setStorageBytes(null);
+        }
+      }
+    };
+
+    void loadStorageUsage();
+
+    return () => {
+      active = false;
+    };
+  }, [role, user]);
 
   const initials = useMemo(() => {
     return (user?.full_name ?? "User")
@@ -300,18 +352,20 @@ export function AppShell({
             BOTTOM AREA
         ========================== */}
         <div className="sidebar-bottom">
-          <div className="usage-card">
-            <div className="usage-head">
-              <span>Dung lượng tháng</span>
-              <b>68%</b>
-            </div>
+          {role === "user" && (
+            <div className="usage-card">
+              <div className="usage-head">
+                <span>Dung lượng đã dùng</span>
+                <b>
+                  {storageBytes === null
+                    ? "Đang tải..."
+                    : formatStorageBytes(storageBytes)}
+                </b>
+              </div>
 
-            <div className="progress">
-              <span style={{ width: "68%" }} />
+              <small>Tổng dung lượng các tệp đã tải lên</small>
             </div>
-
-            <small>6.8 GB / 10 GB</small>
-          </div>
+          )}
 
           <button
             className="profile-row"

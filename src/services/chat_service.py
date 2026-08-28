@@ -48,9 +48,9 @@ from src.db.models import (
     Citation,
     Conversation,
     ConversationMember,
-    Message,
     Meeting,
     MeetingParticipant,
+    Message,
     SummaryItem,
     TranscriptSegment,
     User,
@@ -70,6 +70,7 @@ from src.models.chat import (
 )
 from src.models.voice import CitationItem
 from src.queue import get_queue
+from src.services.agent_telemetry_service import agent_user_context
 from src.services.retrieval import retrieve_facts
 from src.services.storage_service import (
     StorageError,
@@ -93,15 +94,16 @@ async def handle_chat(
     logger.info("Xử lý chat, độ dài message=%d", len(message))
 
     if db is not None and user_id is not None:
-        return await _handle_rag_chat(
-            db,
-            user_id,
-            message,
-            conversation_id=conversation_id,
-            job_id=job_id,
-            meeting_id=meeting_id,
-            history=history,
-        )
+        with agent_user_context(user_id):
+            return await _handle_rag_chat(
+                db,
+                user_id,
+                message,
+                conversation_id=conversation_id,
+                job_id=job_id,
+                meeting_id=meeting_id,
+                history=history,
+            )
 
     try:
         result = await agent.ainvoke({"query": message})

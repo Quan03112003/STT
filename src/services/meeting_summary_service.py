@@ -30,6 +30,7 @@ from src.db.session import SessionLocal
 from src.models.meeting_summary import LiveMeetingSummaryResponse
 from src.queue import get_queue, get_redis
 from src.services import meeting_service, meeting_transcript_service
+from src.services.agent_telemetry_service import agent_user_context
 from src.services.audio_pipeline_service import PipelinePersistenceTarget, _ghi_ket_qua
 
 logger = get_logger(__name__)
@@ -386,7 +387,8 @@ def summarize_meeting(db: Session, user: User, meeting_id: uuid.UUID) -> LiveMee
         )
 
     async def _chay() -> dict:
-        payload = await run_meeting_pipeline(transcript, on_step=_on_step)
+        with agent_user_context(user.id):
+            payload = await run_meeting_pipeline(transcript, on_step=_on_step)
         payload["agent_timings_ms"] = {
             **agent_timings_ms,
             "multi_agent_total": round((time.perf_counter() - agent_started) * 1000),

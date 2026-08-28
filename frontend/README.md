@@ -1,7 +1,5 @@
 # P-034 Frontend
-
 Frontend Next.js App Router cho hệ thống Voice Agent, gồm đầy đủ UI và luồng tương tác mock:
-
 - Đăng nhập, đăng ký, đăng nhập Google.
 - Dashboard người dùng.
 - Upload MP3/WAV/M4A/MP4, tiến trình Speech-to-Text, tóm tắt, transcript.
@@ -11,9 +9,7 @@ Frontend Next.js App Router cho hệ thống Voice Agent, gồm đầy đủ UI 
 - Quản lý tài khoản: tìm kiếm, lọc, thêm, khóa/mở khóa, xóa.
 - Quản lý file: tìm kiếm, lọc, xem chi tiết AI, nghe thử, xóa.
 - AI Processing Monitor: lọc job, tiến trình trực tiếp, retry và cancel.
-
 ## Chạy dự án
-
 ```bash
 copy .env.local.example .env.local
 npm install
@@ -21,7 +17,6 @@ npm run dev
 uvicorn src.main:app --reload --port 8000
 
 ```
-
 Mở http://localhost:3000.
 
 ## Tài khoản mock

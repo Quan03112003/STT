@@ -26,6 +26,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from src.agents.formatting import Block, Segment, as_numbered_transcript, batched_by_block
+from src.services.agent_telemetry_service import invoke_agent_llm
 from src.services.llm import get_structured_llm
 from src.services.punctuation import load_glossary
 
@@ -240,7 +241,11 @@ async def _curate_batch(batch: list[Segment], attempt: int = 1) -> dict[str, str
     )
 
     try:
-        result: CuratedBatch | None = await llm.ainvoke(prompt)
+        result: CuratedBatch | None = await invoke_agent_llm(
+            llm,
+            prompt,
+            agent_name="Curator",
+        )
     except Exception as exc:  # lỗi mạng / parse / rate limit
         logger.warning("Curator lô %s lỗi (lần %d): %s", batch[0].id, attempt, exc)
         return await _retry_or_give_up(batch, attempt)

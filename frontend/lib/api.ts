@@ -12,6 +12,7 @@ import type {
 import type {
   AdminDashboardData,
   AdminUser,
+  AdminUserActivity,
   ManagedFile,
   ProcessingJob,
 } from "@/types/admin";
@@ -515,6 +516,25 @@ sendVoiceMessage: async (
       pending_jobs: number;
       average_processing_sec: number;
       uploads_7d: Array<{ date: string; count: number }>;
+      user_activity_14d: Array<{
+        date: string;
+        new_users: number;
+        active_users: number;
+      }>;
+      feature_usage: Array<{
+        key: string;
+        label: string;
+        count: number;
+      }>;
+      active_users_7d: number;
+      total_agents: number;
+      total_agent_calls: number;
+      agent_usage: Array<{
+        key: string;
+        label: string;
+        count: number;
+        failed_count: number;
+      }>;
       recent_activity: Array<{
         id: string;
         file_name: string;
@@ -534,6 +554,21 @@ sendVoiceMessage: async (
       pendingJobs: row.pending_jobs,
       averageProcessingSec: row.average_processing_sec,
       uploads7d: row.uploads_7d,
+      userActivity14d: row.user_activity_14d.map((item) => ({
+        date: item.date,
+        newUsers: item.new_users,
+        activeUsers: item.active_users,
+      })),
+      featureUsage: row.feature_usage,
+      activeUsers7d: row.active_users_7d,
+      totalAgents: row.total_agents,
+      totalAgentCalls: row.total_agent_calls,
+      agentUsage: row.agent_usage.map((item) => ({
+        key: item.key,
+        label: item.label,
+        count: item.count,
+        failedCount: item.failed_count,
+      })),
       recentActivity: row.recent_activity.map((item) => ({
         id: item.id,
         fileName: item.file_name,
@@ -564,6 +599,60 @@ sendVoiceMessage: async (
       fileCount: row.file_count,
       createdAt: new Date(row.created_at).toLocaleDateString("vi-VN"),
     }));
+  },
+
+  getUserActivity: async (id: string): Promise<AdminUserActivity> => {
+    const row = await apiFetch<{
+      user_id: string;
+      full_name: string;
+      email: string;
+      total_files: number;
+      total_storage_bytes: number;
+      meetings_hosted: number;
+      meetings_joined: number;
+      total_meetings: number;
+      total_agent_calls: number;
+      total_input_tokens: number;
+      total_output_tokens: number;
+      total_tokens: number;
+      last_active_at: string | null;
+      agent_usage: Array<{
+        key: string;
+        label: string;
+        call_count: number;
+        failed_count: number;
+        input_tokens: number;
+        output_tokens: number;
+        total_tokens: number;
+        last_used_at: string | null;
+      }>;
+    }>(`/api/v1/admin/users/${id}/activity`);
+
+    return {
+      userId: row.user_id,
+      fullName: row.full_name,
+      email: row.email,
+      totalFiles: row.total_files,
+      totalStorageBytes: row.total_storage_bytes,
+      meetingsHosted: row.meetings_hosted,
+      meetingsJoined: row.meetings_joined,
+      totalMeetings: row.total_meetings,
+      totalAgentCalls: row.total_agent_calls,
+      totalInputTokens: row.total_input_tokens,
+      totalOutputTokens: row.total_output_tokens,
+      totalTokens: row.total_tokens,
+      lastActiveAt: row.last_active_at,
+      agentUsage: row.agent_usage.map((agent) => ({
+        key: agent.key,
+        label: agent.label,
+        callCount: agent.call_count,
+        failedCount: agent.failed_count,
+        inputTokens: agent.input_tokens,
+        outputTokens: agent.output_tokens,
+        totalTokens: agent.total_tokens,
+        lastUsedAt: agent.last_used_at,
+      })),
+    };
   },
 
   createUser: async (
