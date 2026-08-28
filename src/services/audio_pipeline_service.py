@@ -293,6 +293,7 @@ def _chay_stt(db: Session, job: AudioJob, path: str) -> tuple[list[dict], float]
                 "duration": t.duration,
                 "speaker_label": t.speaker,
                 "confidence": t.confidence,
+                "words": t.words,
             }
             for t in r.turns
         ]
