@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field
 
@@ -17,6 +18,20 @@ class AudioChunkPayload(BaseModel):
     start_ms: int = Field(..., ge=0, description="Mốc thời gian bắt đầu chunk (milliseconds tính từ đầu meeting)")
     end_ms: int = Field(..., ge=0, description="Mốc thời gian kết thúc chunk (milliseconds)")
     pcm_base64: str = Field(..., description="Dữ liệu audio PCM mono 16kHz (Int16) mã hoá base64")
+    capture_started_at_ms: int | None = Field(default=None, ge=0, description="T0 epoch ms lúc bắt đầu gom transport chunk")
+    chunk_ready_at_ms: int | None = Field(default=None, ge=0, description="T1 epoch ms lúc transport chunk sẵn sàng")
+    client_sent_at_ms: int | None = Field(default=None, ge=0, description="Epoch ms lúc browser gửi chunk (đo latency)")
+
+
+class StreamingLatencyEvent(BaseModel):
+    """Diagnostic metadata browser gửi lại sau khi transcript đã render; không chứa audio/text."""
+
+    participant_id: uuid.UUID
+    stream_session_id: str
+    sequence: int = Field(..., ge=0)
+    utterance_id: str
+    is_final: bool = False
+    timing: dict[str, Any]
 
 
 class AudioChunkIngestResponse(BaseModel):
@@ -32,6 +47,7 @@ class EndStreamRequest(BaseModel):
 
     participant_id: uuid.UUID = Field(..., description="ID người dùng kết thúc stream")
     final_sequence: int = Field(..., ge=0, description="Số sequence cuối cùng đã gửi")
+    stream_session_id: str | None = Field(default=None, description="Phiên capture đang kết thúc; dùng để bỏ qua marker cũ")
 
 
 class StreamParticipantStatus(BaseModel):
@@ -65,3 +81,7 @@ class LiveTranscriptItem(BaseModel):
     end_ms: int = Field(..., description="Thời điểm kết thúc (ms)")
     text: str = Field(..., description="Nội dung văn bản nhận dạng được")
     is_final: bool = Field(default=False, description="Trạng thái đoạn văn bản ('false' = partial/dở dang, 'true' = final)")
+    display_state: str | None = Field(default=None, description="Trạng thái UX của cùng utterance")
+    stream_session_id: str | None = None
+    utterance_sequence: int | None = None
+    utterance_started_at_ms: int | None = None

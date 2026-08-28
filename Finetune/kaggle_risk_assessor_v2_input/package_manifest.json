@@ -1,0 +1,30 @@
+{
+  "contains_audio": false,
+  "contains_frozen_government_benchmark": false,
+  "contains_model_weights": false,
+  "files": 15,
+  "forbidden_files": [],
+  "is_private": true,
+  "kaggle_slug": "khiemkk/risk-assessor-v2",
+  "package": "kaggle_risk_assessor_v2_input",
+  "secret_matches": [],
+  "sha256": {
+    "builders/audit_risk_metric_distribution.py": "840f7184fb9654d4a1f8e6a31a30e5b300a9027fd5a9f3b9e68c3520ecb3d9b9",
+    "builders/build_risk_assessor_v2.py": "468037a0da6ea114048409a506dd6074a93b80987787efcb09fdd68246b3f500",
+    "builders/build_risk_number_synthetic_v1.py": "4b1a254782c24859cab9b359e449d7952cc473e4c7c8b9dae9d17621143c07c0",
+    "builders/merge_risk_assessor_v2.py": "92e73177ab780b9f0007d6c71d977aaa3003bfc61a227a51f8e89de33acd3b05",
+    "builders/risk_metrics.py": "200a7e3c6fd9dfe41569aeae787850558feafefdb8c9bfef99531d2b27c02637",
+    "builders/vi_number_speech.py": "46f7c5656ccbc00269763277f2e34a4f946e0dbcdcf28367f223706f2b03cc88",
+    "risk_assessor_v2/labeling_report_v2.md": "c10860ecf03640a49c456ed77c4ea0d17d14163fa01738d05e507e550109bd04",
+    "risk_assessor_v2/manifest.json": "ca58bbf47d0d0090e249a0b9b5da37a92774540f3378ab1c4471f048b7b07617",
+    "risk_assessor_v2/review_queue.jsonl": "ebe66942dbe759672b0aef5f78e03eaf2f9663927427005838a842f73f668abc",
+    "risk_assessor_v2/risk_assessor_v2.jsonl": "203e1d583f099ec0043fc35ce85c9b28e4bf4bc8089fbc34a9d5e705af06930d",
+    "risk_assessor_v2/risk_assessor_v2_accepted.jsonl": "9fed3e7daa20a877064706fd198ad078ecd7e77d61717c27b99bcecae70ad71f",
+    "risk_assessor_v2/risk_labels.jsonl": "9ec513fc689357486a59b461c6d590e8a5e0e21b439a8dd7ad75a8bf658b0b55",
+    "risk_assessor_v2/summary_workshop.json": "18c2abfec6332ddd7008722166d50bb34656e134555ef65c5d97f65408224764",
+    "risk_number_synthetic_v1/manifest.json": "17249d8634facf692825d86af658bf845ac3b9bb2802adf4c27b331c0e4f90c0",
+    "risk_number_synthetic_v1/number_samples.jsonl": "818a679bbc1388bcb4d778e8cab73b7086cd005d3a45472eab8f3dbd418be399"
+  },
+  "total_bytes": 33817728,
+  "total_mb": 32.25
+}

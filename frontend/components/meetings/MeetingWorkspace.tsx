@@ -6,6 +6,10 @@ import { Icon } from "@/components/ui/Icon";
 import { useCurrentUser } from "@/hooks/useAuth";
 import { api, ApiError, API_BASE_URL } from "@/lib/api";
 import { authStore } from "@/lib/authStore";
+import {
+  getLiveCaptionMediaPolicy,
+  LIVE_CAPTIONS_PREFERENCE_KEY,
+} from "@/lib/liveCaptions";
 import type { ContractTemplate } from "@/types/contract";
 import type { LiveMeetingSummary, MeetingDetail, MeetingSummary } from "@/types/meeting";
 import { useLiveKitRoom } from "./useLiveKitRoom";
@@ -96,6 +100,7 @@ export function MeetingWorkspace() {
   const [toast, setToast] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(true);
+  const [liveCaptionsEnabled, setLiveCaptionsEnabled] = useState<boolean | null>(null);
   const [showMembers, setShowMembers] = useState(false);
   const [showInvite, setShowInvite] = useState(false);
   const [chatInput, setChatInput] = useState("");
@@ -151,11 +156,12 @@ export function MeetingWorkspace() {
   const localStreamRef = useRef<MediaStream | null>(null);
   /** true sau khi user chủ động rời/kết thúc — chặn poll kéo lại vào phòng */
   const leftSessionRef = useRef(false);
+  const liveCaptionPolicy = getLiveCaptionMediaPolicy(liveCaptionsEnabled === true);
 
   const { flushAndStop: flushStreamingAudio } = useAudioWorkletCapture({
     meetingId: meeting?.id ?? null,
     audioTrack: localStream?.getAudioTracks()[0] ?? null,
-    isEnabled: phase === "meeting",
+    isEnabled: phase === "meeting" && !isMuted && liveCaptionPolicy.streamPcm,
     token: authStore.getToken(),
   });
 
@@ -164,6 +170,11 @@ export function MeetingWorkspace() {
   useEffect(() => {
     localStreamRef.current = localStream;
   }, [localStream]);
+
+  useEffect(() => {
+    const stored = window.localStorage.getItem(LIVE_CAPTIONS_PREFERENCE_KEY);
+    setLiveCaptionsEnabled(stored === null ? true : stored === "true");
+  }, []);
 
   /** Tắt hẳn mic/cam (track.stop) — enabled=false vẫn để đèn webcam sáng. */
   function stopLocalMediaHard() {
@@ -240,6 +251,17 @@ export function MeetingWorkspace() {
       cancelled = true;
     };
   }, [phase, lastSummary?.meeting_id]);
+
+  // Prejoin che cold-start của PhoWhisper; fire-and-forget, không cản user vào phòng.
+  useEffect(() => {
+    if (phase !== "prejoin" || !liveCaptionPolicy.prewarmStreamingStt) return;
+    const token = authStore.getToken();
+    if (!token) return;
+    void fetch(`${API_BASE_URL}/api/v1/meetings/stream/warm-gpu`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => undefined);
+  }, [phase, liveCaptionPolicy.prewarmStreamingStt]);
 
   useEffect(() => {
     if (!minutesTemplate || minutesTemplate.status !== "uploaded") return undefined;
@@ -1486,6 +1508,20 @@ export function MeetingWorkspace() {
                 <span className="zoom-ctrl-pad">{isCamOff ? <Icon name="video-off" size={18}/> : <Icon name="video" size={18}/>}</span>
                 <span>{isCamOff ? "Cam tắt" : "Cam bật"}</span>
               </button>
+              <button
+                type="button"
+                className={`zoom-ctrl ${liveCaptionsEnabled === false ? "zoom-ctrl-active" : "zoom-ctrl-blue"}`}
+                aria-pressed={liveCaptionsEnabled !== false}
+                onClick={() => {
+                  const enabled = liveCaptionsEnabled === false;
+                  setLiveCaptionsEnabled(enabled);
+                  window.localStorage.setItem(LIVE_CAPTIONS_PREFERENCE_KEY, String(enabled));
+                  if (!enabled) setTranscriptOpen(false);
+                }}
+              >
+                <span className="zoom-ctrl-pad"><Icon name="files" size={18}/></span>
+                <span>Live Captions {liveCaptionsEnabled === false ? "OFF" : "ON"}</span>
+              </button>
             </div>
 
             <div className="zoom-prejoin-actions">
@@ -1838,7 +1874,7 @@ export function MeetingWorkspace() {
           </aside>
         )}
 
-        {transcriptOpen && meeting && (
+        {liveCaptionPolicy.showLiveTranscript && transcriptOpen && meeting && (
           <aside className="w-80 h-full p-2 flex-shrink-0 z-10">
             <LiveTranscriptPanel meetingId={meeting.id} token={authStore.getToken()} />
           </aside>
@@ -1892,10 +1928,12 @@ export function MeetingWorkspace() {
           <span className="zoom-ctrl-pad"><Icon name="chat" size={18}/></span>
           <span>Chat</span>
         </button>
-        <button type="button" className={`zoom-ctrl ${transcriptOpen ? "zoom-ctrl-blue" : ""}`} onClick={() => setTranscriptOpen((v) => !v)}>
-          <span className="zoom-ctrl-pad"><Icon name="files" size={18}/></span>
-          <span>Transcript</span>
-        </button>
+        {liveCaptionPolicy.showLiveTranscript && (
+          <button type="button" className={`zoom-ctrl ${transcriptOpen ? "zoom-ctrl-blue" : ""}`} onClick={() => setTranscriptOpen((v) => !v)}>
+            <span className="zoom-ctrl-pad"><Icon name="files" size={18}/></span>
+            <span>Transcript</span>
+          </button>
+        )}
         <button type="button" className={`zoom-ctrl ${showMembers ? "zoom-ctrl-blue" : ""}`} onClick={() => setShowMembers((v) => !v)}>
           <span className="zoom-ctrl-pad"><Icon name="users" size={18}/></span>
           <span>Thành viên</span>

@@ -1,0 +1,886 @@
+{
+  "government_examples_per_event": {
+    "gov_001_qh9_open_2025": 5,
+    "gov_004_qh6_qna_close_2023": 23,
+    "gov_005_qh7_qna_open_2024": 5,
+    "gov_006_qh7_qna_close_2024": 1,
+    "gov_007_ubtvqh36_qna_open_2024": 1,
+    "gov_008_ubtvqh36_qna_close_2024": 2,
+    "gov_010_pm_inaugural_2021": 2,
+    "gov_012_pm_qna_digital_economy_2023": 1,
+    "gov_014_pm_qna_duong_khac_mai_2023": 1,
+    "gov_015_pm_qna_cam_thi_man_2023": 1,
+    "gov_018_finance_minister_qna_2022": 2,
+    "gov_019_interior_minister_qna_2022": 1,
+    "gov_020_construction_minister_qna_2022": 1
+  },
+  "per_example": [
+    {
+      "assistant_supervised_tokens": 96,
+      "prefix_ok": true,
+      "prompt_tokens": 210,
+      "sample_id": "fleurs_000011",
+      "serialized_tokens": 306,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 363,
+      "prefix_ok": true,
+      "prompt_tokens": 453,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part2_B2_S9_S16",
+      "serialized_tokens": 816,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 383,
+      "prefix_ok": true,
+      "prompt_tokens": 470,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part2_B1_S1_S8",
+      "serialized_tokens": 853,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 345,
+      "prefix_ok": true,
+      "prompt_tokens": 429,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part2_B3_S17_S24",
+      "serialized_tokens": 774,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 443,
+      "prefix_ok": true,
+      "prompt_tokens": 549,
+      "sample_id": "government_gov_001_qh9_open_2025_B4_S25_S32",
+      "serialized_tokens": 992,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 63,
+      "prefix_ok": true,
+      "prompt_tokens": 195,
+      "sample_id": "fleurs_000205",
+      "serialized_tokens": 258,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 624,
+      "prefix_ok": true,
+      "prompt_tokens": 690,
+      "sample_id": "government_gov_001_qh9_open_2025_B2_S9_S16",
+      "serialized_tokens": 1314,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 590,
+      "prefix_ok": true,
+      "prompt_tokens": 671,
+      "sample_id": "government_gov_006_qh7_qna_close_2024_B1_S1_S4",
+      "serialized_tokens": 1261,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 475,
+      "prefix_ok": true,
+      "prompt_tokens": 556,
+      "sample_id": "government_gov_005_qh7_qna_open_2024_B2_S9_S16",
+      "serialized_tokens": 1031,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 283,
+      "prefix_ok": true,
+      "prompt_tokens": 362,
+      "sample_id": "government_gov_015_pm_qna_cam_thi_man_2023_P01_B1_S1_S1",
+      "serialized_tokens": 645,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 57,
+      "prefix_ok": true,
+      "prompt_tokens": 186,
+      "sample_id": "fleurs_000920",
+      "serialized_tokens": 243,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 45,
+      "prefix_ok": true,
+      "prompt_tokens": 155,
+      "sample_id": "fleurs_000190",
+      "serialized_tokens": 200,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 72,
+      "prefix_ok": true,
+      "prompt_tokens": 197,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part3_B7_S49_S50",
+      "serialized_tokens": 269,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 68,
+      "prefix_ok": true,
+      "prompt_tokens": 191,
+      "sample_id": "fleurs_000767",
+      "serialized_tokens": 259,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 669,
+      "prefix_ok": true,
+      "prompt_tokens": 712,
+      "sample_id": "government_gov_010_pm_inaugural_2021_B2_S5_S8",
+      "serialized_tokens": 1381,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 325,
+      "prefix_ok": true,
+      "prompt_tokens": 414,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part4_B5_S33_S40",
+      "serialized_tokens": 739,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 55,
+      "prefix_ok": true,
+      "prompt_tokens": 166,
+      "sample_id": "fleurs_001447",
+      "serialized_tokens": 221,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 290,
+      "prefix_ok": true,
+      "prompt_tokens": 382,
+      "sample_id": "workshop_3734e973-9f1c-4b52-a3a6-0c7f0a80828d_B3_S72_S79_part1",
+      "serialized_tokens": 672,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 837,
+      "prefix_ok": true,
+      "prompt_tokens": 906,
+      "sample_id": "government_gov_018_finance_minister_qna_2022_B1_S1_S5",
+      "serialized_tokens": 1743,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 440,
+      "prefix_ok": true,
+      "prompt_tokens": 519,
+      "sample_id": "government_gov_005_qh7_qna_open_2024_B3_S17_S24",
+      "serialized_tokens": 959,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 46,
+      "prefix_ok": true,
+      "prompt_tokens": 161,
+      "sample_id": "fleurs_000890",
+      "serialized_tokens": 207,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 677,
+      "prefix_ok": true,
+      "prompt_tokens": 769,
+      "sample_id": "government_gov_019_interior_minister_qna_2022_B1_S1_S4",
+      "serialized_tokens": 1446,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 69,
+      "prefix_ok": true,
+      "prompt_tokens": 181,
+      "sample_id": "fleurs_000379",
+      "serialized_tokens": 250,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 271,
+      "prefix_ok": true,
+      "prompt_tokens": 369,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part1_B4_S25_S29",
+      "serialized_tokens": 640,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 44,
+      "prefix_ok": true,
+      "prompt_tokens": 169,
+      "sample_id": "fleurs_000222",
+      "serialized_tokens": 213,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 416,
+      "prefix_ok": true,
+      "prompt_tokens": 507,
+      "sample_id": "government_gov_005_qh7_qna_open_2024_B4_S25_S32",
+      "serialized_tokens": 923,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 409,
+      "prefix_ok": true,
+      "prompt_tokens": 505,
+      "sample_id": "government_gov_005_qh7_qna_open_2024_B1_S1_S8",
+      "serialized_tokens": 914,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 336,
+      "prefix_ok": true,
+      "prompt_tokens": 426,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part3_B1_S1_S8",
+      "serialized_tokens": 762,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 306,
+      "prefix_ok": true,
+      "prompt_tokens": 395,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part2_B4_S25_S32",
+      "serialized_tokens": 701,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 340,
+      "prefix_ok": true,
+      "prompt_tokens": 432,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part4_B4_S25_S32",
+      "serialized_tokens": 772,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 349,
+      "prefix_ok": true,
+      "prompt_tokens": 442,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part2_B5_S33_S40",
+      "serialized_tokens": 791,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 176,
+      "prefix_ok": true,
+      "prompt_tokens": 289,
+      "sample_id": "government_gov_012_pm_qna_digital_economy_2023_P01_B1_S1_S1",
+      "serialized_tokens": 465,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 208,
+      "prefix_ok": true,
+      "prompt_tokens": 334,
+      "sample_id": "workshop_bc9632d8-d0c8-4c03-9404-bfba43b45994_B3_S60_S62_part1",
+      "serialized_tokens": 542,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 143,
+      "prefix_ok": true,
+      "prompt_tokens": 270,
+      "sample_id": "workshop_536cee95-011f-4fae-8310-09276c987e25_B1_S9_S11_part1",
+      "serialized_tokens": 413,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 69,
+      "prefix_ok": true,
+      "prompt_tokens": 189,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part4_B7_S49_S50",
+      "serialized_tokens": 258,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 95,
+      "prefix_ok": true,
+      "prompt_tokens": 219,
+      "sample_id": "workshop_c406c935-1be8-424d-b091-dd884378a264_B1_S9_S10_part1",
+      "serialized_tokens": 314,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 416,
+      "prefix_ok": true,
+      "prompt_tokens": 538,
+      "sample_id": "workshop_97ab3777-560c-47bc-a7ae-de4e819dcfbd_B2_S29_S32_part1",
+      "serialized_tokens": 954,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 426,
+      "prefix_ok": true,
+      "prompt_tokens": 509,
+      "sample_id": "government_gov_001_qh9_open_2025_B5_S33_S39",
+      "serialized_tokens": 935,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 467,
+      "prefix_ok": true,
+      "prompt_tokens": 573,
+      "sample_id": "government_gov_020_construction_minister_qna_2022_B1_S1_S2",
+      "serialized_tokens": 1040,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 331,
+      "prefix_ok": true,
+      "prompt_tokens": 423,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part3_B4_S25_S32",
+      "serialized_tokens": 754,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 92,
+      "prefix_ok": true,
+      "prompt_tokens": 210,
+      "sample_id": "workshop_bc9632d8-d0c8-4c03-9404-bfba43b45994_B4_S77_S84_part2_part2",
+      "serialized_tokens": 302,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 39,
+      "prefix_ok": true,
+      "prompt_tokens": 154,
+      "sample_id": "fleurs_000177",
+      "serialized_tokens": 193,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 376,
+      "prefix_ok": true,
+      "prompt_tokens": 476,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part1_B1_S1_S8",
+      "serialized_tokens": 852,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 296,
+      "prefix_ok": true,
+      "prompt_tokens": 399,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part4_B1_S1_S8",
+      "serialized_tokens": 695,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 78,
+      "prefix_ok": true,
+      "prompt_tokens": 202,
+      "sample_id": "fleurs_000111",
+      "serialized_tokens": 280,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 60,
+      "prefix_ok": true,
+      "prompt_tokens": 185,
+      "sample_id": "workshop_bc9632d8-d0c8-4c03-9404-bfba43b45994_B4_S77_S84_part2_part1_part1",
+      "serialized_tokens": 245,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 331,
+      "prefix_ok": true,
+      "prompt_tokens": 427,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part4_B2_S9_S16",
+      "serialized_tokens": 758,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 48,
+      "prefix_ok": true,
+      "prompt_tokens": 164,
+      "sample_id": "fleurs_000143",
+      "serialized_tokens": 212,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 486,
+      "prefix_ok": true,
+      "prompt_tokens": 584,
+      "sample_id": "government_gov_001_qh9_open_2025_B3_S17_S24",
+      "serialized_tokens": 1070,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 722,
+      "prefix_ok": true,
+      "prompt_tokens": 760,
+      "sample_id": "government_gov_008_ubtvqh36_qna_close_2024_B2_S7_S10",
+      "serialized_tokens": 1482,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 332,
+      "prefix_ok": true,
+      "prompt_tokens": 420,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part4_B6_S41_S48",
+      "serialized_tokens": 752,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 302,
+      "prefix_ok": true,
+      "prompt_tokens": 397,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part3_B6_S41_S48",
+      "serialized_tokens": 699,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 914,
+      "prefix_ok": true,
+      "prompt_tokens": 946,
+      "sample_id": "government_gov_008_ubtvqh36_qna_close_2024_B1_S1_S6",
+      "serialized_tokens": 1860,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 171,
+      "prefix_ok": true,
+      "prompt_tokens": 290,
+      "sample_id": "government_gov_018_finance_minister_qna_2022_B2_S6_S6",
+      "serialized_tokens": 461,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 314,
+      "prefix_ok": true,
+      "prompt_tokens": 410,
+      "sample_id": "government_gov_014_pm_qna_duong_khac_mai_2023_P01_B1_S1_S2",
+      "serialized_tokens": 724,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 44,
+      "prefix_ok": true,
+      "prompt_tokens": 165,
+      "sample_id": "fleurs_000080",
+      "serialized_tokens": 209,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 73,
+      "prefix_ok": true,
+      "prompt_tokens": 191,
+      "sample_id": "fleurs_000541",
+      "serialized_tokens": 264,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 59,
+      "prefix_ok": true,
+      "prompt_tokens": 182,
+      "sample_id": "workshop_178b2e81-53f0-496c-b3ea-ec189c09bd4b_B3_S51_S51",
+      "serialized_tokens": 241,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 746,
+      "prefix_ok": true,
+      "prompt_tokens": 781,
+      "sample_id": "government_gov_010_pm_inaugural_2021_B1_S1_S4",
+      "serialized_tokens": 1527,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 303,
+      "prefix_ok": true,
+      "prompt_tokens": 396,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part3_B3_S17_S24",
+      "serialized_tokens": 699,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 640,
+      "prefix_ok": true,
+      "prompt_tokens": 715,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part1_B2_S9_S16",
+      "serialized_tokens": 1355,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 375,
+      "prefix_ok": true,
+      "prompt_tokens": 457,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part3_B2_S9_S16",
+      "serialized_tokens": 832,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 572,
+      "prefix_ok": true,
+      "prompt_tokens": 631,
+      "sample_id": "government_gov_007_ubtvqh36_qna_open_2024_B1_S1_S4",
+      "serialized_tokens": 1203,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 252,
+      "prefix_ok": true,
+      "prompt_tokens": 349,
+      "sample_id": "government_gov_005_qh7_qna_open_2024_B5_S33_S35",
+      "serialized_tokens": 601,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 437,
+      "prefix_ok": true,
+      "prompt_tokens": 510,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part3_B5_S33_S40",
+      "serialized_tokens": 947,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 397,
+      "prefix_ok": true,
+      "prompt_tokens": 482,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part1_B3_S17_S24",
+      "serialized_tokens": 879,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 298,
+      "prefix_ok": true,
+      "prompt_tokens": 391,
+      "sample_id": "government_gov_004_qh6_qna_close_2023_part4_B3_S17_S24",
+      "serialized_tokens": 689,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 49,
+      "prefix_ok": true,
+      "prompt_tokens": 159,
+      "sample_id": "fleurs_001250",
+      "serialized_tokens": 208,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 617,
+      "prefix_ok": true,
+      "prompt_tokens": 723,
+      "sample_id": "workshop_97ab3777-560c-47bc-a7ae-de4e819dcfbd_B4_S50_S51_part1",
+      "serialized_tokens": 1340,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 222,
+      "prefix_ok": true,
+      "prompt_tokens": 337,
+      "sample_id": "workshop_b374f2d2-b1cc-4662-9c13-193ed43a6f66_B3_S42_S47_part1_part2",
+      "serialized_tokens": 559,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 430,
+      "prefix_ok": true,
+      "prompt_tokens": 516,
+      "sample_id": "government_gov_001_qh9_open_2025_B1_S1_S8",
+      "serialized_tokens": 946,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 65,
+      "prefix_ok": true,
+      "prompt_tokens": 186,
+      "sample_id": "workshop_bc9632d8-d0c8-4c03-9404-bfba43b45994_B1_S11_S17_part1_part2_part1",
+      "serialized_tokens": 251,
+      "source_type": "workshop"
+    },
+    {
+      "assistant_supervised_tokens": 91,
+      "prefix_ok": true,
+      "prompt_tokens": 213,
+      "sample_id": "fleurs_000166",
+      "serialized_tokens": 304,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 71,
+      "prefix_ok": true,
+      "prompt_tokens": 187,
+      "sample_id": "fleurs_000637",
+      "serialized_tokens": 258,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 98,
+      "prefix_ok": true,
+      "prompt_tokens": 202,
+      "sample_id": "fleurs_000126",
+      "serialized_tokens": 300,
+      "source_type": "public"
+    },
+    {
+      "assistant_supervised_tokens": 299,
+      "prefix_ok": true,
+      "prompt_tokens": 389,
+      "sample_id": "government_gov_002_qh6_open_2023_B1_S1_S8",
+      "serialized_tokens": 688,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 494,
+      "prefix_ok": true,
+      "prompt_tokens": 583,
+      "sample_id": "government_gov_002_qh6_open_2023_B2_S9_S16",
+      "serialized_tokens": 1077,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 330,
+      "prefix_ok": true,
+      "prompt_tokens": 420,
+      "sample_id": "government_gov_002_qh6_open_2023_B3_S17_S24",
+      "serialized_tokens": 750,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 253,
+      "prefix_ok": true,
+      "prompt_tokens": 340,
+      "sample_id": "government_gov_002_qh6_open_2023_B4_S25_S32",
+      "serialized_tokens": 593,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 203,
+      "prefix_ok": true,
+      "prompt_tokens": 294,
+      "sample_id": "government_gov_002_qh6_open_2023_B5_S33_S40",
+      "serialized_tokens": 497,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 652,
+      "prefix_ok": true,
+      "prompt_tokens": 725,
+      "sample_id": "government_gov_002_qh6_open_2023_B6_S41_S48",
+      "serialized_tokens": 1377,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 296,
+      "prefix_ok": true,
+      "prompt_tokens": 384,
+      "sample_id": "government_gov_002_qh6_open_2023_B7_S49_S56",
+      "serialized_tokens": 680,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 377,
+      "prefix_ok": true,
+      "prompt_tokens": 465,
+      "sample_id": "government_gov_002_qh6_open_2023_B8_S57_S64",
+      "serialized_tokens": 842,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 716,
+      "prefix_ok": true,
+      "prompt_tokens": 790,
+      "sample_id": "government_gov_002_qh6_open_2023_B9_S65_S72",
+      "serialized_tokens": 1506,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 601,
+      "prefix_ok": true,
+      "prompt_tokens": 684,
+      "sample_id": "government_gov_002_qh6_open_2023_B10_S73_S80",
+      "serialized_tokens": 1285,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 139,
+      "prefix_ok": true,
+      "prompt_tokens": 251,
+      "sample_id": "government_gov_002_qh6_open_2023_B11_S81_S84",
+      "serialized_tokens": 390,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 757,
+      "prefix_ok": true,
+      "prompt_tokens": 828,
+      "sample_id": "government_gov_011_party_state_inaugural_2024_B1_S1_S4",
+      "serialized_tokens": 1585,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 441,
+      "prefix_ok": true,
+      "prompt_tokens": 529,
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B1_S1_S8",
+      "serialized_tokens": 970,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 568,
+      "prefix_ok": true,
+      "prompt_tokens": 645,
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B2_S9_S16",
+      "serialized_tokens": 1213,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 249,
+      "prefix_ok": true,
+      "prompt_tokens": 341,
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B3_S17_S24",
+      "serialized_tokens": 590,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 183,
+      "prefix_ok": true,
+      "prompt_tokens": 281,
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B4_S25_S32",
+      "serialized_tokens": 464,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 323,
+      "prefix_ok": true,
+      "prompt_tokens": 417,
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B5_S33_S40",
+      "serialized_tokens": 740,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 536,
+      "prefix_ok": true,
+      "prompt_tokens": 608,
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B6_S41_S48",
+      "serialized_tokens": 1144,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 441,
+      "prefix_ok": true,
+      "prompt_tokens": 528,
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B7_S49_S54",
+      "serialized_tokens": 969,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 122,
+      "prefix_ok": true,
+      "prompt_tokens": 240,
+      "sample_id": "government_gov_013_pm_qna_ly_tiet_hanh_2023_P01_B1_S1_S1",
+      "serialized_tokens": 362,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 298,
+      "prefix_ok": true,
+      "prompt_tokens": 393,
+      "sample_id": "government_gov_013_pm_qna_ly_tiet_hanh_2023_P02_B1_S1_S1",
+      "serialized_tokens": 691,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 785,
+      "prefix_ok": true,
+      "prompt_tokens": 841,
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B1_S1_S4",
+      "serialized_tokens": 1626,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 848,
+      "prefix_ok": true,
+      "prompt_tokens": 918,
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B2_S5_S8",
+      "serialized_tokens": 1766,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 171,
+      "prefix_ok": true,
+      "prompt_tokens": 292,
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B3_S9_S9",
+      "serialized_tokens": 463,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 215,
+      "prefix_ok": true,
+      "prompt_tokens": 333,
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B4_S10_S10",
+      "serialized_tokens": 548,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 812,
+      "prefix_ok": true,
+      "prompt_tokens": 893,
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B5_S11_S14",
+      "serialized_tokens": 1705,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 859,
+      "prefix_ok": true,
+      "prompt_tokens": 919,
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B6_S15_S18",
+      "serialized_tokens": 1778,
+      "source_type": "government"
+    },
+    {
+      "assistant_supervised_tokens": 734,
+      "prefix_ok": true,
+      "prompt_tokens": 793,
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B7_S19_S21",
+      "serialized_tokens": 1527,
+      "source_type": "government"
+    }
+  ],
+  "replay_it_sample_ids": [
+    "workshop_97ab3777-560c-47bc-a7ae-de4e819dcfbd_B4_S50_S51_part1",
+    "workshop_3734e973-9f1c-4b52-a3a6-0c7f0a80828d_B3_S72_S79_part1",
+    "workshop_536cee95-011f-4fae-8310-09276c987e25_B1_S9_S11_part1",
+    "workshop_bc9632d8-d0c8-4c03-9404-bfba43b45994_B3_S60_S62_part1",
+    "workshop_bc9632d8-d0c8-4c03-9404-bfba43b45994_B4_S77_S84_part2_part1_part1",
+    "workshop_b374f2d2-b1cc-4662-9c13-193ed43a6f66_B3_S42_S47_part1_part2",
+    "workshop_178b2e81-53f0-496c-b3ea-ec189c09bd4b_B3_S51_S51",
+    "workshop_bc9632d8-d0c8-4c03-9404-bfba43b45994_B1_S11_S17_part1_part2_part1",
+    "workshop_bc9632d8-d0c8-4c03-9404-bfba43b45994_B4_S77_S84_part2_part2",
+    "workshop_97ab3777-560c-47bc-a7ae-de4e819dcfbd_B2_S29_S32_part1",
+    "workshop_c406c935-1be8-424d-b091-dd884378a264_B1_S9_S10_part1"
+  ],
+  "replay_public_sample_ids": [
+    "fleurs_000637",
+    "fleurs_000890",
+    "fleurs_001250",
+    "fleurs_000143",
+    "fleurs_000541",
+    "fleurs_000177",
+    "fleurs_000126",
+    "fleurs_000190",
+    "fleurs_000767",
+    "fleurs_001447",
+    "fleurs_000166",
+    "fleurs_000222",
+    "fleurs_000205",
+    "fleurs_000080",
+    "fleurs_000011",
+    "fleurs_000111",
+    "fleurs_000920",
+    "fleurs_000379"
+  ],
+  "segments_per_example": {
+    "1": 3,
+    "2": 4,
+    "3": 1,
+    "4": 6,
+    "5": 2,
+    "6": 1,
+    "7": 1,
+    "8": 28
+  }
+}

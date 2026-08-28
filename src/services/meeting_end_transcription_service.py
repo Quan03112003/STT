@@ -63,7 +63,7 @@ def transcribe_ended_meeting(meeting_id: uuid.UUID) -> None:
             meeting.progress_stage = "Không tìm thấy bản ghi để voice-to-text"
             meeting.progress_pct = None
             db.commit()
-            return
+            raise FileNotFoundError(f"Meeting recording is unavailable: {meeting_id}")
 
         meeting.progress_stage = "Đang kết nối PhoWhisper trên Modal GPU"
         meeting.progress_pct = 1

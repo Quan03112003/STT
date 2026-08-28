@@ -170,6 +170,36 @@ def test_start_xep_hang_processing_khong_chan_request(monkeypatch, tmp_path):
     assert again.status == "processing"
 
 
+def test_start_summary_waits_for_canonical_recording_transcript(monkeypatch, tmp_path):
+    user = _user()
+    meeting = _meeting(user.id)
+    meeting.progress_stage = "transcribing"
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_service,
+        "_load_meeting",
+        lambda db, mid: meeting,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_transcript_service,
+        "_require_meeting_member",
+        lambda m, u: None,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.meeting_transcript_service,
+        "_load_segments",
+        lambda db, mid: [
+            _seg(0, 500, "live UX text must not be summarized", user.id)
+        ],
+    )
+    monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
+
+    out = meeting_summary_service.start_meeting_summary(None, user, meeting.id)
+
+    assert out.status == "processing"
+    assert out.segment_count == 0
+    assert out.progress_stage == "Transcript chuẩn đang được tạo từ bản ghi"
+
+
 def test_summarize_khong_co_transcript_thi_400(monkeypatch, tmp_path):
     user = _user()
     meeting = _meeting(user.id)

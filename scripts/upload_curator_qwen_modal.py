@@ -18,12 +18,20 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ADAPTER_DIR = ROOT / "Finetune/Curator-Final/curator-stage1-full-t4/curator_stage1_full/adapter"
+# Ứng viên Qwen HIỆN TẠI = IT85 checkpoint-22 (adapter fallback bất biến của Curator).
+ADAPTER_DIR = ROOT / "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22"
 VOLUME = "p034-curator-models"
 REMOTE_DIR = "/curator_stage1"
 
-# Từ `curator_stage1_full/full_hashes.json` (run curator-stage1-full-t4, FULL_PASS=true).
 EXPECTED = {
+    "adapter_model.safetensors": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "adapter_config.json": "bfb215faa4970e9ab9d1b39b8346bd5c9da47bed1b9fc0824228d070d0c2cbab",
+}
+
+# Bản CŨ ("curator_stage1_full"). GIỮ LẠI trên đĩa để rollback — đổi ADAPTER_DIR/EXPECTED về
+# đây và chạy lại script là quay về model cũ. Không xoá.
+ROLLBACK_ADAPTER_DIR = ROOT / "Finetune/Curator-Final/curator-stage1-full-t4/curator_stage1_full/adapter"
+ROLLBACK_EXPECTED = {
     "adapter_model.safetensors": "27efca4d6a41246f3977f9c3efe8455c01ed7453001e1bb79063aa48c88b7f79",
     "adapter_config.json": "b22a7c5cebfb93def2d505f357dbb56e4dc3b11d05eb22ed23a258a541011181",
 }

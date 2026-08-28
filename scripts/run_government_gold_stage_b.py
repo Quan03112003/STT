@@ -55,12 +55,13 @@ def log_run(**kw) -> None:
 
 
 # ------------------------------------------------------------------ key handling
-def load_keys() -> list[str]:
-    """GEMINI_API_KEYS (comma list) takes precedence; else GEMINI_API_KEY; else .env."""
-    pool = os.environ.get("GEMINI_API_KEYS", "")
+def load_keys(provider: str = "google") -> list[str]:
+    """<PREFIX>_API_KEYS (comma list) takes precedence; else <PREFIX>_API_KEY; else .env."""
+    pre = "OPENROUTER" if provider == "openrouter" else "GEMINI"
+    pool = os.environ.get(f"{pre}_API_KEYS", "")
     keys = [k.strip() for k in pool.split(",") if k.strip()]
     if not keys:
-        one = os.environ.get("GEMINI_API_KEY", "").strip()
+        one = os.environ.get(f"{pre}_API_KEY", "").strip()
         if one:
             keys = [one]
     if not keys:
@@ -68,10 +69,10 @@ def load_keys() -> list[str]:
         if env.is_file():
             for line in env.read_text(encoding="utf-8").splitlines():
                 line = line.strip()
-                if line.startswith("GEMINI_API_KEYS="):
+                if line.startswith(f"{pre}_API_KEYS="):
                     keys = [k.strip().strip('"\'') for k in line.split("=", 1)[1].split(",") if k.strip()]
                     break
-                if line.startswith("GEMINI_API_KEY=") and not keys:
+                if line.startswith(f"{pre}_API_KEY=") and not keys:
                     keys = [line.split("=", 1)[1].strip().strip('"\'')]
     return [k for k in keys if k]
 
@@ -80,13 +81,17 @@ def classify_error(exc: Exception) -> tuple[str, int | None]:
     """-> (kind, http_status). kind in {quota, auth, transient, fatal}."""
     s = f"{type(exc).__name__}: {exc}"
     code = getattr(exc, "code", None) or getattr(exc, "status_code", None)
-    for c in (429, 401, 403, 500, 502, 503, 504):
+    for c in (429, 402, 401, 403, 500, 502, 503, 504):
         if f" {c}" in s or f"'{c}'" in s or f"[{c}]" in s or code == c:
             code = c
             break
     low = s.lower()
-    if code == 429 or "resource_exhausted" in low or "quota" in low or "rate limit" in low:
-        return "quota", 429
+    if (code in (429, 402) or "resource_exhausted" in low or "quota" in low
+            or "rate limit" in low or "requires at least" in low
+            or "insufficient" in low or "add credits" in low):
+        # 402 = insufficient balance. Treat as a billing/quota condition so the work stays
+        # PENDING_QUOTA and is never mis-recorded as a failed label (spec 23.14).
+        return "quota", (code if code in (429, 402) else 429)
     if code in (401, 403) or "unauthenticated" in low or "permission_denied" in low \
             or "api key not valid" in low or "api_key_invalid" in low:
         return "auth", code
@@ -141,6 +146,48 @@ def make_clip(batch, tmpdir: Path) -> tuple[Path, float]:
 
 
 # ------------------------------------------------------------------ gemini call
+def call_openrouter(api_key: str, model: str, batch, clip: Path, clip_lo: float,
+                    audio_format: str = "flac", timeout_s: int = 300) -> dict:
+    """OpenAI-compatible chat/completions with an `input_audio` part.
+
+    Same model string as the direct Google route (google/gemini-3.5-flash), so this is a
+    transport change, not a model change - but it is recorded as api_provider=openrouter
+    so the dataset stays auditable.
+    """
+    import base64
+    import urllib.error
+    import urllib.request
+
+    body = {
+        "model": model,
+        "temperature": 0.0,
+        "messages": [
+            {"role": "system", "content": L.SYSTEM_PROMPT},
+            {"role": "user", "content": [
+                {"type": "input_audio", "input_audio": {
+                    "data": base64.b64encode(clip.read_bytes()).decode(), "format": audio_format}},
+                {"type": "text", "text": L.build_user_prompt(batch, clip_lo)},
+            ]},
+        ],
+        "response_format": {"type": "json_schema", "json_schema": {
+            "name": "segments", "strict": True, "schema": L.RESPONSE_SCHEMA}},
+    }
+    req = urllib.request.Request(
+        "https://openrouter.ai/api/v1/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            payload = json.loads(resp.read().decode())
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="ignore")[:300]
+        raise RuntimeError(f"openrouter HTTP {e.code}: {detail}") from None
+    if "error" in payload and payload.get("error"):
+        raise RuntimeError(f"openrouter error: {str(payload['error'])[:300]}")
+    return json.loads(payload["choices"][0]["message"]["content"])
+
+
 def call_gemini(client, model: str, batch, clip: Path, clip_lo: float, timeout_s: int = 300):
     from google.genai import types
     audio = clip.read_bytes()
@@ -162,7 +209,8 @@ def call_gemini(client, model: str, batch, clip: Path, clip_lo: float, timeout_s
 
 
 # ------------------------------------------------------------------ result build
-def build_records(batch, segs, model: str, slot: int, attempts: int) -> list[dict]:
+def build_records(batch, segs, model: str, slot: int, attempts: int,
+                  provider: str = "google") -> list[dict]:
     out = []
     for j, s in zip(batch, segs):
         gem = str(s["text"]).strip()
@@ -184,6 +232,7 @@ def build_records(batch, segs, model: str, slot: int, attempts: int) -> list[dic
             "gemini_audio_candidate": gem,
             "label_source": "gemini_audio",
             "gemini_model": model,
+            "api_provider": provider,
             "prompt_version": L.PROMPT_VERSION,
             "runner_version": L.RUNNER_VERSION,
             "gemini_key_slot": slot,
@@ -259,13 +308,18 @@ def main() -> int:
     ap.add_argument("--smoke", action="store_true",
                     help="curated 2-4 batch mix: needs-audio, review, Gov+IT, number/date")
     ap.add_argument("--model", default=None)
+    ap.add_argument("--provider", choices=["google", "openrouter"], default=None,
+                    help="google = direct Gemini API; openrouter = same model via OpenRouter")
+    ap.add_argument("--audio-format", choices=["flac", "wav"], default="flac")
     ap.add_argument("--audit-fraction", type=float, default=0.08)
     ap.add_argument("--audit-min", type=int, default=20)
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args()
 
     OUT.mkdir(parents=True, exist_ok=True)
-    model = a.model or os.environ.get("GEMINI_MODEL") or L.DEFAULT_MODEL
+    provider = a.provider or os.environ.get("STAGE_B_PROVIDER") or "google"
+    default_model = ("google/gemini-3.5-flash" if provider == "openrouter" else L.DEFAULT_MODEL)
+    model = a.model or os.environ.get("GEMINI_MODEL") or default_model
 
     jobs = L.build_jobs(a.audit_fraction, a.audit_min, a.seed)
     batches = L.batch_jobs(jobs)
@@ -278,7 +332,7 @@ def main() -> int:
     if a.dry_run:
         import numpy as np
         print("=" * 72)
-        print(f"STAGE B DRY RUN  (model that WOULD be used: {model})")
+        print(f"STAGE B DRY RUN  (provider: {provider} | model: {model})")
         print("=" * 72)
         for g, label in (("A_needs_audio_gold", "NEEDS_AUDIO_GOLD"),
                          ("B_review_required", "REVIEW_REQUIRED"),
@@ -304,11 +358,14 @@ def main() -> int:
         return 0
 
     # ---------------- live
-    keys = load_keys()
+    keys = load_keys(provider)
     if not keys:
-        print("No GEMINI_API_KEY / GEMINI_API_KEYS configured.", file=sys.stderr)
+        pre = "OPENROUTER" if provider == "openrouter" else "GEMINI"
+        print(f"No {pre}_API_KEY / {pre}_API_KEYS configured.", file=sys.stderr)
         return 2
-    from google import genai
+    genai = None
+    if provider == "google":
+        from google import genai
 
     if a.smoke:
         picked, why = [], []
@@ -348,7 +405,7 @@ def main() -> int:
 
     slot = 0
     exhausted: set[int] = set()
-    client = genai.Client(api_key=keys[slot])
+    client = genai.Client(api_key=keys[slot]) if provider == "google" else None
     failed_ids = set(prog.get("failed_sample_ids") or [])
     last_batch = prog.get("last_completed_batch_id")
     rotations = 0
@@ -373,7 +430,10 @@ def main() -> int:
                     break
                 attempts += 1
                 try:
-                    payload = call_gemini(client, model, todo, clip, clip_lo)
+                    payload = (call_gemini(client, model, todo, clip, clip_lo)
+                               if provider == "google"
+                               else call_openrouter(keys[slot], model, todo, clip, clip_lo,
+                                                    a.audio_format))
                     ok, why, segs = L.validate_response(payload, todo)
                     if not ok:
                         log_run(batch_id=bid, model=model, key_slot=slot, status="malformed",
@@ -392,7 +452,7 @@ def main() -> int:
                         malformed_retried = True
                         continue
 
-                    recs = build_records(todo, segs, model, slot, attempts)
+                    recs = build_records(todo, segs, model, slot, attempts, provider)
                     # PERSIST FIRST, then advance
                     L.append_jsonl(FILES[todo[0].group], recs)
                     rq = [r for r in recs if r["needs_stage_b_review"]]
@@ -410,6 +470,7 @@ def main() -> int:
                     kind, http = classify_error(exc)
                     log_run(batch_id=bid, model=model, key_slot=slot, status="error",
                             attempt=attempts, error_type=kind, http_status=http,
+                            detail=f"{type(exc).__name__}: {exc}"[:200],
                             sample_ids=[j.sample_id for j in todo])
                     if kind == "transient" and attempts < 3:
                         time.sleep(min(30, 2 ** attempts) + random.random())
@@ -429,14 +490,15 @@ def main() -> int:
                             return EXIT_QUOTA
                         rotations += 1
                         slot = nxt
-                        client = genai.Client(api_key=keys[slot])
+                        client = genai.Client(api_key=keys[slot]) if provider == "google" else None
                         print(f"  [key rotation] slot -> {slot}; retrying current batch only")
                         continue
                     L.append_jsonl(FAILED, [{
                         "sample_id": j.sample_id, "source_event_id": j.source_event_id,
                         "dataset_split": j.dataset_split, "group": j.group, "batch_id": bid,
-                        "failure": kind, "detail": f"{type(exc).__name__}", "http_status": http,
-                        "gemini_model": model, "key_slot": slot, "api_attempt_count": attempts,
+                        "failure": kind, "detail": f"{type(exc).__name__}: {exc}"[:300], "http_status": http,
+                        "gemini_model": model,
+            "api_provider": provider, "key_slot": slot, "api_attempt_count": attempts,
                         "state": "FAILED_TECHNICAL", "created_at": now()} for j in todo])
                     failed_ids.update(j.sample_id for j in todo)
                     break

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import time
 import uuid
 from typing import Any
 
@@ -16,6 +18,7 @@ from src.models.meeting_stream import (
     AudioChunkPayload,
     EndStreamRequest,
     MeetingStreamStatusResponse,
+    StreamingLatencyEvent,
     StreamParticipantStatus,
 )
 from src.services import meeting_stream_service
@@ -44,7 +47,29 @@ def ingest_chunk(
     """
     # Gán participant_id theo token đăng nhập nếu client không tự gửi hoặc gửi lệch
     payload.participant_id = current_user.id
-    return meeting_stream_service.ingest_audio_chunk(db, meeting_id, payload)
+    return meeting_stream_service.ingest_audio_chunk(
+        db,
+        meeting_id,
+        payload,
+        api_received_at_ms=int(time.time() * 1000),
+    )
+
+
+@router.post(
+    "/{meeting_id}/stream/latency-event",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Diagnostic gated: ghi nhận mốc browser render của live transcript",
+)
+def record_latency_event(
+    meeting_id: uuid.UUID,
+    event: StreamingLatencyEvent,
+    current_user: CurrentUser,
+) -> dict[str, str]:
+    if os.getenv("STREAMING_LATENCY_DEBUG", "").lower() != "true":
+        return {"status": "disabled"}
+    event.participant_id = current_user.id
+    meeting_stream_service.record_streaming_latency_event(meeting_id, event)
+    return {"status": "accepted"}
 
 
 @router.post(
@@ -182,7 +207,12 @@ async def live_transcript_ws(websocket: WebSocket, meeting_id: uuid.UUID) -> Non
                 last_index,
             )
             for item in items:
-                await websocket.send_json(item)
+                outbound = dict(item)
+                if os.getenv("STREAMING_LATENCY_DEBUG", "").lower() == "true":
+                    timing = dict(outbound.get("timing") or {})
+                    timing["t11_ws_send_ms"] = int(time.time() * 1000)
+                    outbound["timing"] = timing
+                await websocket.send_json(outbound)
             last_index = total
             await asyncio.sleep(0.4)
     except WebSocketDisconnect:

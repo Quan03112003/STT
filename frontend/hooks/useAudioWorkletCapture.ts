@@ -10,6 +10,15 @@ interface UseAudioWorkletCaptureProps {
   token: string | null;
 }
 
+interface ChunkTiming {
+  captureStartedAtMs: number;
+  chunkReadyAtMs: number;
+}
+
+const LIVE_AUDIO_TRANSPORT_MS = Number(
+  process.env.NEXT_PUBLIC_LIVE_AUDIO_TRANSPORT_MS || "500",
+);
+
 export function useAudioWorkletCapture({
   meetingId,
   audioTrack,
@@ -27,6 +36,7 @@ export function useAudioWorkletCapture({
   const sequenceRef = useRef<number>(0);
   const meetingStartTimeRef = useRef<number>(Date.now());
   const pendingBufferRef = useRef<Int16Array[]>([]);
+  const pendingCaptureStartedAtRef = useRef<number | null>(null);
   const lastSendTimeRef = useRef<number>(Date.now());
   const sendQueueRef = useRef<Promise<void>>(Promise.resolve());
   const flushResolverRef = useRef<(() => void) | null>(null);
@@ -44,12 +54,18 @@ export function useAudioWorkletCapture({
   };
 
   // Hàm gửi PCM chunk về Backend API REST Ingestion
-  const sendChunk = useCallback(async (int16Samples: Int16Array, startMs: number, endMs: number) => {
+  const sendChunk = useCallback(async (
+    int16Samples: Int16Array,
+    startMs: number,
+    endMs: number,
+    chunkTiming: ChunkTiming,
+  ) => {
     if (!meetingId || !token) return;
 
     const base64Pcm = arrayBufferToBase64(int16Samples.buffer);
     const seq = sequenceRef.current++;
     setSequence(seq);
+    const clientSentAtMs = Date.now();
 
     try {
       const response = await fetch(`${API_BASE_URL}/api/v1/meetings/${meetingId}/stream/chunk`, {
@@ -65,6 +81,11 @@ export function useAudioWorkletCapture({
           start_ms: startMs,
           end_ms: endMs,
           pcm_base64: base64Pcm,
+          // Required for speech-order reconciliation; these are timestamps only,
+          // never audio/transcript diagnostics.
+          capture_started_at_ms: chunkTiming.captureStartedAtMs,
+          chunk_ready_at_ms: chunkTiming.chunkReadyAtMs,
+          client_sent_at_ms: clientSentAtMs,
         }),
       });
 
@@ -75,16 +96,16 @@ export function useAudioWorkletCapture({
     }
   }, [meetingId, token]);
 
-  const enqueueChunk = useCallback((samples: Int16Array, startMs: number, endMs: number) => {
+  const enqueueChunk = useCallback((samples: Int16Array, startMs: number, endMs: number, timing: ChunkTiming) => {
     const task = sendQueueRef.current
       .catch(() => undefined)
-      .then(() => sendChunk(samples, startMs, endMs));
+      .then(() => sendChunk(samples, startMs, endMs, timing));
     sendQueueRef.current = task;
     return task;
   }, [sendChunk]);
 
   // Hàm báo kết thúc stream khi rời phòng
-  const endStream = useCallback(async () => {
+  const endStream = useCallback(async (streamSessionId: string) => {
     if (!meetingId || !token) return;
 
     try {
@@ -97,6 +118,7 @@ export function useAudioWorkletCapture({
         body: JSON.stringify({
           participant_id: "00000000-0000-0000-0000-000000000000",
           final_sequence: Math.max(0, sequenceRef.current - 1),
+          stream_session_id: streamSessionId,
         }),
       });
       console.log("[Streaming STT] End stream marker sent successfully.");
@@ -108,6 +130,8 @@ export function useAudioWorkletCapture({
   const flushPending = useCallback(() => {
     const buffers = pendingBufferRef.current;
     pendingBufferRef.current = [];
+    const captureStartedAtMs = pendingCaptureStartedAtRef.current ?? Date.now();
+    pendingCaptureStartedAtRef.current = null;
     if (!buffers.length) return Promise.resolve();
     const totalLen = buffers.reduce((total, buffer) => total + buffer.length, 0);
     const combined = new Int16Array(totalLen);
@@ -120,7 +144,10 @@ export function useAudioWorkletCapture({
     const startMs = Math.max(0, lastSendTimeRef.current - meetingStartTimeRef.current);
     const endMs = Math.max(startMs, now - meetingStartTimeRef.current);
     lastSendTimeRef.current = now;
-    return enqueueChunk(combined, startMs, endMs);
+    return enqueueChunk(combined, startMs, endMs, {
+      captureStartedAtMs,
+      chunkReadyAtMs: now,
+    });
   }, [enqueueChunk]);
 
   const flushAndStop = useCallback(async () => {
@@ -129,6 +156,7 @@ export function useAudioWorkletCapture({
       return;
     }
     stoppedRef.current = true;
+    const endingSessionId = streamSessionIdRef.current;
 
     const node = workletNodeRef.current;
     if (node) {
@@ -145,7 +173,7 @@ export function useAudioWorkletCapture({
     try { mediaStreamSourceRef.current?.disconnect(); } catch { /* ignore */ }
     await flushPending();
     await sendQueueRef.current;
-    await endStream();
+    await endStream(endingSessionId);
     if (audioContextRef.current && audioContextRef.current.state !== "closed") {
       await audioContextRef.current.close();
     }
@@ -167,7 +195,9 @@ export function useAudioWorkletCapture({
         stoppedRef.current = false;
         sendQueueRef.current = Promise.resolve();
         pendingBufferRef.current = [];
+        pendingCaptureStartedAtRef.current = null;
         sequenceRef.current = 0;
+        streamSessionIdRef.current = `session-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
         // Khởi tạo AudioContext 16kHz
         const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx({ sampleRate: 16000 });
@@ -193,10 +223,23 @@ export function useAudioWorkletCapture({
           const raw = message instanceof ArrayBuffer ? message : message.buffer;
           const int16Buffer = new Int16Array(raw);
           if (!(message instanceof ArrayBuffer) && message.type === "flushed") {
+            if (int16Buffer.length && pendingCaptureStartedAtRef.current === null) {
+              pendingCaptureStartedAtRef.current = Date.now();
+            }
             if (int16Buffer.length) pendingBufferRef.current.push(int16Buffer);
             flushResolverRef.current?.();
             flushResolverRef.current = null;
             return;
+          }
+          // Track disabled = mute thật. Không buffer và không truyền PCM câm.
+          if (!audioTrack.enabled) {
+            pendingBufferRef.current = [];
+            pendingCaptureStartedAtRef.current = null;
+            lastSendTimeRef.current = Date.now();
+            return;
+          }
+          if (pendingBufferRef.current.length === 0) {
+            pendingCaptureStartedAtRef.current = Date.now();
           }
           pendingBufferRef.current.push(int16Buffer);
 
@@ -206,8 +249,8 @@ export function useAudioWorkletCapture({
           }
 
           const now = Date.now();
-          // Cứ sau mỗi 2000ms (2 giây) gom buffer và gửi 1 chunk
-          if (now - lastSendTimeRef.current >= 2000) {
+          // Network cadence is independent from ZipFormer's internal chunk size.
+          if (now - lastSendTimeRef.current >= LIVE_AUDIO_TRANSPORT_MS) {
             const totalLen = pendingBufferRef.current.reduce((acc, curr) => acc + curr.length, 0);
             if (totalLen > 0) {
               const combined = new Int16Array(totalLen);
@@ -219,10 +262,14 @@ export function useAudioWorkletCapture({
 
               const startMs = lastSendTimeRef.current - meetingStartTimeRef.current;
               const endMs = now - meetingStartTimeRef.current;
-              void enqueueChunk(combined, Math.max(0, startMs), Math.max(0, endMs)).catch(() => undefined);
+              void enqueueChunk(combined, Math.max(0, startMs), Math.max(0, endMs), {
+                captureStartedAtMs: pendingCaptureStartedAtRef.current ?? now,
+                chunkReadyAtMs: now,
+              }).catch(() => undefined);
             }
 
             pendingBufferRef.current = [];
+            pendingCaptureStartedAtRef.current = null;
             lastSendTimeRef.current = now;
           }
         };

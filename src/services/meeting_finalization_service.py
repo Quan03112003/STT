@@ -5,9 +5,7 @@ from __future__ import annotations
 import logging
 import uuid
 
-from sqlalchemy import exists, select
-
-from src.db.models import Meeting, TranscriptSegment
+from src.db.models import Meeting
 from src.db.session import SessionLocal
 from src.services import meeting_stream_service
 from src.services.meeting_end_transcription_service import transcribe_ended_meeting
@@ -46,27 +44,59 @@ def finalize_meeting_job(meeting_id: uuid.UUID, expected_segments: int | None = 
                     raise RuntimeError(f"Recording finalization failed: {reason}")
 
         _set_progress(meeting_id, "draining_stream", 35)
-        stream_finalized = False
         with SessionLocal() as db:
             try:
                 if meeting_stream_service.meeting_has_stream_activity(db, meeting_id):
-                    meeting_stream_service.finalize_meeting_stream_barrier(db, meeting_id)
-                    stream_finalized = True
+                    meeting_stream_service.drain_meeting_stream(db, meeting_id)
             except Exception:
                 logger.exception("Streaming barrier failed meeting=%s; batch fallback will be used", meeting_id)
 
         with SessionLocal() as db:
-            has_transcript = bool(
-                db.scalar(select(exists().where(TranscriptSegment.meeting_id == meeting_id)))
-            )
             meeting = db.get(Meeting, meeting_id)
             has_recording = bool(meeting and meeting.recording_object_key)
 
-        if not has_transcript and has_recording:
-            _set_progress(meeting_id, "transcribing", 45)
+        if not has_recording:
+            raise RuntimeError("No durable recording is available for canonical transcription")
+
+        # Live text is UX-only. Prefer the quality PhoWhisper batches accumulated
+        # from durable recording prefixes; only the uncovered tail is submitted at
+        # End. Any integrity or provider failure falls back to the proven full-file
+        # path and is logged explicitly.
+        _set_progress(meeting_id, "transcribing", 45)
+        canonical_result: dict[str, object] = {"enabled": False, "promoted": False}
+        canonical_error: str | None = None
+        try:
+            from src.services.meeting_canonical_batch_service import (
+                finalize_incremental_canonical,
+            )
+
+            canonical_result = finalize_incremental_canonical(meeting_id)
+        except Exception as exc:
+            canonical_error = f"{type(exc).__name__}: {exc}"
+            logger.exception(
+                "canonical_incremental_failed meeting=%s fallback=full_file reason=%s",
+                meeting_id,
+                canonical_error,
+            )
+
+        if not canonical_result.get("promoted"):
+            fallback_reason = canonical_error or (
+                "feature_disabled"
+                if not canonical_result.get("enabled")
+                else f"integrity:{canonical_result.get('integrity')}"
+            )
+            logger.warning(
+                "canonical_full_file_fallback meeting=%s reason=%s",
+                meeting_id,
+                fallback_reason,
+            )
             transcribe_ended_meeting(meeting_id)
-        elif not has_transcript and not stream_finalized:
-            raise RuntimeError("No durable recording or streaming transcript is available")
+        else:
+            logger.info(
+                "canonical_full_file_rerun_skipped meeting=%s batches=%s",
+                meeting_id,
+                canonical_result.get("metrics"),
+            )
 
         _set_progress(meeting_id, "transcript_ready", 100)
         logger.info("Meeting finalization complete meeting=%s", meeting_id)

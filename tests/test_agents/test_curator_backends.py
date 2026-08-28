@@ -43,18 +43,20 @@ def gia_lap(monkeypatch):
     """Thay hai provider bằng hàm giả, ghi lại đầu vào từng bên nhận được."""
     goi: dict[str, list] = {"deepseek": [], "qwen": []}
 
+    # Dấu hiệu phân biệt phải là từ KHÔNG đọc được thành số: "MỘT" bị `vi_numerals.canon`
+    # gấp thành chữ số 1, và guard sẽ (đúng) loại nó như một con số bịa ra.
     def dat(*, deepseek=None, qwen=None):
         async def _ds(batch, attempt=1):
             goi["deepseek"].append([s.id for s in batch])
             if isinstance(deepseek, Exception):
                 raise deepseek
-            return deepseek if deepseek is not None else {s.id: f"MỘT {s.text_raw}" for s in batch}
+            return deepseek if deepseek is not None else [(s.id, f"đã {s.text_raw}") for s in batch]
 
         async def _qw(batch):
             goi["qwen"].append([s.id for s in batch])
             if isinstance(qwen, Exception):
                 raise qwen
-            return (qwen if qwen is not None else {s.id: f"HAI {s.text_raw}" for s in batch}), {}
+            return (qwen if qwen is not None else [(s.id, f"HAI {s.text_raw}") for s in batch]), {}
 
         monkeypatch.setattr(curator, "_curate_batch_deepseek", _ds)
         monkeypatch.setattr(curator, "_curate_batch_qwen", _qw)
@@ -72,7 +74,7 @@ async def test_che_do_deepseek_khong_goi_qwen(che_do, gia_lap):
     await curator.curate_segments(segs, _blocks(segs))
     assert goi["deepseek"], "DeepSeek phải chạy"
     assert goi["qwen"] == [], "tắt compare thì TUYỆT ĐỐI không gọi Qwen (tốn GPU)"
-    assert segs[0].text_cleaned.startswith("MỘT ")
+    assert segs[0].text_cleaned.startswith("đã ")
 
 
 @pytest.mark.asyncio
@@ -91,7 +93,7 @@ async def test_compare_van_chon_deepseek(che_do, gia_lap):
     segs = _segs()
     await curator.curate_segments(segs, _blocks(segs))
     for s in segs:
-        assert s.text_cleaned.startswith("MỘT "), "bản ghi xuống pipeline phải là DeepSeek"
+        assert s.text_cleaned.startswith("đã "), "bản ghi xuống pipeline phải là DeepSeek"
 
 
 @pytest.mark.asyncio
@@ -101,7 +103,7 @@ async def test_qwen_hong_khong_lam_hong_deepseek(che_do, gia_lap):
     segs = _segs()
     await curator.curate_segments(segs, _blocks(segs))
     for s in segs:
-        assert s.text_cleaned.startswith("MỘT ")
+        assert s.text_cleaned.startswith("đã ")
 
 
 @pytest.mark.asyncio
@@ -118,7 +120,13 @@ async def test_deepseek_hong_KHONG_am_tham_dung_qwen(che_do, gia_lap):
 
 @pytest.mark.asyncio
 async def test_qwen_bia_id_la_bi_loai(che_do, gia_lap, monkeypatch):
-    """Qwen trả id không có trong lô -> bỏ, đoạn đó rơi về text_raw."""
+    """Qwen bịa id -> CẢ LÔ rơi về text_raw.
+
+    ĐỔI HÀNH VI CÓ CHỦ Ý (trước kia chỉ bỏ riêng id lạ và vẫn nhận S0). Bịa một id nghĩa là
+    ánh xạ 1-1 đã hỏng: không có gì bảo đảm nội dung "ok" thuộc về S0 chứ không phải phần
+    S1 bị đẩy nhầm sang. Nhận một nửa đầu ra của một lô đã hỏng cấu trúc là đúng cách để
+    nội dung trôi giữa các đoạn mà không ai thấy — xem `curator_guard.check_structure`.
+    """
     che_do(backend="qwen", compare=False)
 
     async def _fake_modal(payload):
@@ -130,8 +138,8 @@ async def test_qwen_bia_id_la_bi_loai(che_do, gia_lap, monkeypatch):
     monkeypatch.setattr(curator, "_nhan_model", lambda b: f"model-{b}")
     segs = _segs()
     await curator.curate_segments(segs, _blocks(segs))
-    assert segs[0].text_cleaned == "ok"
-    assert segs[1].text_cleaned == segs[1].text_raw, "S1 thiếu -> giữ bản thô"
+    assert segs[0].text_cleaned == segs[0].text_raw, "cấu trúc hỏng -> cả lô giữ bản thô"
+    assert segs[1].text_cleaned == segs[1].text_raw
 
 
 @pytest.mark.asyncio

@@ -1,0 +1,20 @@
+{
+  "id": "khiemkk/curator-government-v2-t4",
+  "title": "Curator Government V2 T4",
+  "code_file": "curator_government_v2_t4.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "khiemkk/curator-government-v2-input",
+    "khiemkk/curator-smoke-deps"
+  ],
+  "model_sources": [
+    "qwen-lm/qwen2.5/transformers/7b-instruct/1"
+  ],
+  "kernel_sources": [],
+  "competition_sources": []
+}

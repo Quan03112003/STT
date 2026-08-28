@@ -45,6 +45,19 @@ _SAU_NODE = {
     "fact_extractor": (93, "Trích sự kiện"),
 }
 
+
+def _canonical_transcript_in_progress(meeting: Meeting) -> bool:
+    progress_stage = getattr(meeting, "progress_stage", None) or ""
+    return progress_stage in {
+        "queued",
+        "finalizing_recording",
+        "draining_stream",
+        "transcribing",
+    } or progress_stage.startswith((
+        "Đang kết nối PhoWhisper",
+        "PhoWhisper Modal đang",
+    ))
+
 def _summary_path(meeting_id: uuid.UUID) -> Path:
     return SUMMARY_ROOT / str(meeting_id) / "summary.json"
 
@@ -124,6 +137,20 @@ def get_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> LiveM
     rows = meeting_transcript_service._load_segments(db, meeting_id)
     start_ms = rows[0].start_ms if rows else 0
     end_ms = rows[-1].end_ms if rows else 0
+    if _canonical_transcript_in_progress(meeting):
+        return _to_response(
+            meeting.id,
+            meeting.title,
+            status="processing",
+            is_host=meeting.host_id == user.id,
+            segment_count=0,
+            start_ms=0,
+            end_ms=0,
+            payload={
+                "progress_stage": "Transcript chuẩn đang được tạo từ bản ghi",
+                "progress_pct": int(getattr(meeting, "progress_pct", 0) or 0),
+            },
+        )
     path = _summary_path(meeting_id)
     if path.is_file():
         raw = json.loads(path.read_text(encoding="utf-8"))

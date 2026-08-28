@@ -1,0 +1,20 @@
+{
+  "id": "khiemkk/risk-assessor-qwen3b",
+  "title": "Risk Assessor Qwen3B",
+  "code_file": "risk_assessor_qwen3b.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "khiemkk/risk-assessor-v2-1-train",
+    "khiemkk/curator-smoke-deps"
+  ],
+  "model_sources": [
+    "qwen-lm/qwen2.5/transformers/3b-instruct/1"
+  ],
+  "kernel_sources": [],
+  "competition_sources": []
+}

@@ -4,7 +4,7 @@ from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
 
-ROOT=Path(__file__).resolve().parents[1]; BASE=ROOT/'curator_finetune/data/public_v1'
+ROOT=Path(__file__).resolve().parents[1]; BASE=ROOT/'Finetune/curator_finetune/data/public_v1'
 PAIR=BASE/'phowhisper_output/public_pairs.jsonl'; AUDIT=BASE/'audit'; TRAIN=BASE/'training'
 def rows(p): return [json.loads(x) for x in p.read_text(encoding='utf-8').splitlines() if x.strip()]
 def write(p,rs): p.parent.mkdir(parents=True,exist_ok=True); p.write_text(''.join(json.dumps(r,ensure_ascii=False,sort_keys=True)+'\n' for r in rs),encoding='utf-8')

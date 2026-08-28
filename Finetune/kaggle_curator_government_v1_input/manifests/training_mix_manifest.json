@@ -1,0 +1,83 @@
+{
+  "CURATOR_GOVERNMENT_V1_DATA_READY": true,
+  "TOTAL": {
+    "sft_examples": 75,
+    "supervised_assistant_tokens": 22517,
+    "token_percentage": 100.0
+  },
+  "built_at": "2026-08-27T16:57:13.090737+00:00",
+  "by_source": {
+    "government": {
+      "sft_examples": 46,
+      "source_pairs_or_sources": 285,
+      "supervised_assistant_tokens": 19116,
+      "token_percentage": 84.8959
+    },
+    "public": {
+      "sft_examples": 18,
+      "source_pairs_or_sources": 18,
+      "supervised_assistant_tokens": 1134,
+      "token_percentage": 5.0362
+    },
+    "workshop": {
+      "sft_examples": 11,
+      "source_pairs_or_sources": 7,
+      "supervised_assistant_tokens": 2267,
+      "token_percentage": 10.0679
+    }
+  },
+  "dataset_version": "curator_government_v1",
+  "dev_government": {
+    "sft_examples": 12,
+    "source_pairs": 88,
+    "supervised_assistant_tokens": 5117
+  },
+  "government_benchmark": {
+    "primary_examples": 15,
+    "sft_examples": 16,
+    "source_pairs": 77
+  },
+  "hard_gates": {
+    "benchmark_sample_in_train": 0,
+    "count_over_2048": 0,
+    "dev_sample_in_train": 0,
+    "duplicate_sample_ids": 0,
+    "it_replay_in_it_eval": 0,
+    "oversize_segments": 0,
+    "prompt_truncation": 0,
+    "public_replay_in_it_eval": 0,
+    "structural_violations": 0,
+    "target_truncation": 0,
+    "train_benchmark_event_overlap": 0,
+    "train_dev_event_overlap": 0
+  },
+  "labels_regenerated_by_llm": false,
+  "leakage_checks": {
+    "gov_train_x_gov_benchmark_events": 0,
+    "gov_train_x_gov_benchmark_sample_ids": 0,
+    "gov_train_x_gov_dev_events": 0,
+    "gov_train_x_gov_dev_sample_ids": 0,
+    "it_replay_pool_x_it_eval_ids": 0,
+    "it_train_pool_x_it_dev_pool": 0
+  },
+  "length_audit": {
+    "count_over_1024": 26,
+    "count_over_2048": 0,
+    "max_serialized_tokens": 1860,
+    "median": 739,
+    "p95": 1585,
+    "p99": 1766,
+    "prompt_truncation": 0,
+    "target_truncation": 0
+  },
+  "max_segments_per_example": 8,
+  "max_seq_length": 2048,
+  "pack_budget_tokens": 1900,
+  "seed": 42,
+  "serialization_source": "scripts/build_curator_stage1_dataset.py (checkpoint-22 builder)",
+  "target_mix_by_supervised_tokens": {
+    "government": 0.85,
+    "public": 0.05,
+    "workshop": 0.1
+  }
+}

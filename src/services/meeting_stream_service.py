@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import time
 import uuid
@@ -22,6 +23,7 @@ from src.models.meeting_stream import (
     AudioChunkPayload,
     EndStreamRequest,
     MeetingStreamStatusResponse,
+    StreamingLatencyEvent,
     StreamParticipantStatus,
 )
 from src.queue import get_redis
@@ -63,6 +65,7 @@ def ingest_audio_chunk(
     db: Session,
     meeting_id: uuid.UUID,
     payload: AudioChunkPayload,
+    api_received_at_ms: int | None = None,
 ) -> AudioChunkIngestResponse:
     """Tiếp nhận chunk PCM 16kHz từ participant và ghi vào Redis Stream."""
     meeting = db.scalar(select(Meeting).where(Meeting.id == meeting_id))
@@ -77,7 +80,29 @@ def ingest_audio_chunk(
 
     # Đọc metadata sequence trước đó để chống lặp
     raw_meta = r.hgetall(meta_key)
-    last_seq = int(raw_meta.get(b"last_received_sequence", -1)) if raw_meta else -1
+    previous_session = raw_meta.get(b"stream_session_id", b"").decode() if raw_meta else ""
+    retired_raw = raw_meta.get(b"retired_stream_sessions", b"[]") if raw_meta else b"[]"
+    try:
+        retired_sessions = set(json.loads(retired_raw.decode()))
+    except (TypeError, ValueError, json.JSONDecodeError):
+        retired_sessions = set()
+    if payload.stream_session_id in retired_sessions:
+        logger.info(
+            "Bo qua stale capture session user=%s meeting=%s session=%s sequence=%s",
+            payload.participant_id,
+            meeting_id,
+            payload.stream_session_id,
+            payload.sequence,
+        )
+        return AudioChunkIngestResponse(
+            status="duplicate",
+            sequence=payload.sequence,
+            received_at=_now(),
+        )
+    is_new_session = bool(previous_session and previous_session != payload.stream_session_id)
+    last_seq = -1 if is_new_session else (
+        int(raw_meta.get(b"last_received_sequence", -1)) if raw_meta else -1
+    )
 
     if payload.sequence <= last_seq:
         logger.info(
@@ -101,6 +126,10 @@ def ingest_audio_chunk(
         pass
 
     # Ghi chunk vào Redis Stream
+    latency_debug = os.getenv("STREAMING_LATENCY_DEBUG", "").lower() == "true"
+    t3_api_received_ms = api_received_at_ms or int(time.time() * 1000)
+    # T4 là thời điểm bắt đầu enqueue (đặt trước XADD để worker nhận được cùng message).
+    t4_redis_enqueued_ms = int(time.time() * 1000)
     chunk_data = {
         "stream_session_id": payload.stream_session_id,
         "participant_id": str(payload.participant_id),
@@ -110,15 +139,53 @@ def ingest_audio_chunk(
         "pcm_base64": payload.pcm_base64,
         "is_end": "0",
         "created_at": _now().isoformat(),
+        "capture_started_at_ms": str(payload.capture_started_at_ms or "") if latency_debug else "",
+        "chunk_ready_at_ms": str(payload.chunk_ready_at_ms or "") if latency_debug else "",
+        "client_sent_at_ms": str(payload.client_sent_at_ms or ""),
+        "api_received_at_ms": str(t3_api_received_ms) if latency_debug else "",
+        "redis_enqueued_at_ms": str(t4_redis_enqueued_ms) if latency_debug else "",
     }
     r.xadd(stream_key, chunk_data)
+    client_to_ingest_ms = None
+    if payload.client_sent_at_ms:
+        client_to_ingest_ms = max(0, int(time.time() * 1000) - payload.client_sent_at_ms)
+    logger.info(
+        "stream_stage=ingest meeting=%s user=%s session=%s seq=%d client_to_ingest_ms=%s",
+        meeting_id,
+        payload.participant_id,
+        payload.stream_session_id,
+        payload.sequence,
+        client_to_ingest_ms,
+    )
+    if latency_debug:
+        logger.info("stream_latency=%s", json.dumps({
+            "stage": "T4_REDIS_ENQUEUED",
+            "meeting_id": str(meeting_id),
+            "participant_id": str(payload.participant_id),
+            "stream_session_id": payload.stream_session_id,
+            "sequence": payload.sequence,
+            "t0_capture_started_ms": payload.capture_started_at_ms,
+            "t1_chunk_ready_ms": payload.chunk_ready_at_ms,
+            "t2_client_send_ms": payload.client_sent_at_ms,
+            "t3_api_received_ms": t3_api_received_ms,
+            "t4_redis_enqueued_ms": t4_redis_enqueued_ms,
+        }, separators=(",", ":")))
 
     # Cập nhật metadata sequence
-    r.hset(meta_key, mapping={
+    metadata = {
         "stream_session_id": payload.stream_session_id,
         "last_received_sequence": str(payload.sequence),
+        "is_ended": "0",
         "updated_at": _now().isoformat(),
-    })
+    }
+    if is_new_session:
+        metadata["last_processed_sequence"] = "-1"
+        retired_sessions.add(previous_session)
+        metadata["retired_stream_sessions"] = json.dumps(
+            sorted(retired_sessions)[-8:],
+            separators=(",", ":"),
+        )
+    r.hset(meta_key, mapping=metadata)
 
     return AudioChunkIngestResponse(
         status="accepted",
@@ -136,6 +203,24 @@ def end_participant_stream(
     r = get_redis()
     stream_key = _get_stream_key(meeting_id, request.participant_id)
     meta_key = _get_meta_key(meeting_id, request.participant_id)
+
+    current_meta = r.hgetall(meta_key)
+    current_session = current_meta.get(b"stream_session_id", b"").decode() if current_meta else ""
+    if request.stream_session_id and current_session and request.stream_session_id != current_session:
+        # Cleanup async của một capture session cũ không được đóng session mới
+        # vừa bắt đầu (hay gặp khi mute rồi unmute rất nhanh).
+        user = db.scalar(select(User).where(User.id == request.participant_id))
+        last_recv = int(current_meta.get(b"last_received_sequence", -1))
+        last_proc = int(current_meta.get(b"last_processed_sequence", -1))
+        return StreamParticipantStatus(
+            participant_id=request.participant_id,
+            participant_name=user.full_name if user else "Người dùng",
+            stream_session_id=current_session,
+            last_received_sequence=last_recv,
+            last_processed_sequence=last_proc,
+            is_ended=False,
+            pending_chunks=max(0, last_recv - last_proc),
+        )
 
     r.hset(meta_key, mapping={
         "is_ended": "1",
@@ -228,11 +313,22 @@ def publish_live_transcript(
     end_ms: int,
     text: str,
     is_final: bool = False,
+    utterance_id: str | None = None,
+    timing: dict[str, Any] | None = None,
+    display_state: str | None = None,
+    stability: dict[str, Any] | None = None,
+    stream_session_id: str | None = None,
+    utterance_sequence: int | None = None,
+    utterance_started_at_ms: int | None = None,
 ) -> dict[str, Any]:
     """Đẩy live transcript fragment vào Redis List và Pub/Sub channel để UI realtime nhận được."""
     r = get_redis()
+    item_timing = dict(timing or {})
+    if os.getenv("STREAMING_LATENCY_DEBUG", "").lower() == "true":
+        item_timing["t10_redis_publish_ms"] = int(time.time() * 1000)
     item = {
-        "id": str(uuid.uuid4()),
+        "id": utterance_id or str(uuid.uuid4()),
+        "utterance_id": utterance_id,
         "meeting_id": str(meeting_id),
         "speaker_user_id": str(speaker_user_id),
         "speaker_name": speaker_name,
@@ -240,7 +336,15 @@ def publish_live_transcript(
         "end_ms": end_ms,
         "text": text,
         "is_final": is_final,
+        "display_state": display_state or ("final" if is_final else "stable_partial"),
+        "stability": dict(stability or {}),
+        # Ordering metadata is independent from ASR completion/Redis append order.
+        # Optional fields preserve compatibility with events already in Redis.
+        "stream_session_id": stream_session_id,
+        "utterance_sequence": utterance_sequence,
+        "utterance_started_at_ms": utterance_started_at_ms,
         "timestamp": _now().isoformat(),
+        "timing": item_timing,
     }
 
     # Lưu vào Redis List để hỗ trợ client mới join lấy lại lịch sử
@@ -249,7 +353,32 @@ def publish_live_transcript(
 
     # Pub/Sub cho các client WebSocket đang mở
     r.publish(f"meeting:{meeting_id}:live_transcript", json.dumps(item))
+    logger.info(
+        "stream_stage=publish meeting=%s user=%s utterance=%s final=%s text_chars=%d",
+        meeting_id,
+        speaker_user_id,
+        item["id"],
+        is_final,
+        len(text),
+    )
     return item
+
+
+def record_streaming_latency_event(
+    meeting_id: uuid.UUID,
+    event: StreamingLatencyEvent,
+) -> None:
+    """Ghi một dòng JSON metadata T0-T14 để benchmark; tuyệt đối không ghi transcript/audio."""
+    logger.info("stream_latency=%s", json.dumps({
+        "stage": "T14_BROWSER_RENDERED",
+        "meeting_id": str(meeting_id),
+        "participant_id": str(event.participant_id),
+        "stream_session_id": event.stream_session_id,
+        "sequence": event.sequence,
+        "utterance_id": event.utterance_id,
+        "is_final": event.is_final,
+        "timing": event.timing,
+    }, separators=(",", ":")))
 
 
 def get_live_transcript_history(meeting_id: uuid.UUID, limit: int = 100) -> list[dict[str, Any]]:
@@ -393,6 +522,47 @@ def _wait_for_stream_drain(
         time.sleep(STREAM_DRAIN_POLL_SECONDS)
 
 
+def drain_meeting_stream(
+    db: Session,
+    meeting_id: uuid.UUID,
+) -> dict[str, Any]:
+    """Close participant streams and wait for their final sequence without persisting UX text."""
+    meeting = db.scalar(select(Meeting).where(Meeting.id == meeting_id))
+    if not meeting:
+        raise NotFoundError(f"Không tìm thấy cuộc họp {meeting_id}")
+
+    participants = db.scalars(
+        select(MeetingParticipant).where(MeetingParticipant.meeting_id == meeting_id)
+    ).all()
+    r = get_redis()
+    now_iso = _now().isoformat()
+
+    for participant in participants:
+        meta_key = _get_meta_key(meeting_id, participant.user_id)
+        raw_meta = r.hgetall(meta_key)
+        is_ended = raw_meta.get(b"is_ended", b"0") == b"1" if raw_meta else False
+        if is_ended:
+            continue
+        last_recv = int(raw_meta.get(b"last_received_sequence", 0)) if raw_meta else 0
+        r.hset(meta_key, mapping={
+            "is_ended": "1",
+            "final_sequence": str(last_recv),
+            "ended_at": now_iso,
+        })
+        r.xadd(_get_stream_key(meeting_id, participant.user_id), {
+            "participant_id": str(participant.user_id),
+            "sequence": str(last_recv),
+            "is_end": "1",
+            "created_at": now_iso,
+        })
+
+    return {
+        "meeting_id": str(meeting_id),
+        "drained": _wait_for_stream_drain(r, meeting_id, participants),
+        "finalized_at": now_iso,
+    }
+
+
 def finalize_meeting_stream_barrier(
     db: Session,
     meeting_id: uuid.UUID,
@@ -425,36 +595,9 @@ def finalize_meeting_stream_barrier(
             "finalized_at": _now().isoformat(),
         }
 
-    participants = db.scalars(
-        select(MeetingParticipant).where(MeetingParticipant.meeting_id == meeting_id)
-    ).all()
-
-    r = get_redis()
-    now_iso = _now().isoformat()
-
-    # Flush all participants streams
-    for p in participants:
-        meta_key = _get_meta_key(meeting_id, p.user_id)
-        raw_meta = r.hgetall(meta_key)
-        is_ended = raw_meta.get(b"is_ended", b"0") == b"1" if raw_meta else False
-
-        if not is_ended:
-            last_recv = int(raw_meta.get(b"last_received_sequence", 0)) if raw_meta else 0
-            stream_key = _get_stream_key(meeting_id, p.user_id)
-            r.hset(meta_key, mapping={
-                "is_ended": "1",
-                "final_sequence": str(last_recv),
-                "ended_at": now_iso,
-            })
-            r.xadd(stream_key, {
-                "participant_id": str(p.user_id),
-                "sequence": str(last_recv),
-                "is_end": "1",
-                "created_at": now_iso,
-            })
-
-    # Rào chắn: chờ worker drain xong (có timeout) trước khi commit
-    drained = _wait_for_stream_drain(r, meeting_id, participants)
+    drain_result = drain_meeting_stream(db, meeting_id)
+    drained = bool(drain_result["drained"])
+    now_iso = str(drain_result["finalized_at"])
 
     committed_count = commit_final_transcript_to_db(db, meeting_id)
     meeting.progress_stage = "transcript_ready"
@@ -545,6 +688,41 @@ def get_live_transcript_delta(
 def warm_modal_gpu_engine() -> dict[str, Any]:
     """Stage 12: Giữ PhoWhisper model warm trên Modal GPU / Local STT."""
     try:
+        from src.config import get_settings
+
+        settings = get_settings()
+        if settings.stt_backend == "modal":
+            import io
+            import wave
+
+            import numpy as np
+
+            import modal
+
+            pcm = np.zeros(8000, dtype=np.int16)
+            wav = io.BytesIO()
+            with wave.open(wav, "wb") as target:
+                target.setnchannels(1)
+                target.setsampwidth(2)
+                target.setframerate(16000)
+                target.writeframes(pcm.tobytes())
+            gpu_class = modal.Cls.from_name(
+                settings.modal_app_name,
+                settings.modal_class_name,
+                environment_name=settings.modal_environment,
+            )
+            for _event in gpu_class().transcribe_stream.remote_gen(
+                wav.getvalue(),
+                beam_size=settings.whisper_beam_size,
+                language="vi",
+            ):
+                pass
+            return {
+                "status": "warm",
+                "device": "modal-gpu",
+                "timestamp": _now().isoformat(),
+            }
+
         from src.services.transcription import get_whisper_model
         model = get_whisper_model()
         return {
@@ -655,11 +833,30 @@ def save_recording_segment(
     r2_saved = upload_bytes(content, object_key, "audio/webm")
     if r2_saved is False:
         raise ExternalServiceError("Không thể bàn giao segment ghi âm lên kho lưu trữ")
+    # Only enqueue after the segment has a durable local/R2 handoff. The
+    # canonical worker reconstructs the full ordered WebM prefix because a
+    # MediaRecorder continuation fragment is not independently decodable.
+    canonical_queued = False
+    try:
+        from src.services.meeting_canonical_batch_service import (
+            enqueue_canonical_processing,
+        )
+
+        canonical_queued = enqueue_canonical_processing(meeting_id, index)
+    except Exception:
+        # Canonical acceleration is best-effort during the meeting. The End
+        # worker retries/falls back from the durable recording independently.
+        logger.exception(
+            "Cannot enqueue canonical processing meeting=%s segment=%s",
+            meeting_id,
+            index,
+        )
     return {
         "path": str(path).replace("\\", "/"),
         "object_key": object_key if r2_saved else None,
         "sha256": digest,
         "durability": "r2" if r2_saved else "local",
+        "canonical_queued": canonical_queued,
     }
 
 

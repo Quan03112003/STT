@@ -13,8 +13,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-DEFAULT_INPUT = REPO_ROOT / "curator_finetune/data/public_v1/manifests/selected_samples.jsonl"
-DEFAULT_OUTPUT = REPO_ROOT / "curator_finetune/data/public_v1/phowhisper_output/public_pairs.jsonl"
+DEFAULT_INPUT = REPO_ROOT / "Finetune/curator_finetune/data/public_v1/manifests/selected_samples.jsonl"
+DEFAULT_OUTPUT = REPO_ROOT / "Finetune/curator_finetune/data/public_v1/phowhisper_output/public_pairs.jsonl"
 
 
 def _read_jsonl(path: Path) -> list[dict[str, Any]]:

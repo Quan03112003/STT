@@ -28,7 +28,27 @@ BASE_MODEL = "Qwen/Qwen2.5-7B-Instruct"
 VOLUME_NAME = "p034-curator-models"
 MODEL_ROOT = Path("/models/curator_stage1")
 ADAPTER_PATH = MODEL_ROOT / "adapter_model.safetensors"
-ADAPTER_SHA256 = "27efca4d6a41246f3977f9c3efe8455c01ed7453001e1bb79063aa48c88b7f79"
+# Qwen Curator candidate = Qwen2.5-7B-Instruct + IT85 checkpoint-22 (the immutable Curator
+# fallback). Pinned by hash, verified at container start, fail-fast on mismatch: silently
+# serving a different adapter is how a rejected experiment reaches production unnoticed.
+ADAPTER_SHA256 = "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8"
+ADAPTER_SOURCE = "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22"
+
+# Previous candidate ("curator_stage1_full", Finetune/Curator-Final/curator-stage1-full-t4).
+# KEPT ON DISK for rollback - swap this value into ADAPTER_SHA256 and re-upload to revert.
+# Not deleted, but no longer the served model.
+ROLLBACK_ADAPTER_SHA256 = "27efca4d6a41246f3977f9c3efe8455c01ed7453001e1bb79063aa48c88b7f79"
+ROLLBACK_ADAPTER_SOURCE = "Finetune/Curator-Final/curator-stage1-full-t4/curator_stage1_full/adapter"
+
+# Adapters that must NEVER be served: rejected or superseded experiments. Checked explicitly
+# so a wrong `modal volume put` fails loudly instead of quietly changing model behaviour.
+FORBIDDEN_ADAPTER_SHA256 = {
+    "9efed74e8376493bf48eb53cba2d376ffa0528c955e9f46cfae31f43ef402574": "Repair V1",
+    "16e1cd989f8383d93e0503b5ada11904d176bd14b87d8dcceb4a0ab89545747b": "Government V1",
+    "76d473d459b478887e4bb40be164d70d483aa30ae5d13fe0ae4e932344fde7ef": "Government V2",
+    "fe0d08806bec9737699cf8e1cf8b62823e1555b887fd33c6cfbf2a07ec5104da": "LR probe 3e-5",
+    "7e3c293e96582728d3f7656be5fef91451894816294a69fc182f3e470459bd2d": "LR probe 1e-4",
+}
 
 # Đúng chuỗi trong scripts/build_curator_stage1_dataset.py — sửa một ký tự là lệch contract.
 SYSTEM = (
@@ -40,9 +60,10 @@ SYSTEM = (
 )
 USER_HEADER = "=== CÁC ĐOẠN CẦN SỬA ==="
 
-# Train ở max_seq_length=1024 (kể cả phần đáp án). Vượt ngưỡng này model chưa từng thấy,
-# nên báo lên log để đối chiếu biết mà loại mẫu, thay vì âm thầm sinh bừa.
-TRAIN_MAX_SEQ = 1024
+# checkpoint-22 train ở max_seq_length=2048 (kể cả phần đáp án) - xem
+# runs/fallbacks/curator_stage1_it85_checkpoint22/training_config.json. Vượt ngưỡng này model
+# chưa từng thấy, nên báo lên log thay vì âm thầm sinh bừa.
+TRAIN_MAX_SEQ = 2048
 MAX_NEW_TOKENS = 768  # train: longest_supervised=491 token; chừa biên cho lô 8 đoạn dài
 
 
@@ -101,8 +122,16 @@ class CuratorQwen:
         import hashlib
 
         got = hashlib.sha256(ADAPTER_PATH.read_bytes()).hexdigest()
+        if got in FORBIDDEN_ADAPTER_SHA256:
+            raise RuntimeError(
+                f"adapter bị cấm phục vụ: {FORBIDDEN_ADAPTER_SHA256[got]} (sha256={got}). "
+                "Đây là adapter thí nghiệm đã bị loại, không được chạy production."
+            )
         if got != ADAPTER_SHA256:
-            raise RuntimeError(f"adapter sha256 lệch: cần {ADAPTER_SHA256}, có {got}")
+            raise RuntimeError(
+                f"adapter sha256 lệch: cần {ADAPTER_SHA256} (checkpoint-22), có {got}. "
+                "Upload lại bằng scripts/upload_curator_qwen_modal.py."
+            )
 
         import torch
         from peft import PeftModel

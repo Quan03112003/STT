@@ -70,6 +70,7 @@ class FakeRedis:
     def __init__(self) -> None:
         self.streams: dict[str, list[tuple[str, dict]]] = {}
         self.groups: dict[str, dict[str, dict[str, dict]]] = {}
+        self.delivered: dict[tuple[str, str], set[str]] = {}
         self.hashes: dict[str, dict[bytes, bytes]] = {}
         self.lists: dict[str, list[bytes]] = {}
         self.published: list[tuple[str, bytes]] = []
@@ -93,9 +94,11 @@ class FakeRedis:
                 continue
             g = self.groups.get(key, {}).setdefault(groupname, {})
             pending = g.setdefault(consumername, {})
+            delivered = self.delivered.setdefault((key, groupname), set())
             new = []
             for msg_id, fields in self.streams.get(key, []):
-                if msg_id not in pending:
+                if msg_id not in delivered:
+                    delivered.add(msg_id)
                     pending[msg_id] = fields
                     new.append((msg_id, fields))
                     if count and len(new) >= count:
@@ -113,6 +116,22 @@ class FakeRedis:
                     n += 1
         return n
 
+    def xautoclaim(self, key, group, consumer, min_idle_time, start_id, count=None):  # noqa: ARG002
+        # Emulator không theo dõi clock; mọi pending từ consumer khác được xem là stale.
+        grouped = self.groups.get(key, {}).get(group, {})
+        target = grouped.setdefault(consumer, {})
+        claimed = []
+        for owner, pending in list(grouped.items()):
+            if owner == consumer:
+                continue
+            for msg_id, fields in list(pending.items()):
+                target[msg_id] = fields
+                pending.pop(msg_id, None)
+                claimed.append((msg_id, fields))
+                if count and len(claimed) >= count:
+                    return ("0-0", claimed, [])
+        return ("0-0", claimed, [])
+
     def xpending(self, key: str, group: str) -> int:
         g = self.groups.get(key, {}).get(group, {})
         return sum(len(p) for p in g.values())
@@ -121,10 +140,10 @@ class FakeRedis:
         return len(self.streams.get(key, []))
 
     # ---- hash ----
-    def hset(self, key: str, mapping=None, **kwargs) -> int:
+    def hset(self, key: str, field=None, value=None, mapping=None, **kwargs) -> int:
         h = self.hashes.setdefault(key, {})
         if mapping is None:
-            mapping = kwargs
+            mapping = kwargs if field is None else {field: value}
         for k, v in mapping.items():
             h[str(k).encode()] = str(v).encode()
         return len(h)
@@ -205,9 +224,7 @@ def run_worker_drain(redis, timeout_s: float = 120.0) -> dict:
     Trả về (drained, elapsed_s, processed_total).
     """
     import scripts.streaming_stt_worker as worker_mod
-    from src.db.session import SessionLocal
-
-    db = SessionLocal()
+    db = worker_mod.SessionLocal()
     consumer = "bench-worker"
     t0 = time.perf_counter()
     processed = 0
@@ -425,6 +442,7 @@ def main() -> int:
     worker_mod.SessionLocal = factory
     # Tắt log worker trong benchmark — nếu không log mỗi lần transcribe làm sai số đo
     logging.getLogger("streaming_stt_worker").setLevel(logging.WARNING)
+    logging.getLogger("src.services.meeting_stream_service").setLevel(logging.WARNING)
 
     # ---- STT: mock (mặc định) hoặc thật (warm trước, đo RTF) ----
     rtf: dict | None = None

@@ -811,7 +811,7 @@ def _renumber(segs: list[dict]) -> list[dict]:
 # LƯU Ý về nút cổ chai: sau khi diarization được cấp CPU đúng, nó KHÔNG còn là nút cổ
 # chai — giờ STT mới là bên chậm hơn (181s vs 91s). Tài liệu 13 nói ngược lại vì viết
 # trước bản sửa đó. Kết quả diarization KHÔNG đổi (1 người -> 1 speaker, 4 -> 4).
-@app.cls(gpu=GPU, cpu=16.0, image=image, scaledown_window=300, timeout=7200)
+@app.cls(gpu=GPU, cpu=8.0, image=image, scaledown_window=300, timeout=7200)
 class PhoWhisperGPU:
     @modal.enter()
     def nap(self) -> None:
@@ -1522,6 +1522,133 @@ class PhoWhisperGPU:
             "recovery": recovery_debug,
         }
 
+    def _chay_live(
+        self,
+        audio_bytes: bytes,
+        beam_size: int,
+        hotwords: str,
+        language: str,
+        task: str,
+        temperature: float,
+        condition_on_previous_text: bool,
+        no_speech_threshold: float,
+        log_prob_threshold: float,
+        compression_ratio_threshold: float,
+        repetition_penalty: float,
+        no_repeat_ngram_size: int,
+    ):
+        """Decode one worker-segmented utterance without changing batch STT behavior.
+
+        The streaming worker already uses Silero as the authoritative gate. Keeping Modal
+        VAD off here preserves thinking pauses and exposes decoder metadata to the quality
+        gate instead of silently promoting raw text.
+        """
+        from faster_whisper.audio import decode_audio
+
+        lan_dau = self.so_lan_goi == 0
+        self.so_lan_goi += 1
+        with tempfile.NamedTemporaryFile(suffix=".audio", delete=False) as f:
+            f.write(audio_bytes)
+            path = f.name
+        try:
+            t0 = time.perf_counter()
+            audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
+            t_decode = time.perf_counter() - t0
+        finally:
+            Path(path).unlink(missing_ok=True)
+
+        model, _batch_prompt, decode_language, model_name = self._model_for_language(
+            language
+        )
+        t0 = time.perf_counter()
+        segments, _ = model.transcribe(
+            prepare_audio_for_stt(audio),
+            language=decode_language,
+            task=task,
+            vad_filter=False,
+            beam_size=beam_size,
+            temperature=temperature,
+            condition_on_previous_text=condition_on_previous_text,
+            no_speech_threshold=no_speech_threshold,
+            log_prob_threshold=log_prob_threshold,
+            compression_ratio_threshold=compression_ratio_threshold,
+            repetition_penalty=repetition_penalty,
+            no_repeat_ngram_size=no_repeat_ngram_size,
+            word_timestamps=True,
+            # Domain vocabulary is a weak lexical hint. The long batch meeting prompt is
+            # intentionally excluded from live decode because it can force expected text.
+            initial_prompt=None,
+            hotwords=hotwords or None,
+        )
+        words: list[dict] = []
+        segment_quality: list[dict] = []
+        for segment in segments:
+            segment_quality.append(
+                {
+                    "no_speech_prob": float(segment.no_speech_prob),
+                    "avg_logprob": float(segment.avg_logprob),
+                    "compression_ratio": float(segment.compression_ratio),
+                }
+            )
+            for word in segment.words or []:
+                token = word.word.strip()
+                if token:
+                    words.append(
+                        {
+                            "text": token,
+                            "start": float(word.start),
+                            "end": float(word.end),
+                            "language": language,
+                            "probability": float(word.probability),
+                        }
+                    )
+        quality = {
+            "no_speech_prob": (
+                max(item["no_speech_prob"] for item in segment_quality)
+                if segment_quality
+                else None
+            ),
+            "avg_logprob": (
+                min(item["avg_logprob"] for item in segment_quality)
+                if segment_quality
+                else None
+            ),
+            "compression_ratio": (
+                max(item["compression_ratio"] for item in segment_quality)
+                if segment_quality
+                else None
+            ),
+            "segments": segment_quality,
+        }
+        yield {
+            "loai": "ket_qua",
+            "words": words,
+            "text": " ".join(word["text"] for word in words),
+            "quality": quality,
+            "audio_duration_s": len(audio) / SAMPLE_RATE,
+            "t_gpu_s": time.perf_counter() - t0,
+            "t_decode_s": t_decode,
+            "t_nap_model_s": self.t_nap if lan_dau else 0.0,
+            "container_lanh": lan_dau,
+            "gpu": GPU,
+            "beam_size": beam_size,
+            "language": language,
+            "task": task,
+            "model": model_name,
+            "decoding": {
+                "temperature": temperature,
+                "condition_on_previous_text": condition_on_previous_text,
+                "no_speech_threshold": no_speech_threshold,
+                "log_prob_threshold": log_prob_threshold,
+                "compression_ratio_threshold": compression_ratio_threshold,
+                "repetition_penalty": repetition_penalty,
+                "no_repeat_ngram_size": no_repeat_ngram_size,
+                "initial_prompt": None,
+                "hotwords": hotwords,
+                "vad_filter": False,
+            },
+        }
+
     def _pipeline(
         self,
         audio_bytes: bytes,
@@ -1840,6 +1967,16 @@ class PhoWhisperGPU:
         }
 
     @modal.method()
+    def warm(self) -> dict:
+        """Confirm @modal.enter model loading without decoding fake/silent audio."""
+        return {
+            "ready": True,
+            "model": VI_MODEL,
+            "gpu": GPU,
+            "model_load_s": self.t_nap,
+        }
+
+    @modal.method()
     def transcribe(
         self,
         audio_bytes: bytes,
@@ -1859,8 +1996,35 @@ class PhoWhisperGPU:
         beam_size: int = 5,
         hotwords: str = "",
         language: str = "vi",
+        streaming_profile: bool = False,
+        task: str = "transcribe",
+        temperature: float = 0.0,
+        condition_on_previous_text: bool = False,
+        no_speech_threshold: float = 0.6,
+        log_prob_threshold: float = -1.0,
+        compression_ratio_threshold: float = 2.4,
+        repetition_penalty: float = 1.05,
+        no_repeat_ngram_size: int = 0,
     ):
-        yield from self._chay(audio_bytes, beam_size, hotwords, language)
+        if streaming_profile:
+            yield from self._chay_live(
+                audio_bytes,
+                beam_size,
+                hotwords,
+                language,
+                task,
+                temperature,
+                condition_on_previous_text,
+                no_speech_threshold,
+                log_prob_threshold,
+                compression_ratio_threshold,
+                repetition_penalty,
+                no_repeat_ngram_size,
+            )
+        else:
+            # STT-only batch/canonical callers keep the production recovery, prompt,
+            # language routing, and preprocessing path unchanged.
+            yield from self._chay(audio_bytes, beam_size, hotwords, language)
 
     @modal.method()
     def pipeline_stream(

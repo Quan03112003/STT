@@ -1,0 +1,20 @@
+{
+  "id": "khiemkk/government-lr-probe-1e4",
+  "title": "Government Lr Probe 1E4",
+  "code_file": "government_lr_probe_1e4_t4.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "khiemkk/curator-government-v2-input",
+    "khiemkk/curator-smoke-deps"
+  ],
+  "model_sources": [
+    "qwen-lm/qwen2.5/transformers/7b-instruct/1"
+  ],
+  "kernel_sources": [],
+  "competition_sources": []
+}

@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DATA_ROOT = REPO_ROOT / "curator_finetune/data/public_v1"
+DATA_ROOT = REPO_ROOT / "Finetune/curator_finetune/data/public_v1"
 SELECTED_DIR = DATA_ROOT / "selected"
 MANIFEST_DIR = DATA_ROOT / "manifests"
 SELECTED_MANIFEST = MANIFEST_DIR / "selected_samples.jsonl"
@@ -306,7 +306,9 @@ def _hf_stream(dataset_name: str, config: str | None, split: str, token: str | N
     return dataset
 
 
-def _local_fleurs_candidates(parquet_path: Path, rejected: Counter[str]) -> Iterator[Candidate]:
+def _local_fleurs_candidates(
+    parquet_path: Path, rejected: Counter[str], reference_field: str = "raw_transcription"
+) -> Iterator[Candidate]:
     try:
         import pyarrow.parquet as pq
     except ImportError as exc:
@@ -325,13 +327,19 @@ def _local_fleurs_candidates(parquet_path: Path, rejected: Counter[str]) -> Iter
         if name in columns
     ]
     table = parquet_file.read(columns=metadata_columns)
+    audio_type = str(parquet_file.schema_arrow.field("audio").type)
     print(
-        f"Local FLEURS parquet: rows={table.num_rows} columns={sorted(columns)} "
-        "audio=embedded bytes reference=raw_transcription eval_reference=transcription "
-        "speaker_metadata=unavailable"
+        f"Local FLEURS parquet : {parquet_path}\n"
+        f"  rows               : {table.num_rows}\n"
+        f"  columns            : {sorted(columns)}\n"
+        f"  audio              : {audio_type} (embedded, decoded lazily for selected rows only)\n"
+        f"  reference_original : {reference_field}\n"
+        f"  eval reference     : transcription (lowercased, unpunctuated)\n"
+        "  speaker metadata   : UNAVAILABLE (no speaker_id column; `gender` retained in metadata)\n"
+        "  network            : none - pyarrow local read, huggingface.co is never contacted"
     )
     for index, row in enumerate(table.to_pylist()):
-        reference = row.get("raw_transcription") or ""
+        reference = row.get(reference_field) or ""
         reference_normalized = row.get("transcription") or ""
         num_samples = row.get("num_samples")
         duration = float(num_samples) / 16000 if num_samples else 0.0
@@ -343,9 +351,14 @@ def _local_fleurs_candidates(parquet_path: Path, rejected: Counter[str]) -> Iter
             continue
         row_id = row.get("id", index)
         source_path = row.get("path") or str(index)
+        # FLEURS `id` identifies the SENTENCE, not the recording: 2994 rows cover 1482
+        # sentences read by up to three speakers. Keying dedup on `id` would report
+        # distinct recordings as `duplicate_audio`; `path` is unique per recording, so
+        # same-sentence repeats are instead rejected by the reference filter, which is
+        # what they actually are.
         yield Candidate(
             "fleurs",
-            str(row_id),
+            str(source_path),
             "train",
             None,
             reference,
@@ -538,7 +551,13 @@ def _source_iterator(source: str, args: argparse.Namespace, rejected: Counter[st
             parquet_path = args.fleurs_parquet.expanduser().resolve()
             if not parquet_path.is_file():
                 raise RuntimeError(f"Local FLEURS parquet does not exist: {parquet_path}")
-            return _local_fleurs_candidates(parquet_path, rejected)
+            # Belt and braces: this path reads the parquet with pyarrow and never imports
+            # `datasets`, but the offline switches make an accidental hub call fail loudly
+            # instead of silently redownloading FLEURS.
+            os.environ.setdefault("HF_HUB_OFFLINE", "1")
+            os.environ.setdefault("HF_DATASETS_OFFLINE", "1")
+            os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
+            return _local_fleurs_candidates(parquet_path, rejected, args.fleurs_reference_field)
         return _fleurs_candidates(rejected)
     if source == "vietspeech":
         return _vietspeech_candidates(rejected)
@@ -613,7 +632,7 @@ def run(args: argparse.Namespace) -> int:
         source_records = []
         for candidate in selected:
             sample_id = _sample_id(candidate)
-            relative = Path("curator_finetune/data/public_v1/selected") / source / f"{sample_id}.flac"
+            relative = Path("Finetune/curator_finetune/data/public_v1/selected") / source / f"{sample_id}.flac"
             output = REPO_ROOT / relative
             if args.resume and sample_id in existing and output.is_file():
                 source_records.append(existing[sample_id])
@@ -700,6 +719,16 @@ def parse_args() -> argparse.Namespace:
         "--fleurs-parquet",
         type=Path,
         help="Local FLEURS vi_vn train parquet; when set, Hugging Face network/streaming is bypassed",
+    )
+    parser.add_argument(
+        "--fleurs-reference-field",
+        choices=("raw_transcription", "transcription"),
+        default="raw_transcription",
+        help=(
+            "Local-parquet reference_original column. `raw_transcription` keeps official "
+            "casing and punctuation, which the Curator target requires; `transcription` is "
+            "the lowercased unpunctuated ASR-scoring form. Both are always recorded."
+        ),
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resume", action="store_true")

@@ -1,0 +1,129 @@
+{
+  "total": 731,
+  "accepted": 465,
+  "review": 266,
+  "by_tier": {
+    "unverified": 204,
+    "gold": 527
+  },
+  "all": {
+    "asr_risk": {
+      "HIGH": 288,
+      "MEDIUM": 157,
+      "LOW": 286
+    },
+    "technical_risk": {
+      "HIGH": 321,
+      "MEDIUM": 92,
+      "LOW": 318
+    },
+    "number_risk": {
+      "LOW": 673,
+      "MEDIUM": 37,
+      "HIGH": 21
+    },
+    "abnormal_risk": {
+      "MEDIUM": 212,
+      "LOW": 450,
+      "HIGH": 69
+    },
+    "needs_correction": {
+      "YES": 523,
+      "NO": 208
+    },
+    "need_curator": {
+      "NO": 474,
+      "YES": 257
+    }
+  },
+  "accepted_only": {
+    "asr_risk": {
+      "LOW": 249,
+      "HIGH": 112,
+      "MEDIUM": 104
+    },
+    "technical_risk": {
+      "HIGH": 143,
+      "MEDIUM": 66,
+      "LOW": 256
+    },
+    "number_risk": {
+      "LOW": 455,
+      "MEDIUM": 9,
+      "HIGH": 1
+    },
+    "abnormal_risk": {
+      "LOW": 349,
+      "MEDIUM": 93,
+      "HIGH": 23
+    },
+    "needs_correction": {
+      "YES": 278,
+      "NO": 187
+    },
+    "need_curator": {
+      "YES": 155,
+      "NO": 310
+    }
+  },
+  "needs_correction_source": {
+    "objective:raw_content_clearly_differs_from_gold": 281,
+    "llm:ambiguous:small_content_difference": 261,
+    "objective:raw_content_identical_to_gold": 189
+  },
+  "need_curator_source": {
+    "llm:ambiguous:partial_or_conflicting_signals": 445,
+    "objective:deepseek_clearly_fixed_content": 46,
+    "objective:deepseek_delivered_structure": 160,
+    "objective:deepseek_delivered_nothing": 59,
+    "objective:deepseek_damaged_content": 9,
+    "llm:ambiguous:no_deepseek_output": 11,
+    "objective:deepseek_dropped_content": 1
+  },
+  "decided_by": {
+    "needs_correction": {
+      "objective": 470,
+      "llm": 261
+    },
+    "need_curator": {
+      "llm": 456,
+      "objective": 275
+    }
+  },
+  "cross_tab_needs_correction_x_need_curator": {
+    "correction NO / curator NO": 134,
+    "correction NO / curator YES": 74,
+    "correction YES / curator NO": 340,
+    "correction YES / curator YES": 183
+  },
+  "shortcut_check_all": {
+    "asr HIGH -> curator NO": 221,
+    "asr HIGH -> curator YES": 67,
+    "asr LOW -> curator NO": 164,
+    "asr LOW -> curator YES": 122,
+    "asr MEDIUM -> curator NO": 89,
+    "asr MEDIUM -> curator YES": 68
+  },
+  "shortcut_check_accepted": {
+    "asr HIGH -> curator NO": 91,
+    "asr HIGH -> curator YES": 21,
+    "asr LOW -> curator NO": 148,
+    "asr LOW -> curator YES": 101,
+    "asr MEDIUM -> curator NO": 71,
+    "asr MEDIUM -> curator YES": 33
+  },
+  "v1_vs_v2_need_curator_changed": 418,
+  "review_reasons": {
+    "gold_not_audit_verified": 204,
+    "llm_said_needs_correction_YES_metrics_said_NO": 9,
+    "llm_said_need_curator_NO_metrics_said_YES": 47,
+    "no_deepseek_output_to_judge_routing": 11,
+    "llm_said_needs_correction_NO_metrics_said_YES": 4,
+    "benefit_too_ambiguous": 2
+  },
+  "api": {
+    "api_calls": 0,
+    "cache_hits": 560,
+    "failed": 0
+  }
+}

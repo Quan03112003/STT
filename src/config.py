@@ -221,6 +221,18 @@ class Settings(BaseSettings):
     modal_curator_app_name: str = "p034-curator-qwen"
     modal_curator_class_name: str = "CuratorQwen"
 
+    # Confidence router (agents/nodes/curator_router.py). Segment nào PhoWhisper tự tin thì
+    # giữ nguyên text_raw; chỉ segment độ tin cậy thấp mới được PHÉP THỬ qua Qwen — "được
+    # thử", không phải "được tin": guard vẫn quyết định có nhận hay không.
+    # MẶC ĐỊNH TẮT. Bật lên là đổi hành vi production, phải có manifest ngưỡng đã đóng băng.
+    curator_router_enabled: bool = False
+    # NGUỒN SỰ THẬT DUY NHẤT của ngưỡng T — một file manifest sinh ra từ tập calibration,
+    # không phải hằng số rải rác trong code. Thiếu file / hỏng file => rơi về RAW (không bao
+    # giờ rơi về "gửi hết sang Qwen"), xem `curator_router.load_router_config`.
+    curator_router_config_path: str = (
+        "Finetune/curator_finetune/runs/curator_router_benchmark_v1/confidence_threshold.json"
+    )
+
     # Database
     database_url: str = "sqlite:///./data/app.db"
     # Cloudflare R2
