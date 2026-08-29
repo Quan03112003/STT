@@ -1,0 +1,84 @@
+{
+  "stage": "stage1_general_viwiki",
+  "train_mode": "full",
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "base_revision": null,
+  "seed": 42,
+  "max_history_turns": 3,
+  "max_seq_length": 1024,
+  "packing": false,
+  "loss": "completion_only",
+  "lora": {
+    "r": 16,
+    "alpha": 32,
+    "dropout": 0.05,
+    "target_modules": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj"
+    ]
+  },
+  "precision": "fp16",
+  "gpu": "Tesla T4",
+  "library_versions": {
+    "torch": "2.10.0+cu128",
+    "transformers": "4.57.6",
+    "peft": "0.17.1",
+    "accelerate": "1.14.0",
+    "bitsandbytes": "0.50.1"
+  },
+  "python": "3.12.13",
+  "source_csv_sha256": {
+    "train": "96bd466026ef49f7ffbb0365662846c1089f75f25a3a0e6587395a84bb1e0008",
+    "validation": "7e9e228f8676dc635a730e56bd4ff7e17f2c15cf05b854af2b67baa05b351d7a",
+    "test": "bb4413bc9a2033bffdc656ce31d953dd3f5603bf3ef2722228c5b50222c7350c"
+  },
+  "processed_sha256": {
+    "train": "3df52a755b10abc103f089057e8af328a4d0edc9d22c478989f4fefd0aed4193",
+    "validation": "bf052fb0b95d27420dedeb1fd2a97ae08cf5470d15339d4104e3b07cd8f9e112"
+  },
+  "train_metrics": {
+    "mode": "full",
+    "train_examples": 20000,
+    "eval_examples": 200,
+    "train_runtime_sec": 19690.8,
+    "optimizer_steps": 1250,
+    "example_passes": 20000,
+    "avg_tokens_per_example": 243.7,
+    "eval_overhead_sec": 481.0,
+    "tokens_per_sec": 247.6,
+    "train_tokens_per_sec": 253.8,
+    "sec_per_optimizer_step": 15.37,
+    "final_train_loss": 0.14631522955894471,
+    "final_eval_loss": 0.11943955719470978,
+    "precision": {
+      "bf16": false,
+      "fp16": true,
+      "device": "cuda",
+      "gpu": "Tesla T4",
+      "capability": "7.5",
+      "vram_gb": 14.56,
+      "n_gpus": 1
+    },
+    "length_stats": {
+      "p50": 245,
+      "p95": 375,
+      "p99": 426,
+      "max": 566,
+      "dropped_over_max_seq_length": 0
+    },
+    "mask_verified": true,
+    "stopped_on_time_budget": false,
+    "steps_planned": 1250,
+    "peak_vram_gb": 10.63,
+    "vram_probe": {
+      "gpu_total_gb": 14.56,
+      "weights_gb": 7.23,
+      "train_step_peak_gb": 9.61,
+      "eval_step_peak_gb": 7.9,
+      "headroom_gb": 4.96,
+      "longest_seq": 566
+    }
+  }
+}

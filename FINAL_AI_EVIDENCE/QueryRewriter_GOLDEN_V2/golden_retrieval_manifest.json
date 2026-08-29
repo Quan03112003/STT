@@ -1,0 +1,174 @@
+{
+  "status": "FROZEN",
+  "created_at": "2026-08-22T06:45:42.986806+00:00",
+  "n_cases": 61,
+  "n_dropped": 37,
+  "dropped": [
+    {
+      "case_id": "gold_007",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_017",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_018",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_021",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_022",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_023",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_025",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_027",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_033",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_036",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_038",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_042",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_043",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_044",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_045",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_046",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_049",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_053",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_055",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_058",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_061",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_064",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_066",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_067",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_070",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_072",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_078",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_081",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_083",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_084",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_086",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_087",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_089",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_090",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_091",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_096",
+      "reason": "reviewer_status=reject"
+    },
+    {
+      "case_id": "gold_097",
+      "reason": "reviewer_status=reject"
+    }
+  ],
+  "source_ids": [
+    "178b2e81-53f0-496c-b3ea-ec189c09bd4b",
+    "317c3675-8a87-42be-8b9c-513f9ad3530a",
+    "bc9632d8-d0c8-4c03-9404-bfba43b45994"
+  ],
+  "n_unique_gold_facts": 48,
+  "gold_ids_per_case": {
+    "min": 1,
+    "max": 2,
+    "mean": 1.07
+  },
+  "seed_is_gold_rate": 1.0,
+  "needs_rewrite_true": 46,
+  "needs_rewrite_false": 15,
+  "fact_corpus_sha256": "a9574c731a2885b58d1c6164284cffa3947e574ee9c048745ece3de82b6bc4fc",
+  "split_manifest_sha256": "a9f4cce5574eda40b4f184f0709a46725ae473a02fe7829d2302d14240858161",
+  "golden_file_sha256": "bf63779f3812317cc7e65b082c835a8720acd3caf74a70cf52ac555a1d75bcef",
+  "rule": "Stage-2 training must never draw from these source_ids or case_ids. gold_relevant_ids are human judgements, not seed_relevant_id."
+}
