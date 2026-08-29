@@ -268,3 +268,73 @@ test("cửa sổ nghe lại nới hai đầu và kẹp trong file", async () => 
   assert.deepEqual(reviewAudioWindow(200, 500, 10_000), { start_ms: 0, end_ms: 2_000 });
   assert.deepEqual(reviewAudioWindow(9_400, 9_800, 10_000), { start_ms: 7_900, end_ms: 10_000 });
 });
+
+
+// ---------------------------------------------------------------------------
+// Nền cả đoạn tô theo TỈ LỆ từ đáng ngờ, không theo min(p)
+// ---------------------------------------------------------------------------
+
+/** Dựng đoạn có `n` từ, trong đó `xau` từ nằm dưới ngưỡng. */
+function doanCoTyLe(n: number, xau: number) {
+  const words = Array.from({ length: n }, (_, i) => ({
+    text: `t${i}`, start_ms: i * 10, end_ms: i * 10 + 10,
+    p: i < xau ? 0.2 : 1.0,
+  }));
+  return {
+    confidence: words.reduce((m, w) => Math.min(m, w.p), 1),
+    needs_review: true,
+    words,
+  };
+}
+
+
+test("số liệu thật job 15-30: 6/1639 từ xấu -> KHÔNG nhuộm nền cả đoạn", async () => {
+  const { tyLeTuDangNgo } = await import("../lib/hitlUi.ts");
+  // confidence = min = 0.2734 -> luật cũ xếp "nang" (0.2734 < 0.55/2) và nhuộm đỏ 1639 từ.
+  const doan = doanCoTyLe(1639, 6);
+  assert.ok(doan.confidence < 0.275, "vẫn dưới nửa ngưỡng như dữ liệu thật");
+  assert.ok((tyLeTuDangNgo(doan) as number) < 0.05);
+  assert.equal(mucCanhBao(doan), "khong", "6/1639 = 0,37% thì không nhuộm cả khối");
+});
+
+
+test("số liệu thật job 15-30: đoạn 12/1587 cũng hết nhuộm", () => {
+  assert.equal(mucCanhBao(doanCoTyLe(1587, 12)), "khong");
+});
+
+
+test("đoạn thật sự tệ vẫn được tô", () => {
+  assert.equal(mucCanhBao(doanCoTyLe(100, 6)), "vua", "6% -> vượt 5%, tô mức vừa");
+  assert.equal(mucCanhBao(doanCoTyLe(100, 25)), "nang", "25% -> mức nặng");
+  assert.equal(mucCanhBao(doanCoTyLe(10, 5)), "nang", "đoạn ngắn nửa số từ xấu -> nặng");
+});
+
+
+test("bỏ nền KHÔNG làm mất chữ đỏ, cũng không làm mất đoạn khỏi bộ lọc", () => {
+  const doan = doanCoTyLe(1639, 6);
+  // Chữ đỏ vẫn do `chamTungTu` quyết định, độc lập với mức nền.
+  assert.equal(chamTungTu(doan.words).filter((t) => t.te).length, 6);
+  // Cổng HITL vẫn thấy đoạn này (còn chứa từ dưới ngưỡng) -> lọc vẫn tìm ra.
+  assert.equal(doanNgheKhongRo(doan), true);
+  assert.equal(locDoanHienThi([doan], true).length, 1);
+});
+
+
+test("job cũ không có words -> giữ nguyên luật min() cũ", () => {
+  assert.equal(mucCanhBao({ confidence: 0.20, needs_review: false }), "nang");
+  assert.equal(mucCanhBao({ confidence: 0.40, needs_review: false }), "vua");
+  assert.equal(mucCanhBao({ confidence: 0.60, needs_review: false }), "khong");
+  assert.equal(mucCanhBao({ confidence: 0.20, needs_review: false, words: null }), "nang");
+  assert.equal(mucCanhBao({ confidence: 0.20, needs_review: false, words: [] }), "nang");
+});
+
+
+test("mọi từ đều p=null -> không có tỉ lệ, lùi về luật cũ", async () => {
+  const { tyLeTuDangNgo } = await import("../lib/hitlUi.ts");
+  const doan = {
+    confidence: null, needs_review: false,
+    words: [{ text: "a", start_ms: 0, end_ms: 10, p: null }],
+  };
+  assert.equal(tyLeTuDangNgo(doan), null);
+  assert.equal(mucCanhBao(doan), "khong");
+});

@@ -75,15 +75,67 @@ export function doanNgheKhongRo(
 /** Mức cảnh báo, để tô đậm dần theo độ tệ thay vì chỉ có một màu vàng. */
 export type MucCanhBao = "nang" | "vua" | "khong";
 
+/** Từ khoá đọc được: một đoạn phải có TỈ LỆ từ đáng ngờ vượt mức này mới tô nền. */
+export const TY_LE_TO_NEN = 0.05;   // 5%
+export const TY_LE_MUC_NANG = 0.20; // 20%
+
 /**
- * `nang`  — dưới nửa ngưỡng: gần như chắc chắn sai, phải nghe lại.
- * `vua`   — dưới ngưỡng nhưng chưa quá tệ.
- * `khong` — trên ngưỡng.
+ * Tỉ lệ từ dưới ngưỡng trong đoạn. `null` = đoạn không có dữ liệu từng từ (job cũ).
+ *
+ * Chỉ tính trên các từ ĐO ĐƯỢC: `p === null` không phải "tệ", nên đưa nó vào mẫu số sẽ
+ * làm loãng tỉ lệ và giấu mất các từ thật sự đáng ngờ.
+ */
+export function tyLeTuDangNgo(
+  segment: { words?: ReadonlyArray<{ p: number | null }> | null },
+  nguong: number = NGUONG_TIN_CAY_MAC_DINH,
+): number | null {
+  const words = segment.words;
+  if (!words || words.length === 0) return null;
+  const doDuoc = words.filter((w) => w.p !== null);
+  if (doDuoc.length === 0) return null;
+  return doDuoc.filter((w) => (w.p as number) < nguong).length / doDuoc.length;
+}
+
+/**
+ * Mức tô nền của CẢ ĐOẠN.
+ *
+ * `nang`  — nhiều từ đáng ngờ, đoạn thật sự có vấn đề.
+ * `vua`   — có một cụm đáng kể cần soát.
+ * `khong` — không tô nền (vẫn có thể có vài chữ đỏ lẻ).
+ *
+ * VÌ SAO TÍNH THEO TỈ LỆ, KHÔNG THEO `confidence`:
+ * `confidence` của đoạn là `min()` xác suất các từ — nó trả lời "đoạn này có chứa ít nhất
+ * một từ đáng ngờ không", chứ KHÔNG phải "đoạn này tệ cỡ nào". Hai câu đó chỉ trùng nhau
+ * khi đoạn ngắn.
+ *
+ * Đo thật trên job 15-30: một đoạn 1639 từ có `confidence = 0.2734`, nhưng đó là điểm của
+ * ĐÚNG MỘT từ — trung vị của cả đoạn là 1.0000 và chỉ 6/1639 từ (0,37%) dưới ngưỡng. Luật
+ * cũ (`confidence < nguong/2`) xếp nó vào mức "nặng" và nhuộm đỏ toàn bộ 1639 từ, khiến 6
+ * chữ đỏ thật sự chìm nghỉm trong nền đỏ. Đoạn khác còn rõ hơn: 1587 từ bị nhuộm đỏ chỉ vì
+ * một từ có p = 0.0011, trong khi 99,2% số từ đều trên ngưỡng.
+ *
+ * `min()` KHÔNG sai và không bị bỏ đi — nó vẫn là cổng HITL ở `doanNgheKhongRo` (lọc "chỉ
+ * hiện đoạn cần nghe lại" vẫn tìm ra đoạn chứa dù chỉ một từ đỏ). Đổi ở đây chỉ là thôi
+ * dùng một con số "mắt xích yếu nhất" để mô tả sức khoẻ của cả khối.
+ *
+ * Đoạn KHÔNG có dữ liệu từng từ vẫn theo luật `min()` cũ — không có tỉ lệ để mà tính, và
+ * job cũ phải hiển thị y như trước.
  */
 export function mucCanhBao(
-  segment: { confidence: number | null; needs_review: boolean },
+  segment: {
+    confidence: number | null;
+    needs_review: boolean;
+    words?: ReadonlyArray<{ p: number | null }> | null;
+  },
   nguong: number = NGUONG_TIN_CAY_MAC_DINH,
 ): MucCanhBao {
+  const tyLe = tyLeTuDangNgo(segment, nguong);
+  if (tyLe !== null) {
+    if (tyLe >= TY_LE_MUC_NANG) return "nang";
+    if (tyLe >= TY_LE_TO_NEN) return "vua";
+    return "khong";
+  }
+  // Job cũ (không có `words`): giữ nguyên hành vi cũ, không suy diễn.
   if (!doanNgheKhongRo(segment, nguong)) return "khong";
   if (segment.confidence !== null && segment.confidence < nguong / 2) return "nang";
   return "vua";

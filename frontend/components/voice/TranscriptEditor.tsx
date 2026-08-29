@@ -16,6 +16,7 @@ import {
   locDoanHienThi,
   mocDungPhat,
   mucCanhBao,
+  tyLeTuDangNgo,
 } from "@/lib/hitlUi";
 import { mergeSpeakerNameDefaults } from "@/lib/speakerIdentityUi";
 
@@ -130,10 +131,23 @@ function BadgeDoTinCay({
 
   const phanTram = Math.round(segment.confidence * 100);
   const muc = mucCanhBao(segment, nguong);
+  const tyLe = tyLeTuDangNgo(segment, nguong);
+
+  // Con số này là xác suất của TỪ NGHE KÉM NHẤT trong đoạn (`confidence` = min các từ),
+  // KHÔNG phải điểm chất lượng của cả đoạn. Với đoạn 1639 từ, "27%" là điểm của đúng một
+  // từ trong khi trung vị là 100% — nên chú thích phải nói rõ, nếu không người duyệt đọc
+  // thành "máy chỉ nghe được 27% đoạn này" và mất niềm tin vào toàn bộ transcript.
+  const gocSo = `Từ nghe kém nhất trong đoạn: ${phanTram}%`;
+  const veTyLe = tyLe === null
+    ? " (đoạn này không có dữ liệu từng từ)"
+    : ` — ${(tyLe * 100).toFixed(1)}% số từ dưới ngưỡng`;
 
   if (muc === "khong") {
     return (
-      <span className="tx-seg-conf tx-seg-conf-ok" title="Máy nghe rõ đoạn này">
+      <span
+        className="tx-seg-conf tx-seg-conf-ok"
+        title={`${gocSo}${veTyLe}. Cả đoạn nhìn chung ổn; chữ đỏ lẻ (nếu có) vẫn nên soát.`}
+      >
         {phanTram}%
       </span>
     );
@@ -144,8 +158,8 @@ function BadgeDoTinCay({
       className={`tx-seg-conf ${muc === "nang" ? "tx-seg-conf-nang" : "tx-seg-conf-warn"}`}
       title={
         muc === "nang"
-          ? `Máy gần như không nghe được đoạn này (${phanTram}%) — phải nghe lại và sửa`
-          : `Máy nghe không rõ đoạn này (${phanTram}%) — hãy nghe lại và sửa nếu sai`
+          ? `${gocSo}${veTyLe} — nhiều chỗ đáng ngờ, phải nghe lại cả đoạn`
+          : `${gocSo}${veTyLe} — hãy nghe lại các chữ được tô và sửa nếu sai`
       }
     >
       <Icon name="bell" size={10} />
