@@ -53,6 +53,7 @@ from sqlalchemy.orm import Session
 
 from src.agents.formatting import Transcript, parse_transcript, to_meeting_format
 from src.agents.meeting_graph import run_meeting_pipeline
+from src.agents.nodes.curator import curate_segments_sync
 from src.config import get_settings
 from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType, FactSourceType, FactType
 from src.db.models import (
@@ -167,7 +168,12 @@ class PipelinePersistenceTarget:
 
 
 def transcribe_job(job_id: uuid.UUID, run_id: uuid.UUID | None = None) -> None:
-    """R2 → PhoWhisper → `transcript_segments`. KHÔNG gọi LLM, không tóm tắt.
+    """R2 → PhoWhisper → diarization → Risk Router → Curator → `transcript_segments`.
+
+    Bước này giờ LÀM SẠCH LUÔN, không chờ tới lúc tóm tắt: transcript người dùng đọc ngay
+    sau khi chuyển văn bản phải là bản đã sửa chính tả, và màn duyệt phải có sẵn màu vàng
+    (Curator sửa) / đỏ (Curator không sửa được). Bước tóm tắt về sau chỉ còn luồng agent
+    (Analyst → Critic → Highlighter), không đụng Curator nữa.
 
     Chạy lại được: transcript cũ (và mọi tóm tắt dựa trên nó) bị xoá trước khi ghi bản mới —
     để không còn `citations` trỏ vào đoạn đã biến mất.
@@ -178,6 +184,11 @@ def transcribe_job(job_id: uuid.UUID, run_id: uuid.UUID | None = None) -> None:
 def _transcribe(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> None:
     if run_id is not None:
         operation_service.check_active(run_id)
+
+    # Hâm Risk Assessor ngay đầu thân job: Curator chạy ở CUỐI chính job này, nên ~30s nạp
+    # model 3B chạy song song với PhoWhisper + diarization (vài phút) và biến mất khỏi thời
+    # gian chờ. Job xếp hàng rồi bị huỷ trước khi chạy sẽ không tới dòng này -> không đốt GPU.
+    prewarm_risk_assessor(str(run_id or job.id))
     # Retranscription deletes old segments, but the confirmed Person profiles are long-lived.
     # Carry their IDs across this brief delete/recreate window so the new diarization labels can
     # be suggested against the same people instead of losing the only ownership anchor.
@@ -236,6 +247,24 @@ def _transcribe(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> 
             total_duration_sec=do_dai,
         )
         tr = parse_transcript(meeting_json, default_title=job.title)
+
+        # LÀM SẠCH TRƯỚC KHI GHI, không phải sau.
+        #
+        # Đặt Curator ở ĐÂY — trước `_xoa_transcript`/`_ghi_transcript` — chứ không phải sau,
+        # vì hai lý do:
+        #   1. Lúc này CHƯA có gì được stage, nên `db.commit()` để đẩy nhãn tiến độ ra cho
+        #      người dùng thấy là an toàn. Nếu curate sau khi đã stage, mọi commit tiến độ
+        #      sẽ commit luôn cả cú tráo transcript, phá vỡ cam kết "bản cũ còn nguyên giá
+        #      trị cho tới khi toàn bộ bước nặng thành công".
+        #   2. `text_raw` và `text_cleaned` được ghi trong CÙNG một lượt `_ghi_transcript`,
+        #      nên không có khoảnh khắc nào transcript tồn tại mà thiếu bản sạch.
+        job.progress_stage = "kiểm tra chính tả (AI)"
+        db.commit()
+        _lam_sach_transcript(tr, job, run_id=run_id)
+
+        job.progress_stage = "đang lưu transcript"
+        db.commit()
+
         # Old transcript/summary stays authoritative during inference. Only stage the swap
         # after all expensive work has succeeded; the outer completion guard commits it.
         _xoa_transcript(db, job)
@@ -453,16 +482,67 @@ def _chay_stt(
     return items, r.audio_duration_s
 
 
+def _lam_sach_transcript(tr: Transcript, job: AudioJob, *, run_id: uuid.UUID | None) -> None:
+    """Risk Router → DeepSeek Curator trên transcript vừa nhận dạng. KHÔNG BAO GIỜ ném lỗi.
+
+    Bất biến quan trọng nhất của hàm này: **Curator hỏng không được biến một lượt nhận dạng
+    THÀNH CÔNG thành job lỗi.** PhoWhisper + diarization là phần đắt nhất và đã chạy xong;
+    làm sạch chỉ là lớp cải thiện phía trên. Hỏng thì mọi đoạn giữ nguyên `text_raw` và
+    transcript vẫn đọc/sửa được bình thường — đúng như trước khi có Curator.
+
+    (Cùng cam kết với `meeting_finalization_service._curate_meeting_transcript`.)
+    """
+    if not tr.segments:
+        return
+    try:
+        if run_id is not None:
+            operation_service.check_active(run_id)
+        curate_segments_sync(
+            tr.segments,
+            tr.blocks,
+            nguon={"source_type": "audio_job", "source_id": str(job.id)},
+        )
+    except operation_service.OperationCanceled:
+        raise  # huỷ là ý người dùng, phải nổi lên để job dừng đúng cách
+    except Exception:
+        logger.exception(
+            "Curator lỗi ở job=%s; transcript giữ nguyên text_raw và vẫn hợp lệ", job.id
+        )
+
+
+def _ket_qua_curator(seg) -> tuple[str | None, str | None]:
+    """`(text_cleaned, text_cleaned_by)` để lưu xuống DB cho MỘT đoạn.
+
+    Ba trạng thái, đúng như `services/curator_diff.is_curator_authored` /
+    `is_curator_unresolved` đọc ra ở chiều ngược lại:
+
+        không được router chọn      -> (None, None)            -> không tô màu
+        Curator sửa được            -> (bản sạch, "curator")   -> VÀNG
+        Curator được gọi mà bó tay  -> (bản thô,  "curator")   -> ĐỎ
+
+    Ca thứ ba PHẢI ghi xuống dù chữ không đổi: nếu bỏ qua, đoạn đã tốn một lượt DeepSeek mà
+    vẫn còn rủi ro sẽ trông y hệt đoạn chưa bao giờ được xét tới.
+    """
+    sach = (seg.text_cleaned or "").strip()
+    tho = (seg.text_raw or "").strip()
+    da_qua_curator = getattr(seg, "curator_status", "") in ("cleaned", "raw_fallback")
+    if not sach or not da_qua_curator:
+        return (sach if sach and sach != tho else None), None
+    return sach, TEXT_CLEANED_BY_CURATOR
+
+
 def _ghi_transcript(db: Session, job: AudioJob, tr: Transcript) -> None:
     diem = ConfidenceScorer(get_settings())
     for s in tr.segments:
+        sach, tac_gia = _ket_qua_curator(s)
         db.add(
             TranscriptSegment(
                 job_id=job.id,
                 start_ms=s.start_ms,
                 end_ms=s.end_ms,
                 text_raw=s.text_raw,
-                text_cleaned=s.text_cleaned or None,
+                text_cleaned=sach,
+                text_cleaned_by=tac_gia,
                 speaker_label=s.speaker_label,
                 speaker_user_id=(uuid.UUID(s.speaker_user_id) if s.speaker_user_id else None),
                 confidence=s.confidence,
@@ -500,24 +580,21 @@ def summarize_job(job_id: uuid.UUID, run_id: uuid.UUID | None = None) -> None:
 def _summarize(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> None:
     if run_id is not None:
         operation_service.check_active(run_id)
-    # Hâm Risk Assessor ở ĐÂY, không phải ở bước nhận dạng.
-    #
-    # Với file upload, Curator (và do đó router) KHÔNG chạy trong `transcribe_job` — nó chạy
-    # trong chính job tóm tắt này. Đặt prewarm ở `_transcribe` như bản trước là sai: người
-    # dùng chuyển văn bản xong thường ngồi đọc vài phút rồi mới bấm tóm tắt, mà container
-    # Modal có `scaledown_window=300` — hâm xong nó nguội lại trước khi tới lượt dùng, vừa
-    # phí GPU vừa vẫn phải chịu đủ ~30s cold start. Ở đây thì phần nạp model chạy song song
-    # với việc dựng transcript + các lượt LLM của Analyst phía sau.
-    #
-    # (Nhánh cuộc họp khác: Curator chạy ngay trong job finalize, nên prewarm nằm đúng chỗ
-    # ở `meeting_transcript_service.run_retranscribe_meeting_job`.)
-    prewarm_risk_assessor(str(run_id or job.id))
-
     tr, id_theo_ma = _transcript_tu_db(db, job)
     if not tr.segments:
         raise RuntimeError("Chưa có transcript — cần chạy voice-to-text trước khi tóm tắt")
 
-    job.progress_stage = "làm sạch transcript (Curator)"
+    # Curator ĐÃ chạy ở bước nhận dạng (`_transcribe`), nên bỏ qua ở đây — gọi lại là trả
+    # tiền LLM lần thứ hai cho cùng một đầu vào, và tệ hơn là chấm điểm router lần nữa trên
+    # văn bản đã sạch (lệch hẳn phân bố mà Risk Assessor được train).
+    #
+    # Nhận biết bằng PROVENANCE chứ không bằng cờ trên job: transcript cũ (nhận dạng trước
+    # khi Curator được đưa lên bước này) không có `text_cleaned_by` nào, và vẫn cần được làm
+    # sạch — với chúng, Curator chạy ở đây đúng như hành vi cũ.
+    da_lam_sach = any(seg.text_cleaned_by for seg in tr.segments)
+    job.progress_stage = (
+        "tóm tắt nội dung (Analyst)" if da_lam_sach else "làm sạch transcript (Curator)"
+    )
     db.commit()
 
     def bao_tien_do(ten_node: str, _snapshot: dict) -> None:
@@ -530,7 +607,9 @@ def _summarize(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> N
         db.commit()
 
     with agent_user_context(job.user_id):
-        payload = asyncio.run(run_meeting_pipeline(tr, on_step=bao_tien_do))
+        payload = asyncio.run(
+            run_meeting_pipeline(tr, on_step=bao_tien_do, skip_curator=da_lam_sach)
+        )
 
     if run_id is not None:
         operation_service.check_active(run_id)

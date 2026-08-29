@@ -96,7 +96,7 @@ def test_khong_co_duong_ham_nao_ngoai_job_nhan_dang():
         and path.name != "risk_assessor_router.py"
     }
     assert goi == {
-        "src/services/audio_pipeline_service.py",   # thân job TÓM TẮT (nơi Curator chạy)
+        "src/services/audio_pipeline_service.py",   # thân job NHẬN DẠNG (nơi Curator chạy)
         "src/services/meeting_transcript_service.py",  # thân job nhận dạng lại cuộc họp
     }, f"prewarm bị gọi từ chỗ không được phép: {goi}"
 
@@ -140,11 +140,11 @@ def test_ham_xay_ra_truoc_khi_cham_diem_trong_luot_nhan_dang(router_bat, monkeyp
     from src.agents.nodes import curator
     from src.services.audio_pipeline_service import prewarm_risk_assessor as goi_ham
 
-    # Với file upload, Curator chạy trong job TÓM TẮT: transcript đã có sẵn từ lượt STT
-    # trước, prewarm mở đầu job tóm tắt rồi mới tới lượt chấm điểm.
+    # Curator chạy ở CUỐI job nhận dạng, nên hâm ngay đầu job: ~30s nạp model chạy song
+    # song với PhoWhisper + diarization thay vì nằm trên đường chờ của người dùng.
+    goi_ham("run-thu-tu")
     thu_tu.append("phowhisper")
     thu_tu.append("diarization")
-    goi_ham("run-thu-tu")
 
     async def _ds(batch, attempt=1):
         return [(s.id, f"đã {s.text_raw}") for s in batch]
@@ -156,5 +156,5 @@ def test_ham_xay_ra_truoc_khi_cham_diem_trong_luot_nhan_dang(router_bat, monkeyp
         curator.curate_segments(segs, [Block(id="B1", header="", start_ms=0, end_ms=1000, segments=segs)])
     )
 
-    assert thu_tu == ["phowhisper", "diarization", "prewarm", "assess"], thu_tu
+    assert thu_tu == ["prewarm", "phowhisper", "diarization", "assess"], thu_tu
     assert thu_tu.index("prewarm") < thu_tu.index("assess"), "hâm phải xong trước khi chấm"
