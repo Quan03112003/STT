@@ -11,9 +11,9 @@ trúc dữ liệu — đó là lý do tách hẳn hai bước, không để LLM 
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from io import BytesIO
-import time
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -30,9 +30,11 @@ from src.services.minutes_field_resolver import (
     KHOA_CHINH_TAC_THEO_VAI,
     chuan_hoa_field_key,
     la_truong_danh_sach,
+    vai_cua_field_key,
     vai_goi_y_hop_le,
 )
 from src.services.minutes_section_scanner import MinutesSectionScanner, MucNhanDien
+from src.services.templateparser_contract import chuan_hoa_person_role, kiem_tra_du_doan
 
 logger = get_logger(__name__)
 
@@ -107,6 +109,10 @@ class TruongSuyDoan(BaseModel):
     label: str = ""
     field_type: Literal["text", "date", "currency", "number"] = "text"
     vai_goi_y: str = ""
+    # Hai trường dưới do PIPELINE gắn sau khi kiểm hợp đồng, KHÔNG phải LLM sinh ra. Chúng
+    # nằm ngoài schema structured-output (`exclude=True`) để không lọt vào prompt.
+    ly_do_hong: str = Field(default="", exclude=True)
+    raw_output: str = Field(default="", exclude=True)
 
 
 class DanhSachTruongSuyDoan(BaseModel):
@@ -228,12 +234,91 @@ class TemplateFieldParser:
             return await self._compare_hits(hits)
         if getattr(settings, "template_parser_backend", "deepseek") == "qwen_v5":
             try:
-                return self._doi_chieu_voi_hit(hits, await self._qwen_predictions(hits))
+                return await self._qwen_voi_cuu_tung_hang(hits)
             except Exception as exc:
+                # Chỉ tới đây khi CẢ LƯỢT GỌI Qwen hỏng (Modal sập, hết giờ chờ, app chưa
+                # deploy) — không phải khi vài hàng lẻ không hợp lệ; những hàng đó đã được
+                # `_qwen_voi_cuu_tung_hang` xử lý riêng.
                 if not getattr(settings, "template_parser_fallback_deepseek", True):
                     raise
-                logger.warning("TemplateParser Qwen V5 lỗi (%s) — fallback DeepSeek", exc)
+                logger.warning("TemplateParser Qwen V5 lỗi cả lượt (%s) — DeepSeek cả lô", exc)
         return await self._suy_ten_tu_hit(hits)
+
+    async def _qwen_voi_cuu_tung_hang(self, hits: list[PlaceholderHit]) -> list[ParsedField]:
+        """Qwen là model CHÍNH. DeepSeek chỉ chạy cho hàng Qwen trả về không dùng được.
+
+        Hàng Qwen hợp lệ KHÔNG bao giờ bị gọi lại DeepSeek, và DeepSeek KHÔNG được phép ghi
+        đè lên hàng Qwen hợp lệ — kể cả khi nó có thể đúng hơn. Đây là đường cứu hộ, không
+        phải trọng tài.
+        """
+        settings = get_settings()
+        du_doan = await self._qwen_predictions(hits)
+        cho_phep_cuu = bool(getattr(settings, "template_parser_fallback_deepseek", True))
+
+        hong: list[int] = []          # index trong `hits` của hàng Qwen không dùng được
+        cuu_duoc: dict[int, TruongSuyDoan] = {}
+        for item in du_doan:
+            if item.ly_do_hong:
+                hong.append(item.index)
+
+        for index in hong:
+            if not cho_phep_cuu:
+                break
+            thay = await self._cuu_mot_hang_bang_deepseek(hits, index)
+            if thay is not None:
+                cuu_duoc[index] = thay
+
+        khong_cuu_duoc = [i for i in hong if i not in cuu_duoc]
+        cuoi_cung = [cuu_duoc.get(item.index, item) for item in du_doan]
+        # Hàng vẫn hỏng thì KHÔNG được lọt xuống như một field bình thường.
+        cuoi_cung = [x for x in cuoi_cung if not (x.ly_do_hong and x.index in khong_cuu_duoc)]
+
+        logger.info(
+            "[TP] batch total=%s qwen_valid=%s qwen_invalid=%s deepseek_attempted=%s "
+            "deepseek_recovered=%s unrecovered=%s fallback_rate=%.4f",
+            len(hits),
+            len(hits) - len(hong),
+            len(hong),
+            len(hong) if cho_phep_cuu else 0,
+            len(cuu_duoc),
+            len(khong_cuu_duoc),
+            (len(hong) / len(hits)) if hits else 0.0,
+        )
+        for index in khong_cuu_duoc:
+            item = next((x for x in du_doan if x.index == index), None)
+            logger.warning(
+                "[TP] row_unrecovered index=%s reason=%s source=qwen_v5 out=%.200s",
+                index,
+                item.ly_do_hong if item else "?",
+                (item.raw_output if item else "") or "",
+            )
+        return self._doi_chieu_voi_hit(hits, cuoi_cung)
+
+    async def _cuu_mot_hang_bang_deepseek(
+        self, hits: list[PlaceholderHit], index: int
+    ) -> TruongSuyDoan | None:
+        """Gọi DeepSeek cho ĐÚNG MỘT hàng. Trả None nếu DeepSeek cũng không cứu được."""
+        try:
+            thay = await self._suy_ten_tho(
+                [hits[index]], ten="TemplatePlaceholderNamerFallback"
+            )
+        except Exception as exc:
+            logger.warning("[TP] deepseek_failed index=%s err=%s", index, exc)
+            return None
+        for item in thay:
+            if item.index != 0:
+                continue
+            item = item.model_copy(update={"index": index})
+            ly_do = kiem_tra_du_doan(item)
+            if not ly_do:
+                logger.warning(
+                    "[TP] deepseek_invalid index=%s reason=%s", index, ly_do.ly_do
+                )
+                return None
+            logger.info("[TP] row_recovered index=%s source=deepseek", index)
+            return item
+        logger.warning("[TP] deepseek_empty index=%s", index)
+        return None
 
     async def _qwen_predictions(self, hits: list[PlaceholderHit]) -> list[TruongSuyDoan]:
         from src.services.modal_templateparser_v5 import TemplateCandidate, predict_candidates
@@ -255,19 +340,40 @@ class TemplateFieldParser:
             len(candidates),
             time.perf_counter() - qwen_started,
         )
-        return [
-            TruongSuyDoan(
-                index=i,
-                is_placeholder=p.is_placeholder,
-                field_key=p.field_key,
-                # field_key remains the machine contract; Qwen supplies the user-facing
-                # Vietnamese label as presentation metadata.
-                label=(p.label or p.field_key),
-                field_type=p.field_type,
-                vai_goi_y=p.semantic_group,
+        ket_qua: list[TruongSuyDoan] = []
+        for i, p in enumerate(predictions):
+            ly_do = kiem_tra_du_doan(p)
+            vai = vai_cua_field_key(p.field_key or "") if p.is_placeholder else None
+            if not p.is_placeholder or ly_do:
+                # Hàng bị từ chối / hàng hỏng thì `field_type` của model có thể là bất cứ
+                # thứ gì; ép về giá trị mặc định hợp lệ để pydantic không chết ở đây thay
+                # vì chết đúng chỗ đã kiểm.
+                kieu = "text"
+            else:
+                kieu = p.field_type or "text"
+            if (p.person_role or "") and chuan_hoa_person_role(p.person_role) == "UNKNOWN":
+                logger.warning(
+                    "[TP] person_role_out_of_contract index=%s value=%r", i, p.person_role
+                )
+            ket_qua.append(
+                TruongSuyDoan(
+                    index=i,
+                    is_placeholder=p.is_placeholder,
+                    field_key=p.field_key or "",
+                    # field_key vẫn là hợp đồng máy; Qwen cấp nhãn tiếng Việt để hiển thị.
+                    label=(p.label or p.field_key or ""),
+                    field_type=kieu,
+                    # KHÔNG dùng `semantic_group` ở đây. `semantic_group` là NHÓM PHÂN LOẠI
+                    # của registry (`person_information`, `temporal_information`), còn
+                    # `vai_goi_y` cần một VAI trong `VAI_HOP_LE` (`chu_tri`, `ngay_hop`).
+                    # Hai tập giao nhau bằng RỖNG — gán chéo là đường fallback chết từ trong
+                    # thiết kế. Vai suy tất định từ field_key, không có thì để rỗng.
+                    vai_goi_y=vai.value if vai is not None else "",
+                    ly_do_hong=ly_do.ly_do,
+                    raw_output=(p.raw_output or "") if ly_do else "",
+                )
             )
-            for i, p in enumerate(predictions)
-        ]
+        return ket_qua
 
     async def _compare_hits(self, hits: list[PlaceholderHit]) -> list[ParsedField]:
         import asyncio
@@ -457,8 +563,14 @@ class TemplateFieldParser:
             for i, key in enumerate(danh_sach_thu_tu)
         ]
 
-    async def _suy_ten_tu_hit(self, hits: list[PlaceholderHit]) -> list[ParsedField]:
-        """Nhờ LLM phân loại/đặt tên hit; lỗi hoặc từ chối thì không tạo field rác."""
+    async def _suy_ten_tho(
+        self, hits: list[PlaceholderHit], *, ten: str = "TemplatePlaceholderNamer"
+    ) -> list[TruongSuyDoan]:
+        """Một lượt DeepSeek trên đúng danh sách hit đưa vào, trả dự đoán THÔ.
+
+        Index trong kết quả đánh theo VỊ TRÍ TRONG `hits` truyền vào, không phải vị trí
+        trong lô gốc — nên khi cứu một hàng lẻ thì phía gọi phải đánh số lại.
+        """
         if not hits:
             return []
         danh_sach = "\n".join(
@@ -470,20 +582,25 @@ class TemplateFieldParser:
             )
             for index, hit in enumerate(hits)
         )
+        llm = get_structured_llm(DanhSachTruongSuyDoan, temperature=0.0)
+        ket_qua: DanhSachTruongSuyDoan = await ainvoke_ket_qua(
+            llm, _SUY_TEN_PROMPT.format(danh_sach=danh_sach), ten=ten
+        )
+        return ket_qua.fields
+
+    async def _suy_ten_tu_hit(self, hits: list[PlaceholderHit]) -> list[ParsedField]:
+        """Nhờ LLM phân loại/đặt tên hit; lỗi hoặc từ chối thì không tạo field rác."""
+        if not hits:
+            return []
         try:
-            llm = get_structured_llm(DanhSachTruongSuyDoan, temperature=0.0)
-            ket_qua: DanhSachTruongSuyDoan = await ainvoke_ket_qua(
-                llm,
-                _SUY_TEN_PROMPT.format(danh_sach=danh_sach),
-                ten="TemplatePlaceholderNamer",
-            )
+            du_doan = await self._suy_ten_tho(hits)
         except Exception as exc:
             logger.warning(
                 "TemplateFieldParser: LLM đặt tên placeholder thất bại (%s) — bỏ nhánh heuristic",
                 exc,
             )
             return []
-        return self._doi_chieu_voi_hit(hits, ket_qua.fields)
+        return self._doi_chieu_voi_hit(hits, du_doan)
 
     def _doi_chieu_voi_hit(
         self,

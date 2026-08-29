@@ -79,6 +79,82 @@ Bằng chứng của lần chạy hỏng giữ nguyên ở [`history/before_prom
   `VAI_HOP_LE` (`chu_tri`, `ngay_hop`…). Hai tập này **không bao giờ giao nhau** — lỗi thiết kế
   phía pipeline, độc lập với prompt, chưa sửa.
 
+## Qwen chính, DeepSeek cứu hộ theo từng hàng (30/08/2026)
+
+Qwen V5 là model **chính**. DeepSeek chỉ được gọi cho **đúng hàng** mà Qwen trả về không
+dùng được theo hợp đồng sản xuất — và **không bao giờ** được ghi đè lên một hàng Qwen hợp lệ,
+kể cả khi nó có thể đúng hơn.
+
+```
+hàng ứng viên → Qwen V5 → kiểm hợp đồng
+                              ├─ HỢP LỆ   → giữ nguyên, KHÔNG gọi DeepSeek
+                              └─ KHÔNG    → DeepSeek cho RIÊNG hàng này
+                                             ├─ hợp lệ → ghép lại vào lô
+                                             └─ không  → hàng đó bị loại, lô vẫn chạy
+```
+
+Cái gì tính là "không dùng được" (`src/services/templateparser_contract.py`): lỗi RPC ·
+thiếu `field_key` · `field_key` không ở dạng chuẩn tắc · `field_type` ngoài enum sau khi đã
+áp alias. **Không** tính: khoá ngoài 35 canonical key (prompt lúc train cho phép tự sinh
+khoá tiếng Việt ngoài taxonomy — đó là thiết kế), `semantic_group` lạ, hay `person_role` sai
+(trường này không có consumer nào phía sau).
+
+### Tỉ lệ phải cứu — chỉ số quan trọng nhất
+
+Lô chạy trọn 100% nhờ DeepSeek gánh nửa số hàng là lô **đang hỏng**, không phải lô tốt.
+Log mỗi lô in `fallback_rate`; đo ngày 30/08/2026:
+
+| Tập | Hàng | Qwen hợp lệ | Gọi DeepSeek | `fallback_rate` |
+|---|---|---|---|---|
+| GOLDEN | 34 | **34** | 0 | **0,0000** |
+| 6 mẫu Word thật | 89 | **89** | 0 | **0,0000** |
+
+Trên 6 mẫu thật: 87 field sinh ra, **0 khoá ngoài `V5_FIELD_REGISTRY`** (sau khi bỏ hậu tố
+khử trùng `_2`/`_3` mà `_doi_chieu_voi_hit` thêm cho ô lặp lại).
+
+⚠️ **Luồng thật của 6 mẫu đó là `MinutesSectionScanner`, không phải Qwen.** `phan_tich` thử
+biến Jinja → quét mục → heuristic+Qwen, và nhánh quét mục tất định bắt được trước. Con số
+Qwen ở trên là do **ép chạy** nhánh Qwen trên cùng tài liệu để đo model. Trong production,
+Qwen chỉ chạy cho tài liệu mà hai nhánh trước không bắt được.
+
+Chạy lại: `.venv/bin/python scripts/benchmark_templateparser_row_fallback.py`
+→ [`benchmarks/row_fallback/row_fallback_result.json`](benchmarks/row_fallback/row_fallback_result.json)
+
+## `vai_goi_y` — đã sửa
+
+Trước đây `_qwen_predictions` gán `vai_goi_y = semantic_group`. Hai miền giá trị **giao nhau
+bằng rỗng**, đo được:
+
+- `semantic_group` (registry): `person_information`, `temporal_information`, … — 9 **nhóm phân loại**
+- `VAI_HOP_LE` (resolver): `chu_tri`, `ngay_hop`, `noi_dung_thao_luan`, … — 16 **vai**
+
+Nên `vai_goi_y_hop_le()` luôn trả `None` và đường fallback đó chết từ trong thiết kế. Giờ
+`vai_goi_y` **suy tất định** từ `field_key` qua `vai_cua_field_key()`; khoá không có vai thì
+để rỗng, không nặn ra vai giả. 7/35 canonical key có vai — phần còn lại (`chu_tri`,
+`dia_diem`…) không phải "vai" trong biên bản, để trống là đúng.
+
+## `person_role` — advisory, không phải dữ liệu điều khiển
+
+Độ chính xác 0,4444 trên **9 hàng**. Trước khi định chữa, đã kiểm consumer phía sau:
+
+- `TruongSuyDoan` không có trường `person_role`
+- `ParsedField.__slots__` không có
+- bảng `template_fields` chỉ lưu `vai_goi_y`
+
+**Không có consumer nào.** Model sinh ra rồi bị bỏ ngay tại `_qwen_predictions`; nó chỉ tồn
+tại trong bảng chấm điểm.
+
+Đã thử phương án "suy tất định từ `field_key` qua `V5_FIELD_REGISTRY.person_role_default`":
+kết quả **tệ hơn** — 3/9 so với 4/9 — vì chính registry đánh phần lớn các khoá đó là
+`CONTEXT_DEPENDENT`. Vai thật sự phụ thuộc ngữ cảnh, không suy được từ tên trường.
+
+Nhãn gold cũng tự mâu thuẫn: `nguoi_lap_bien_ban` xuất hiện 4 lần với gold `MINUTES_RECORDER`
+×3 và `DOCUMENT_AUTHOR` ×1.
+
+Việc duy nhất đã làm: **chuẩn hoá enum đóng** (`chuan_hoa_person_role`). Giá trị ngoài hợp
+đồng thành `UNKNOWN`, **không** thành `NONE` — `NONE` là khẳng định "ô này không có vai",
+`UNKNOWN` là "không biết"; nuốt thành `NONE` là bịa thêm thông tin.
+
 ## Giới hạn của chính benchmark
 
 Trạng thái tự khai: `DEVELOPMENT_ONLY`.

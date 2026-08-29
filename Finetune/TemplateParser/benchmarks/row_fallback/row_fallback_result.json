@@ -1,0 +1,215 @@
+{
+  "created_at": "2026-08-29T21:59:11.999608+00:00",
+  "contract": "row_fallback_v1",
+  "real_docx": {
+    "files_total": 6,
+    "files_completed_without_batch_error": 6,
+    "routing": {
+      "minutes_section_scanner": 6
+    },
+    "qwen_path": {
+      "scanner_candidates": 89,
+      "qwen_valid": 89,
+      "qwen_invalid": 0,
+      "fallback_rate": 0.0,
+      "fields_after_fallback": 87,
+      "out_of_v5_registry_labels": 0,
+      "note_oov": "da bo hau to khu trung `_2`/`_3` truoc khi so; khong bo thi dem nham 32/87"
+    },
+    "note": "So lan goi DeepSeek tung hang xem log `[TP] batch ...`. `out_of_v5_registry` chi dem tren nhanh Qwen; nhanh quet-muc dung tu vung khac nen khong so o day.",
+    "files": [
+      {
+        "file": "bien-ban-cuoc-hop-chi-bo_1501235210.docx",
+        "duong_di_that": "minutes_section_scanner",
+        "scanner_candidates": 20,
+        "qwen_valid": 20,
+        "qwen_invalid": 0,
+        "batch_error": "",
+        "fields_after_fallback": 18,
+        "field_keys": [
+          "ngay_hop",
+          "ngay_thang",
+          "thoi_gian_hop",
+          "dia_diem",
+          "chu_tri",
+          "ngay_thang_2",
+          "ngay_thang_3",
+          "nguoi_dai_dien",
+          "ngay_thang_4",
+          "ngay_thang_5",
+          "ngay_thang_6",
+          "ngay_thang_7",
+          "y_kien_thanh_vien",
+          "gio_hop",
+          "ngay_hop_2",
+          "ngay_hop_3",
+          "ngay_thang_8",
+          "don_vi"
+        ],
+        "out_of_v5_registry": [],
+        "unsupported_field_types": [],
+        "vai_goi_y_da_gan": [
+          "gio",
+          "ngay_hop"
+        ]
+      },
+      {
+        "file": "mau-bien-ban-cuoc-hop-hoi-dong-co-dong_1501235454.docx",
+        "duong_di_that": "minutes_section_scanner",
+        "scanner_candidates": 25,
+        "qwen_valid": 25,
+        "qwen_invalid": 0,
+        "batch_error": "",
+        "fields_after_fallback": 25,
+        "field_keys": [
+          "ten_hoi_dong",
+          "ten_cong_ty",
+          "trich_yeu",
+          "gio_hop",
+          "ngay_hop",
+          "ngay_hop_2",
+          "ngay_hop_3",
+          "ngay_thang",
+          "so_dang_ky_kinh_doanh",
+          "so_dang_ky_kinh_doanh_2",
+          "so_dang_ky_kinh_doanh_3",
+          "so_dang_ky_kinh_doanh_4",
+          "noi_cap_dkkd",
+          "thanh_vien_tham_du",
+          "thanh_vien_vang_mat",
+          "muc_dich_chuong_trinh",
+          "noi_dung_thao_luan",
+          "y_kien_thanh_vien",
+          "so_luong",
+          "so_phieu_khong_tan_thanh",
+          "cac_quyet_dinh",
+          "chuc_vu",
+          "ten_cong_ty_2",
+          "ten_cong_ty_3",
+          "so_bien_ban"
+        ],
+        "out_of_v5_registry": [],
+        "unsupported_field_types": [],
+        "vai_goi_y_da_gan": [
+          "gio",
+          "muc_dich",
+          "ngay_hop",
+          "noi_dung_thao_luan",
+          "quyet_dinh"
+        ]
+      },
+      {
+        "file": "WEB01_LAICHAU_ND59_COMMUNITY.docx",
+        "duong_di_that": "minutes_section_scanner",
+        "scanner_candidates": 12,
+        "qwen_valid": 12,
+        "qwen_invalid": 0,
+        "batch_error": "",
+        "fields_after_fallback": 12,
+        "field_keys": [
+          "gio_hop",
+          "gio_hop_2",
+          "ngay_hop",
+          "ngay_hop_2",
+          "ngay_hop_3",
+          "nguoi_dai_dien",
+          "chu_tri",
+          "nguoi_lap_bien_ban",
+          "nguoi_lap_bien_ban_2",
+          "so_luong",
+          "noi_dung_thao_luan",
+          "ngay_thang"
+        ],
+        "out_of_v5_registry": [],
+        "unsupported_field_types": [],
+        "vai_goi_y_da_gan": [
+          "gio",
+          "ngay_hop",
+          "noi_dung_thao_luan"
+        ]
+      },
+      {
+        "file": "WEB02_VINHPHUC_COMMUNITY_PROJECT.docx",
+        "duong_di_that": "minutes_section_scanner",
+        "scanner_candidates": 12,
+        "qwen_valid": 12,
+        "qwen_invalid": 0,
+        "batch_error": "",
+        "fields_after_fallback": 12,
+        "field_keys": [
+          "ngay_thang",
+          "ngay_thang_2",
+          "ngay_thang_3",
+          "ngay_thang_4",
+          "nguoi_dai_dien",
+          "chu_tri",
+          "nguoi_lap_bien_ban",
+          "nguoi_lap_bien_ban_2",
+          "so_luong",
+          "ten_du_an",
+          "muc_dich_chuong_trinh",
+          "so_luong_2"
+        ],
+        "out_of_v5_registry": [],
+        "unsupported_field_types": [],
+        "vai_goi_y_da_gan": [
+          "muc_dich"
+        ]
+      },
+      {
+        "file": "WEB03_HATINH_RELOCATION_MEETING.docx",
+        "duong_di_that": "minutes_section_scanner",
+        "scanner_candidates": 11,
+        "qwen_valid": 11,
+        "qwen_invalid": 0,
+        "batch_error": "",
+        "fields_after_fallback": 11,
+        "field_keys": [
+          "ngay_hop",
+          "ngay_thang",
+          "ngay_thang_2",
+          "ngay_thang_3",
+          "nguoi_dai_dien",
+          "chu_tri",
+          "nguoi_lap_bien_ban",
+          "nguoi_lap_bien_ban_2",
+          "so_luong",
+          "so_luong_2",
+          "y_kien_thanh_vien"
+        ],
+        "out_of_v5_registry": [],
+        "unsupported_field_types": [],
+        "vai_goi_y_da_gan": [
+          "ngay_hop"
+        ]
+      },
+      {
+        "file": "WEB04_KONTUM_RURAL_STANDARD.docx",
+        "duong_di_that": "minutes_section_scanner",
+        "scanner_candidates": 9,
+        "qwen_valid": 9,
+        "qwen_invalid": 0,
+        "batch_error": "",
+        "fields_after_fallback": 9,
+        "field_keys": [
+          "gio_hop",
+          "gio_hop_2",
+          "ngay_hop",
+          "ngay_hop_2",
+          "nguoi_dai_dien",
+          "chuc_vu",
+          "nguoi_dai_dien_2",
+          "y_kien_thanh_vien",
+          "quyet_dinh"
+        ],
+        "out_of_v5_registry": [],
+        "unsupported_field_types": [],
+        "vai_goi_y_da_gan": [
+          "gio",
+          "ngay_hop",
+          "quyet_dinh"
+        ]
+      }
+    ]
+  }
+}

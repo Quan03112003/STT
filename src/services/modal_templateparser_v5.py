@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from typing import Any, Literal
 
@@ -154,10 +155,24 @@ async def predict_candidates(candidates: list[TemplateCandidate]) -> list[Templa
         )
         raise ModalTemplateParserError(f"TemplateParser V5 Modal failed: {exc}") from exc
 
-    try:
-        parsed = [normalize_prediction(TemplatePrediction.model_validate(v)) for v in raw]
-    except Exception as exc:
-        raise ModalTemplateParserError(f"TemplateParser V5 returned invalid response: {exc}") from exc
+    # Kiểm TỪNG HÀNG. List comprehension trần ở đây là đúng cái bug fail-fast của server chỉ
+    # dời lên một tầng: một hàng không qua được `TemplatePrediction` là mất trắng cả lô. Hàng
+    # hỏng được biến thành một dự đoán mang `error` để phía trên còn định tuyến sang DeepSeek.
+    parsed: list[TemplatePrediction] = []
+    for i, v in enumerate(raw):
+        try:
+            parsed.append(normalize_prediction(TemplatePrediction.model_validate(v)))
+        except Exception as exc:
+            logger.warning("[TP] client_row_invalid index=%s err=%s", i, exc)
+            parsed.append(
+                TemplatePrediction(
+                    is_placeholder=False,
+                    error=f"client_validation: {exc}",
+                    raw_output=json.dumps(v, ensure_ascii=False)[:300]
+                    if isinstance(v, (dict, list))
+                    else str(v)[:300],
+                )
+            )
 
     elapsed = time.perf_counter() - started
     logger.info(
