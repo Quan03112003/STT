@@ -31,6 +31,7 @@ from src.config import get_settings
 from src.core.exceptions import BadRequestError, ExternalServiceError
 from src.db.enums import AudioJobStatus
 from src.db.models import AudioJob
+from src.models.operation import OperationSourceType, OperationStateResponse, OperationType
 from src.models.voice import (
     AudioJobResponse,
     AudioPlaybackUrlResponse,
@@ -40,10 +41,8 @@ from src.models.voice import (
     TranscriptEditRequest,
     TranscriptResponse,
 )
-from src.models.operation import OperationSourceType, OperationStateResponse, OperationType
 from src.queue import get_queue
-from src.services import voice_service
-from src.services import operation_service, user_operation_service
+from src.services import operation_service, user_operation_service, voice_service
 from src.services.audio_pipeline_service import (
     summarize_job,
     transcribe_job,
@@ -63,7 +62,6 @@ def _dat_vao_hang_doi(
     db: DbSession,
     job_id: uuid.UUID,
     ham: Callable[[uuid.UUID, uuid.UUID | None], None],
-    operation_type: OperationType,
 ) -> AudioJobResponse:
     """Đẩy một bước AI vào hàng đợi RQ rồi đánh dấu job là đang xử lý.
 
@@ -79,6 +77,9 @@ def _dat_vao_hang_doi(
     """
     settings = get_settings()
     job = db.get(AudioJob, job_id)
+    operation_type = (
+        OperationType.SUMMARY if ham is summarize_job else OperationType.RETRANSCRIBE
+    )
     operation = operation_service.create_operation(
         operation_type=operation_type,
         source_type=OperationSourceType.AUDIO_JOB,
@@ -279,7 +280,6 @@ def start_transcribe(
         db,
         job_id,
         transcribe_job,
-        OperationType.RETRANSCRIBE,
     )
 
 
@@ -416,7 +416,6 @@ def start_summarize(
         db,
         job_id,
         summarize_job,
-        OperationType.SUMMARY,
     )
 
 

@@ -20,9 +20,8 @@ from src.models.meeting import (
     MeetingTranscriptSegmentOut,
     MeetingTranscriptSpeaker,
 )
-from src.services import meeting_service
-from src.services import operation_service
 from src.models.operation import OperationSourceType, OperationStatus, OperationType
+from src.services import meeting_service, operation_service
 
 logger = get_logger(__name__)
 
@@ -480,7 +479,14 @@ def retranscribe_meeting(
         operation_service.check_active(run_id)
 
     def _swap() -> None:
-        db.execute(delete(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id))
+        # Chỉ thay các track đã nhận dạng thành công. Nếu một người đã mất file audio,
+        # transcript ổn định trước đó của họ vẫn phải được giữ nguyên.
+        db.execute(
+            delete(TranscriptSegment).where(
+                TranscriptSegment.meeting_id == meeting_id,
+                TranscriptSegment.speaker_user_id.in_(da_chay),
+            )
+        )
         for uid, label, start_ms, end_ms, text in sorted(staged, key=lambda item: (item[2], item[3])):
             db.add(
                 TranscriptSegment(

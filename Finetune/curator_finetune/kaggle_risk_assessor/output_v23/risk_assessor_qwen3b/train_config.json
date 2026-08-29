@@ -1,0 +1,54 @@
+{
+  "base_model": "/kaggle/input/models/qwen-lm/qwen2.5/transformers/3b-instruct/1",
+  "epochs": 3,
+  "batch_size": 2,
+  "grad_accum": 8,
+  "lr": 0.0001,
+  "head_lr": 0.001,
+  "lora_r": 16,
+  "max_len": 384,
+  "seed": 20260828,
+  "four_bit": true,
+  "accepted_only": true,
+  "targets": {
+    "asr_risk": [
+      "LOW",
+      "MEDIUM",
+      "HIGH"
+    ],
+    "technical_risk": [
+      "LOW",
+      "MEDIUM",
+      "HIGH"
+    ],
+    "number_risk": [
+      "LOW",
+      "MEDIUM",
+      "HIGH"
+    ],
+    "abnormal_risk": [
+      "LOW",
+      "MEDIUM",
+      "HIGH"
+    ],
+    "needs_correction": [
+      "NO",
+      "YES"
+    ],
+    "need_curator": [
+      "NO",
+      "YES"
+    ]
+  },
+  "loss_weights": {
+    "asr_risk": 1.0,
+    "technical_risk": 1.0,
+    "number_risk": 1.0,
+    "abnormal_risk": 1.0,
+    "needs_correction": 1.5,
+    "need_curator": 2.0
+  },
+  "train_records": 9544,
+  "dev_records": 2478,
+  "wall_seconds": 10098.9
+}

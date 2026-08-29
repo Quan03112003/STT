@@ -13,6 +13,7 @@ from src.core.exceptions import BadRequestError
 from src.db.enums import ClaimType, FactSourceType, MeetingStatus, UserRole
 from src.db.models import Citation, Fact, Meeting, SummaryItem, TranscriptSegment, User
 from src.db.models.meeting_security import MeetingTranscriptReview
+from src.models.operation import OperationSourceType, OperationStateResponse, OperationType
 from src.services import meeting_summary_service
 
 
@@ -159,6 +160,48 @@ def test_start_xep_hang_processing_khong_chan_request(monkeypatch, tmp_path):
     monkeypatch.setattr(meeting_summary_service, "SUMMARY_ROOT", tmp_path)
     monkeypatch.setattr(meeting_summary_service, "get_queue", lambda: FakeQueue())
     monkeypatch.setattr(meeting_summary_service, "get_settings", lambda: SimpleNamespace(rq_max_retry=2))
+    run_id = uuid.uuid4()
+    operation = SimpleNamespace(run_id=run_id)
+    active_operation = OperationStateResponse(
+        run_id=run_id,
+        operation_type=OperationType.SUMMARY,
+        source_type=OperationSourceType.MEETING,
+        source_id=meeting.id,
+        status=meeting_summary_service.OperationStatus.QUEUED,
+        progress_stage="Đang chờ trong hàng đợi tóm tắt",
+    )
+    operation_reads = 0
+
+    def current_operation(*args):
+        nonlocal operation_reads
+        operation_reads += 1
+        return None if operation_reads == 1 else active_operation
+
+    monkeypatch.setattr(
+        meeting_summary_service.operation_service,
+        "get_current_operation",
+        current_operation,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.operation_service,
+        "create_operation",
+        lambda **kwargs: operation,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.operation_service,
+        "attach_rq_job",
+        lambda *args: None,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.operation_service,
+        "check_active",
+        lambda *args: operation,
+    )
+    monkeypatch.setattr(
+        meeting_summary_service.operation_service,
+        "set_progress",
+        lambda *args: None,
+    )
 
     fake_db = SimpleNamespace(get=lambda *args: None, commit=lambda: None)
 
@@ -167,7 +210,7 @@ def test_start_xep_hang_processing_khong_chan_request(monkeypatch, tmp_path):
     assert out.progress_pct == 50
     assert "hàng đợi" in (out.progress_stage or "")
     assert enqueued["function"] is meeting_summary_service._run_summary_job
-    assert enqueued["args"] == (user.id, meeting.id)
+    assert enqueued["args"] == (user.id, meeting.id, False, run_id)
 
     again = meeting_summary_service.start_meeting_summary(fake_db, user, meeting.id)
     assert again.status == "processing"

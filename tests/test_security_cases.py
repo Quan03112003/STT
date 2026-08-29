@@ -14,6 +14,12 @@ from sqlalchemy import select
 from src.core.exceptions import BadRequestError, ForbiddenError, NotFoundError, register_exception_handlers
 from src.db.enums import AudioJobStatus, FactSourceType, FactType, MeetingStatus, UserRole
 from src.db.models import AudioJob, Fact, Meeting, MeetingParticipant, Person, TranscriptSegment, User
+from src.models.operation import (
+    OperationSourceType,
+    OperationStateResponse,
+    OperationStatus,
+    OperationType,
+)
 from src.security.install import install_security_hooks
 from src.security.paths import parse_meeting_id, safe_meeting_dir
 from src.security.prompt_guard import MAX_ANSWER_CHARS, MAX_PROMPT_CHARS, assert_safe_prompt, sanitize_llm_output
@@ -246,6 +252,31 @@ def test_stt_nghe_sai_500_trieu_host_sua_truoc_khi_tom_tat(db_session, monkeypat
 
     monkeypatch.setattr(meeting_summary_service, "get_queue", lambda: FakeQueue())
     monkeypatch.setattr(meeting_summary_service, "get_settings", lambda: SimpleNamespace(rq_max_retry=2))
+    run_id = uuid.uuid4()
+    active = OperationStateResponse(
+        run_id=run_id,
+        operation_type=OperationType.SUMMARY,
+        source_type=OperationSourceType.MEETING,
+        source_id=meeting.id,
+        status=OperationStatus.QUEUED,
+        progress_stage="Đang chờ trong hàng đợi tóm tắt",
+    )
+    reads = 0
+
+    def current_operation(*args):
+        nonlocal reads
+        reads += 1
+        return None if reads <= 2 else active
+
+    monkeypatch.setattr(meeting_summary_service.operation_service, "get_current_operation", current_operation)
+    monkeypatch.setattr(
+        meeting_summary_service.operation_service,
+        "create_operation",
+        lambda **kwargs: active,
+    )
+    monkeypatch.setattr(meeting_summary_service.operation_service, "attach_rq_job", lambda *args: None)
+    monkeypatch.setattr(meeting_summary_service.operation_service, "check_active", lambda *args: active)
+    monkeypatch.setattr(meeting_summary_service.operation_service, "set_progress", lambda *args: None)
 
     # QUY TẮC MỚI: đoạn 500 triệu có needs_review=True vẫn KHÔNG chặn tóm tắt. Người dùng
     # được quyền tóm tắt ngay trên transcript chưa soát; soát lại là bước tự chọn.
@@ -275,7 +306,7 @@ def test_stt_nghe_sai_500_trieu_host_sua_truoc_khi_tom_tat(db_session, monkeypat
     out = meeting_summary_service.start_meeting_summary(db_session, host, meeting.id)
     assert out.status == "processing"
     assert enqueued["function"] is meeting_summary_service._run_summary_job
-    assert enqueued["args"] == (host.id, meeting.id)
+    assert enqueued["args"] == (host.id, meeting.id, False, run_id)
 
 
 def test_thanh_vien_khong_phai_host_khong_duyet(db_session):

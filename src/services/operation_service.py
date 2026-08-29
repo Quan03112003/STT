@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 
 from redis import Redis
+from redis.exceptions import RedisError
 
 from src.models.operation import (
     OperationSourceType,
@@ -35,7 +36,7 @@ _current_run: contextvars.ContextVar[str | None] = contextvars.ContextVar(
 )
 
 
-class OperationCanceled(RuntimeError):
+class OperationCanceled(RuntimeError):  # noqa: N818 - product state, not an error outcome
     """The run was canceled or superseded; its output must be discarded."""
 
 
@@ -106,7 +107,13 @@ def get_current_operation(
     redis: Redis | None = None,
 ) -> OperationStateResponse | None:
     conn = redis or get_redis()
-    raw_run_id = conn.get(_current_key(source_type, source_id, operation_type))
+    try:
+        raw_run_id = conn.get(_current_key(source_type, source_id, operation_type))
+    except RedisError:
+        # Đây là metadata bổ sung cho response đọc. Redis/RQ không sẵn sàng không được
+        # làm hỏng việc xem transcript/summary ổn định đã lưu trong Postgres.
+        logger.warning("Không đọc được current AI operation từ Redis", exc_info=True)
+        return None
     if not raw_run_id:
         return None
     run_id = raw_run_id.decode() if isinstance(raw_run_id, bytes) else str(raw_run_id)
@@ -120,7 +127,11 @@ def get_current_source_operation(
     redis: Redis | None = None,
 ) -> OperationStateResponse | None:
     conn = redis or get_redis()
-    raw_run_id = conn.get(_current_source_key(source_type, source_id))
+    try:
+        raw_run_id = conn.get(_current_source_key(source_type, source_id))
+    except RedisError:
+        logger.warning("Không đọc được current source operation từ Redis", exc_info=True)
+        return None
     if not raw_run_id:
         return None
     run_id = raw_run_id.decode() if isinstance(raw_run_id, bytes) else str(raw_run_id)
@@ -200,6 +211,14 @@ def attach_modal_call(
 
 def clear_modal_call(run_id: uuid.UUID | str, modal_call_id: str, *, redis: Redis | None = None) -> None:
     conn = redis or get_redis()
+    state = get_operation(run_id, redis=conn)
+    # Giữ exact call id cho cancellation endpoint nếu logical cancel vừa thắng race.
+    # `mark_canceled` sẽ dọn field sau khi gửi lệnh cancel tới Modal.
+    if state is not None and state.status in {
+        OperationStatus.CANCEL_REQUESTED,
+        OperationStatus.CANCELED,
+    }:
+        return
     raw = conn.hget(_run_key(run_id), "modal_call_id")
     current = raw.decode() if isinstance(raw, bytes) else (str(raw) if raw else "")
     if current == modal_call_id:

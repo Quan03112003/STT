@@ -4,6 +4,20 @@ export type AudioJobStatus =
   | "done"
   | "error";
 
+export type OperationState = {
+  run_id: string;
+  operation_type: "retranscribe" | "summary";
+  source_type: "audio_job" | "meeting";
+  source_id: string;
+  status: "queued" | "running" | "cancel_requested" | "canceled" | "succeeded" | "failed";
+  rq_job_id: string | null;
+  modal_call_id: string | null;
+  progress_stage: string | null;
+  cancel_requested_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+};
+
 export interface AudioJob {
   id: string;
   user_id: string;
@@ -52,6 +66,9 @@ export interface AudioJob {
 
   /** Tên riêng, mã và thuật ngữ ưu tiên cho PhoWhisper. */
   stt_hotwords: string | null;
+
+  /** Lượt AI hiện tại; run_id giúp UI không nhận lại trạng thái trễ của lượt cũ. */
+  active_operation?: OperationState | null;
 }
 
 

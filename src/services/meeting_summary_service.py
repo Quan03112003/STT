@@ -31,8 +31,7 @@ from src.db.session import SessionLocal
 from src.models.meeting_summary import LiveMeetingSummaryResponse
 from src.models.operation import OperationSourceType, OperationStatus, OperationType
 from src.queue import get_queue, get_redis
-from src.services import meeting_service, meeting_transcript_service
-from src.services import operation_service
+from src.services import meeting_service, meeting_transcript_service, operation_service
 from src.services.agent_telemetry_service import agent_user_context
 from src.services.audio_pipeline_service import PipelinePersistenceTarget, _ghi_ket_qua
 
@@ -57,6 +56,7 @@ def _canonical_transcript_in_progress(meeting: Meeting) -> bool:
         "finalizing_recording",
         "draining_stream",
         "transcribing",
+        "retranscribing",
     } or progress_stage.startswith((
         "Đang kết nối PhoWhisper",
         "PhoWhisper Modal đang",
@@ -147,7 +147,9 @@ def _to_response(
 def _save(out: LiveMeetingSummaryResponse) -> None:
     path = _summary_path(out.meeting_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(out.model_dump_json(indent=2), encoding="utf-8")
+    temporary_path = path.with_suffix(f".json.{uuid.uuid4().hex}.tmp")
+    temporary_path.write_text(out.model_dump_json(indent=2), encoding="utf-8")
+    temporary_path.replace(path)
 
 
 def _write_progress(
@@ -243,7 +245,6 @@ def get_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> LiveM
     return _to_response(
         meeting.id,
         meeting.title,
-        status="ready" if rows else "empty",
         is_host=meeting.host_id == user.id,
         segment_count=len(rows),
         start_ms=start_ms,
@@ -251,7 +252,7 @@ def get_meeting_summary(db: Session, user: User, meeting_id: uuid.UUID) -> LiveM
         payload=(
             {
                 "progress_stage": active_operation.progress_stage,
-                "progress_pct": 0,
+                "progress_pct": 50,
             }
             if active_operation and active_operation.status in {
                 OperationStatus.QUEUED,
@@ -571,6 +572,8 @@ def summarize_meeting(
     payload = asyncio.run(_chay())
     if run_id is not None:
         operation_service.check_active(run_id)
+        if payload.get("pipeline_error"):
+            raise RuntimeError(str(payload["pipeline_error"]))
     id_theo_ma = {f"S{i}": row.id for i, row in enumerate(source_rows)}
     row_theo_ma = {f"S{i}": row for i, row in enumerate(source_rows)}
     # Curator sửa Segment tại chỗ. Ghi bản sửa về DB để UI và các lần đọc sau
@@ -610,7 +613,7 @@ def summarize_meeting(
         meeting.progress_pct = 100
         meeting.rq_job_id = None
         db.commit()
-        _save(out)
+        _save(out.model_copy(update={"active_operation": None}))
 
     if run_id is not None:
         with operation_service.completion_guard(run_id):

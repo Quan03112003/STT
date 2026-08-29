@@ -1,5 +1,7 @@
 /** Khớp với DTO trong `src/models/meeting.py`. */
 
+import type { OperationState } from "@/types/voice";
+
 export type MeetingParticipant = {
   user_id: string;
   email: string;
@@ -110,6 +112,7 @@ export type MeetingTranscript = {
   progress_pct: number | null;
   speakers: MeetingTranscriptSpeaker[];
   blocks: MeetingTranscriptBlock[];
+  active_operation?: OperationState | null;
 };
 
 export type OfflineLiveTranscript = {
@@ -138,6 +141,7 @@ export type LiveMeetingSummary = {
   pipeline_error: string | null;
   progress_stage?: string | null;
   progress_pct?: number;
+  active_operation?: OperationState | null;
 };
 
 export type MeetingInvite = {

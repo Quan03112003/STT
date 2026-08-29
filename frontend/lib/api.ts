@@ -370,6 +370,12 @@ export const api = {
   startSummarize: async (jobId: string) =>
     apiFetch<AudioJob>(`/api/v1/voice/jobs/${jobId}/summarize`, { method: "POST" }),
 
+  cancelVoiceOperation: async (jobId: string, runId: string) =>
+    apiFetch<import("@/types/voice").OperationState>(
+      `/api/v1/voice/jobs/${jobId}/operations/${runId}/cancel`,
+      { method: "POST" },
+    ),
+
   getVoiceSummary: async (jobId: string) =>
     apiFetch<JobSummary>(`/api/v1/voice/jobs/${jobId}/summary`),
 
@@ -989,6 +995,11 @@ sendVoiceMessage: async (
     apiFetch<MeetingTranscript>(`/api/v1/meetings/${id}/transcript/retranscribe`, {
       method: "POST",
     }),
+  cancelMeetingOperation: async (id: string, runId: string) =>
+    apiFetch<import("@/types/voice").OperationState>(
+      `/api/v1/meetings/${id}/operations/${runId}/cancel`,
+      { method: "POST" },
+    ),
   createMeetingRecordingAnchor: async (id: string) =>
     apiFetch<{ anchor_ms: number }>(`/api/v1/meetings/${id}/recording-anchor`, {
       method: "POST",

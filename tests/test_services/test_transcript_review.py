@@ -2,12 +2,19 @@
 
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import pytest
 
 from src.core.exceptions import NotFoundError
 from src.db.enums import MeetingStatus, UserRole
 from src.db.models import Meeting, MeetingParticipant, TranscriptSegment, User
+from src.models.operation import (
+    OperationSourceType,
+    OperationStateResponse,
+    OperationStatus,
+    OperationType,
+)
 from src.security.install import install_security_hooks
 from src.security.transcript_review import (
     ReviewTranscriptRequest,
@@ -68,6 +75,38 @@ def test_chua_duyet_van_tom_tat_duoc(db_session, monkeypatch, tmp_path):
         meeting_summary_service.meeting_transcript_service,
         "_load_segments",
         lambda db, mid: db_session.query(TranscriptSegment).filter_by(meeting_id=meeting.id).all(),
+    )
+    run_id = uuid.uuid4()
+    active = OperationStateResponse(
+        run_id=run_id,
+        operation_type=OperationType.SUMMARY,
+        source_type=OperationSourceType.MEETING,
+        source_id=meeting.id,
+        status=OperationStatus.QUEUED,
+        progress_stage="Đang chờ trong hàng đợi tóm tắt",
+    )
+    reads = 0
+
+    def current_operation(*args):
+        nonlocal reads
+        reads += 1
+        return None if reads <= 2 else active
+
+    monkeypatch.setattr(meeting_summary_service.operation_service, "get_current_operation", current_operation)
+    monkeypatch.setattr(
+        meeting_summary_service.operation_service,
+        "create_operation",
+        lambda **kwargs: active,
+    )
+    monkeypatch.setattr(meeting_summary_service.operation_service, "attach_rq_job", lambda *args: None)
+    monkeypatch.setattr(meeting_summary_service.operation_service, "check_active", lambda *args: active)
+    monkeypatch.setattr(meeting_summary_service.operation_service, "set_progress", lambda *args: None)
+    monkeypatch.setattr(
+        meeting_summary_service,
+        "get_queue",
+        lambda: SimpleNamespace(
+            enqueue=lambda *args, **kwargs: SimpleNamespace(id="rq-review-summary")
+        ),
     )
 
     out = meeting_summary_service.get_meeting_summary(db_session, host, meeting.id)

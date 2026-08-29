@@ -163,10 +163,18 @@ def _detect_audio_hotwords(
 ) -> tuple[str | None, str, dict]:
     """Probe audio, chọn ngôn ngữ và ngữ cảnh bằng corpus cục bộ."""
     try:
-        probe = worker.probe_context.remote(
-            _cat_dau_file(audio_bytes),
-            hotwords=sanitize_hotwords(existing) or "",
-        )
+        probe_args = {
+            "hotwords": sanitize_hotwords(existing) or "",
+        }
+        probe_audio = _cat_dau_file(audio_bytes)
+        from src.services import operation_service
+
+        if operation_service.current_run_id() is not None:
+            probe = _wait_cancellable_call(
+                worker.probe_context.spawn(probe_audio, **probe_args)
+            )
+        else:
+            probe = worker.probe_context.remote(probe_audio, **probe_args)
     except Exception as exc:
         logger.warning("Modal context probe thất bại, tiếp tục không auto-context: %s", exc)
         return sanitize_hotwords(existing), "vi", {}
@@ -340,7 +348,6 @@ def diarize_and_transcribe_modal(
         from concurrent.futures import ThreadPoolExecutor
 
         import modal
-
         from src.services.diarize_stt import _assign_words_to_turns
 
         t_live = time.perf_counter()

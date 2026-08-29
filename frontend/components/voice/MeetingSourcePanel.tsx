@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { Modal } from "@/components/ui/Modal";
 import { FileJobChat } from "@/components/voice/FileJobChat";
 import { api, ApiError } from "@/lib/api";
 import type { ContractTemplate } from "@/types/contract";
@@ -30,8 +31,10 @@ export function MeetingSourcePanel({
   const [transcript, setTranscript] = useState<MeetingTranscript | null>(null);
   const [summary, setSummary] = useState<LiveMeetingSummary | null>(null);
   const [loading, setLoading] = useState(true);
-  const [summarizing, setSummarizing] = useState(false);
-  const [retranscribing, setRetranscribing] = useState(false);
+  const [startingSummary, setStartingSummary] = useState(false);
+  const [startingRetranscribe, setStartingRetranscribe] = useState(false);
+  const [canceling, setCanceling] = useState(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [minutesTemplates, setMinutesTemplates] = useState<ContractTemplate[]>([]);
   const [minutesTemplate, setMinutesTemplate] = useState<ContractTemplate | null>(null);
@@ -69,6 +72,43 @@ export function MeetingSourcePanel({
       cancelled = true;
     };
   }, [meeting.id]);
+
+  const activeStatuses = ["queued", "running", "cancel_requested"];
+  const activeOperation = (
+    transcript?.active_operation && activeStatuses.includes(transcript.active_operation.status)
+      ? transcript.active_operation
+      : summary?.active_operation && activeStatuses.includes(summary.active_operation.status)
+        ? summary.active_operation
+        : null
+  );
+  const retranscribing = startingRetranscribe || activeOperation?.operation_type === "retranscribe";
+  const summarizing = startingSummary || activeOperation?.operation_type === "summary";
+
+  useEffect(() => {
+    if (!activeOperation) return undefined;
+    let cancelled = false;
+    const runId = activeOperation.run_id;
+    const timer = window.setInterval(() => {
+      void Promise.all([
+        api.getMeetingTranscript(meeting.id),
+        api.getMeetingSummary(meeting.id),
+      ]).then(([nextTranscript, nextSummary]) => {
+        if (cancelled) return;
+        const returnedRunIds = [
+          nextTranscript.active_operation?.run_id,
+          nextSummary.active_operation?.run_id,
+        ];
+        // Một response trễ của lượt cũ không được làm UI sống lại sau cancel/re-run.
+        if (returnedRunIds.some((candidate) => candidate && candidate !== runId)) return;
+        setTranscript(nextTranscript);
+        setSummary(nextSummary);
+      }).catch(() => undefined);
+    }, 2000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [activeOperation?.run_id, meeting.id]);
 
   useEffect(() => {
     if (summary?.status !== "done") return undefined;
@@ -127,13 +167,11 @@ export function MeetingSourcePanel({
     || (transcript?.blocks.some((block) => block.segments.length > 0) ?? false);
 
   async function runRetranscribe() {
-    setRetranscribing(true);
+    setStartingRetranscribe(true);
     setError(null);
     try {
       const moi = await api.retranscribeMeeting(meeting.id);
       setTranscript(moi);
-      // STT mới -> tóm tắt cũ trỏ vào đoạn không còn tồn tại, phải bỏ khỏi màn hình.
-      setSummary(null);
     } catch (requestError) {
       setError(
         requestError instanceof ApiError
@@ -141,31 +179,40 @@ export function MeetingSourcePanel({
           : "Không nhận dạng lại được cuộc họp",
       );
     } finally {
-      setRetranscribing(false);
+      setStartingRetranscribe(false);
     }
   }
 
   async function runSummary() {
-    setSummarizing(true);
+    setStartingSummary(true);
     setError(null);
     try {
-      let current = await api.runMeetingSummary(meeting.id);
+      const current = await api.runMeetingSummary(meeting.id);
       setSummary(current);
-      for (let attempt = 0; attempt < 90; attempt += 1) {
-        if (current.status === "error") {
-          setError(current.pipeline_error || "Tóm tắt lỗi");
-          return;
-        }
-        if (["waiting_review", "done"].includes(current.status)) return;
-        await new Promise((resolve) => window.setTimeout(resolve, 1000));
-        current = await api.getMeetingSummary(meeting.id);
-        setSummary(current);
-      }
-      setError("Tóm tắt quá lâu, vui lòng thử lại");
     } catch (requestError) {
       setError(requestError instanceof ApiError ? requestError.message : "Không tóm tắt được cuộc họp");
     } finally {
-      setSummarizing(false);
+      setStartingSummary(false);
+    }
+  }
+
+  async function cancelOperation() {
+    if (!activeOperation) return;
+    setCanceling(true);
+    setError(null);
+    try {
+      await api.cancelMeetingOperation(meeting.id, activeOperation.run_id);
+      const [nextTranscript, nextSummary] = await Promise.all([
+        api.getMeetingTranscript(meeting.id),
+        api.getMeetingSummary(meeting.id),
+      ]);
+      setTranscript(nextTranscript);
+      setSummary(nextSummary);
+      setCancelDialogOpen(false);
+    } catch (requestError) {
+      setError(requestError instanceof ApiError ? requestError.message : "Không huỷ được tiến trình");
+    } finally {
+      setCanceling(false);
     }
   }
 
@@ -261,6 +308,16 @@ export function MeetingSourcePanel({
             <Icon name="sparkles" size={17} />
             {meeting.has_summary ? "Tóm tắt lại" : "Tóm tắt bằng AI"}
           </Button>
+          {activeOperation ? (
+            <Button
+              variant="secondary"
+              disabled={canceling || activeOperation.status === "cancel_requested"}
+              onClick={() => setCancelDialogOpen(true)}
+            >
+              <Icon name="close" size={17} />
+              {canceling || activeOperation.status === "cancel_requested" ? "Đang huỷ..." : "Huỷ"}
+            </Button>
+          ) : null}
           <Link className="zoom-link-btn" href={reviewUrl} title={REVIEW_TOOLTIP}>
             <Icon name="edit" size={14} /> Sửa transcript ở trang duyệt
           </Link>
@@ -405,6 +462,26 @@ export function MeetingSourcePanel({
           ) : null}
         </section>
       ) : null}
+
+      <Modal
+        open={cancelDialogOpen}
+        title="Huỷ tiến trình?"
+        onClose={() => { if (!canceling) setCancelDialogOpen(false); }}
+      >
+        <p>
+          {activeOperation?.operation_type === "summary"
+            ? "Tóm tắt đang được xử lý. Nếu huỷ, tiến trình hiện tại sẽ dừng và bạn sẽ quay lại kết quả transcript hiện có."
+            : "Nhận dạng đang được xử lý. Nếu huỷ, tiến trình hiện tại sẽ dừng và kết quả chưa hoàn tất sẽ không được sử dụng."}
+        </p>
+        <div className="voice-ai-action-buttons" style={{ justifyContent: "flex-end", marginTop: 20 }}>
+          <Button variant="secondary" disabled={canceling} onClick={() => setCancelDialogOpen(false)}>
+            Tiếp tục xử lý
+          </Button>
+          <Button disabled={canceling} onClick={() => void cancelOperation()}>
+            {canceling ? "Đang huỷ..." : "Xác nhận huỷ"}
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }

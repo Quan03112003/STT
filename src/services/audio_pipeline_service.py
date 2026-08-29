@@ -65,8 +65,7 @@ from src.db.models import (
     TranscriptSegment,
 )
 from src.db.session import SessionLocal
-from src.services import job_progress
-from src.services import operation_service
+from src.services import job_progress, operation_service
 from src.services.agent_telemetry_service import agent_user_context
 from src.services.confidence_scorer import ConfidenceScorer
 from src.services.storage_service import StorageError, get_storage_service
@@ -208,7 +207,10 @@ def _transcribe(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> 
     try:
         if run_id is not None:
             operation_service.check_active(run_id)
-        items, do_dai = _chay_stt(db, job, tmp_path, run_id=run_id)
+        if run_id is None:
+            items, do_dai = _chay_stt(db, job, tmp_path)
+        else:
+            items, do_dai = _chay_stt(db, job, tmp_path, run_id=run_id)
 
         # `_chay_stt` có thể đã phải mở lại kết nối (xem commit_hoi_phuc) -> object `job`
         # cũ không còn gắn với session. Lấy bản mới thay vì tin tham chiếu cũ.

@@ -8,7 +8,7 @@ nhảy hay Ctrl+C server đều KHÔNG giết job đang chạy nữa.
 
 VÌ SAO `SpawnWorker` CHỨ KHÔNG PHẢI `SimpleWorker` / `Worker` MẶC ĐỊNH
 
-`Worker` mặc định fork một tiến trình con cho MỖI job. Với PhoWhisper điều đó rất đắt:
+`Worker` mặc định fork một tiến trình con cho MỖI job. Với PhoWhisper local điều đó từng đắt:
 
     - `@lru_cache` ở `get_whisper_model()` nằm trong tiến trình con -> chết theo con
     - mỗi job nạp lại model ~1.3 GB từ đầu, mất vài chục giây trước khi làm được gì
@@ -16,9 +16,10 @@ VÌ SAO `SpawnWorker` CHỨ KHÔNG PHẢI `SimpleWorker` / `Worker` MẶC ĐỊN
       (phải đặt OBJC_DISABLE_INITIALIZE_FORK_SAFETY=YES mới tránh được)
 
 `SimpleWorker.kill_horse()` là no-op trong RQ 2.10, nên `send_stop_job_command()` không thể
-dừng đúng job đang chạy. `SpawnWorker` giữ worker cha sống và chạy mỗi job trong work-horse
-riêng, cho phép stop/cancel chính xác mà không dùng `fork()` sau khi native libs đã nạp.
-PhoWhisper production nằm trên Modal nên không mất cache GPU local khi đổi worker.
+dừng đúng job đang chạy. `Worker` chuẩn giữ worker cha sống và chạy mỗi job trong work-horse
+riêng, cho phép stop/cancel chính xác. PhoWhisper production nằm trên Modal nên work-horse
+không làm mất cache GPU. Không dùng `SpawnWorker`: RQ 2.10 không serialize được Redis client
+hiện tại vào subprocess (`HImportRegistry`), khiến mọi job fail trước khi vào hàm xử lý.
 
 `with_scheduler=True` là BẮT BUỘC: `Retry(interval=[30, 120])` bên `endpoints/voice.py` đặt
 job vào lịch chờ, không có scheduler thì job hẹn giờ nằm im mãi không ai chạy.
@@ -28,7 +29,6 @@ from __future__ import annotations
 
 import argparse
 import sys
-import os
 import threading
 
 # Windows console (cp1252) không in được tiếng Việt — ép UTF-8 kẻo print sập worker lúc start.
@@ -42,7 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from rq import SpawnWorker  # noqa: E402
+from rq import Worker  # noqa: E402
 from rq.job import Job  # noqa: E402
 from rq.queue import Queue  # noqa: E402
 from rq.timeouts import TimerDeathPenalty  # noqa: E402
@@ -66,8 +66,8 @@ SONG_THEM_GIAY = 90
 DUNG_SCHEDULER = sys.platform != "win32"
 
 
-class WorkerCoNhipTim(SpawnWorker):
-    """`SpawnWorker` + nhịp tim ngắn trong lúc work-horse làm việc.
+class WorkerCoNhipTim(Worker):
+    """`Worker` + nhịp tim ngắn trong lúc work-horse làm việc.
 
     Giữ heartbeat 30s/TTL 90s để worker chết được phát hiện nhanh, độc lập với timeout job.
 

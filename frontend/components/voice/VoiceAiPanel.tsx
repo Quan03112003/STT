@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
+import { Modal } from "@/components/ui/Modal";
 import { FileJobChat } from "@/components/voice/FileJobChat";
 import { MeetingSourcePanel } from "@/components/voice/MeetingSourcePanel";
 import { TranscriptEditor } from "@/components/voice/TranscriptEditor";
@@ -327,12 +328,16 @@ export function VoiceAiPanel({
     error,
     errorCode,
     busy,
+    canceling,
     select,
     runTranscribe,
     runSummarize,
+    cancelActiveOperation,
     refreshSpeakerSuggestions,
     reset,
   } = useVoiceJob();
+
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
 
 
   /* =======================================================
@@ -1505,6 +1510,17 @@ export function VoiceAiPanel({
                     ? "Tóm tắt lại"
                     : "Tóm tắt bằng AI"}
                 </Button>
+
+                {job.active_operation && ["queued", "running", "cancel_requested"].includes(job.active_operation.status) ? (
+                  <Button
+                    variant="secondary"
+                    disabled={canceling || job.active_operation.status === "cancel_requested"}
+                    onClick={() => setCancelDialogOpen(true)}
+                  >
+                    <Icon name="close" size={17} />
+                    {canceling || job.active_operation.status === "cancel_requested" ? "Đang huỷ..." : "Huỷ"}
+                  </Button>
+                ) : null}
               </div>
 
               {soDoanCanXemLai > 0 && (
@@ -1678,8 +1694,7 @@ export function VoiceAiPanel({
                 PROCESSING
             ============================================= */}
 
-            {job.status
-              === "processing"
+            {(job.status === "processing" || (job.active_operation && ["queued", "running", "cancel_requested"].includes(job.active_operation.status)))
               && (
                 <div className="voice-ai-progress">
 
@@ -1727,6 +1742,29 @@ export function VoiceAiPanel({
                 {error}
               </p>
             )}
+
+            <Modal
+              open={cancelDialogOpen}
+              title="Huỷ tiến trình?"
+              onClose={() => { if (!canceling) setCancelDialogOpen(false); }}
+            >
+              <p>
+                {job.active_operation?.operation_type === "summary"
+                  ? "Tóm tắt đang được xử lý. Nếu huỷ, tiến trình hiện tại sẽ dừng và bạn sẽ quay lại kết quả transcript hiện có."
+                  : "Nhận dạng đang được xử lý. Nếu huỷ, tiến trình hiện tại sẽ dừng và kết quả chưa hoàn tất sẽ không được sử dụng."}
+              </p>
+              <div className="voice-ai-action-buttons" style={{ justifyContent: "flex-end", marginTop: 20 }}>
+                <Button variant="secondary" disabled={canceling} onClick={() => setCancelDialogOpen(false)}>
+                  Tiếp tục xử lý
+                </Button>
+                <Button
+                  disabled={canceling}
+                  onClick={() => void cancelActiveOperation().then(() => setCancelDialogOpen(false))}
+                >
+                  {canceling ? "Đang huỷ..." : "Xác nhận huỷ"}
+                </Button>
+              </div>
+            </Modal>
 
 
             {/* =================================================

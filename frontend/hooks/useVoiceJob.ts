@@ -37,6 +37,7 @@ export function useVoiceJob() {
   const [errorCode, setErrorCode] = useState<string | null>(null);
   /** Đang chờ request POST trả về — khác với `job.status === "processing"`. */
   const [starting, setStarting] = useState(false);
+  const [canceling, setCanceling] = useState(false);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   /**
@@ -161,12 +162,10 @@ export function useVoiceJob() {
     async (
       jobId: string,
       dat: (id: string) => Promise<AudioJob>,
-      xoaKetQuaCu: () => void,
     ) => {
       setStarting(true);
       setError(null);
       setErrorCode(null);
-      xoaKetQuaCu();
 
       try {
         const dangCho = await dat(jobId);
@@ -200,21 +199,40 @@ export function useVoiceJob() {
       chay(
         jobId,
         (id) => api.startTranscribe(id, numSpeakers, hotwords),
-        () => {
-          // Chạy lại STT thì backend xoá cả transcript lẫn tóm tắt cũ (citations
-          // sẽ trỏ vào đoạn không còn tồn tại) — màn hình phải xoá theo cho khớp.
-          setTranscript(null);
-          setSummary(null);
-        },
       ),
     [chay],
   );
 
 
   const runSummarize = useCallback(
-    (jobId: string) => chay(jobId, api.startSummarize, () => setSummary(null)),
+    (jobId: string) => chay(jobId, api.startSummarize),
     [chay],
   );
+
+  const cancelActiveOperation = useCallback(async () => {
+    const current = job;
+    const operation = current?.active_operation;
+    if (!current || !operation || !["queued", "running", "cancel_requested"].includes(operation.status)) {
+      return;
+    }
+    setCanceling(true);
+    setError(null);
+    try {
+      await api.cancelVoiceOperation(current.id, operation.run_id);
+      phienRef.current += 1;
+      const phien = phienRef.current;
+      dungPoll();
+      const refreshed = await api.getVoiceJob(current.id);
+      if (phien !== phienRef.current) return;
+      setJob(refreshed);
+      await napKetQua(refreshed, phien);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Không huỷ được tiến trình");
+      setErrorCode(err instanceof ApiError ? err.code : null);
+    } finally {
+      setCanceling(false);
+    }
+  }, [dungPoll, job, napKetQua]);
 
   const refreshSpeakerSuggestions = useCallback(async (jobId: string) => {
     const phien = phienRef.current;
@@ -241,10 +259,12 @@ export function useVoiceJob() {
     error,
     errorCode,
     starting,
-    busy: starting || job?.status === "processing",
+    canceling,
+    busy: starting || job?.status === "processing" || ["queued", "running", "cancel_requested"].includes(job?.active_operation?.status ?? ""),
     select,
     runTranscribe,
     runSummarize,
+    cancelActiveOperation,
     refreshSpeakerSuggestions,
     reset,
   };
