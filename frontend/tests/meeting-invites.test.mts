@@ -24,6 +24,12 @@ test("declining an invitation calls its dedicated backend endpoint", () => {
   assert.match(appShell, /api\.declineMeetingInvite\(invite\.id\)/);
 });
 
+test("an already-existing invite is rendered as a green success toast", () => {
+  assert.match(meetingWorkspace, /error\.status === 409/);
+  assert.match(meetingWorkspace, /error\.message\.includes\("đã nhận lời mời"\)/);
+  assert.match(meetingWorkspace, /thongBaoOk\(`Đã gửi email mời tới \$\{recipient\}`\)/);
+});
+
 test("accepting uses a unique invite token and auto-join reacts on same-page navigation", () => {
   assert.match(appShell, /invite=\$\{encodeURIComponent\(invite\.id\)\}/);
   assert.match(meetingWorkspace, /handledInviteIdRef/);

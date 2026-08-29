@@ -451,6 +451,17 @@ export function MeetingWorkspace() {
       setInviteEmail("");
       thongBaoOk(`Đã gửi email mời tới ${recipient}`);
     } catch (error) {
+      // Tương thích backend cũ hoặc race giữa hai lần bấm: lời mời đã tồn tại vẫn là
+      // kết quả thành công idempotent, không được hiện dấu × đỏ.
+      if (
+        error instanceof ApiError
+        && error.status === 409
+        && error.message.includes("đã nhận lời mời")
+      ) {
+        setInviteEmail("");
+        thongBaoOk(`Đã gửi email mời tới ${recipient}`);
+        return;
+      }
       thongBaoLoi(error instanceof ApiError ? error.message : "Không thể gửi email mời");
     }
   }
