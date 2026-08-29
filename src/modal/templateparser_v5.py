@@ -16,8 +16,71 @@ MODEL_ROOT = Path("/models/templateparser_v5")
 ADAPTER_PATH = MODEL_ROOT / "adapter_model.safetensors"
 MICRO_BATCH_SIZE = 8
 _ALLOWED_FIELD_TYPES = {"text", "date", "currency", "number"}
+# Lưới an toàn cho những giá trị model có thể sinh ra mà ngữ nghĩa THỰC SỰ trùng một loại
+# hợp lệ. KHÔNG có luật "lạ thì cho về text": giá trị lạ vẫn phải làm hàng đó fail để lỗi
+# model còn nhìn thấy được. V5_FIELD_REGISTRY chỉ dùng đúng 4 loại trên, nên khi prompt
+# đúng thì bảng này lẽ ra không bao giờ phải dùng tới.
+_FIELD_TYPE_ALIASES = {
+    "date_time": "date",
+    "datetime": "date",
+    "time": "date",
+    "duration": "text",
+    "string": "text",
+    "integer": "number",
+    "int": "number",
+    "float": "number",
+    "decimal": "number",
+    "money": "currency",
+}
 
-PROMPT = """Classify exactly one DOCX scanner candidate. Return only one strict JSON object with keys is_placeholder, field_key, semantic_group, field_type, person_role, party_role. Never invent a placeholder when context is insufficient. Candidate:\n{candidate}"""
+# ĐÂY LÀ HỢP ĐỒNG PROMPT LÚC TRAIN, CHÉP NGUYÊN VĂN — không phải prompt do ta nghĩ ra.
+# Nguồn: kaggle_upload/qwen_v5_train_kernel/templateparser-qwen-v5-train.ipynb, bản đã lưu ở
+# Finetune/TemplateParser/history/templateparser-qwen-v5-train.ipynb.
+#
+# VÌ SAO PHẢI CHÉP ĐÚNG: checkpoint-77 được train với system prompt tiếng Việt CÓ KÈM danh
+# sách 35 canonical key. Bản deploy trước đó dùng một prompt tiếng Anh khác hẳn, không
+# system prompt, không danh sách key — LoRA rơi ra ngoài phân bố huấn luyện và model quay về
+# tiên nghiệm của base Qwen: sinh field_key tiếng Anh (`meeting_date`), và bịa ra field_type
+# ngoài enum (`date_time`, `duration`) vì lúc train nó chưa từng phải tự nghĩ ra field_type —
+# giá trị đó suy tất định từ V5_FIELD_REGISTRY. Đo ngày 30/08/2026: field_key đúng 0/33.
+_KNOWN_KEYS = [
+    "cac_quyet_dinh", "chu_dau_tu", "chu_tri", "chuc_vu", "dia_chi_cong_ty",
+    "dia_diem", "don_vi", "gia_tri_tai_chinh", "gio_hop", "muc_dich_chuong_trinh",
+    "ngay_cap_dkkd", "ngay_hop", "ngay_thang", "nguoi_dai_dien", "nguoi_to_chuc",
+    "nha_thau", "noi_cap_dkkd", "noi_dung_thao_luan", "quyet_dinh", "so_bien_ban",
+    "so_dang_ky_kinh_doanh", "so_luong", "so_phieu_khong_tan_thanh",
+    "so_phieu_tan_thanh", "ten_cong_trinh", "ten_cong_ty", "ten_du_an",
+    "ten_hang_muc", "ten_hoi_dong", "thanh_vien_tham_du", "thanh_vien_vang_mat",
+    "thoi_gian_hop", "thoi_gian_nghiem_thu", "trich_yeu", "y_kien_thanh_vien",
+]
+
+SYSTEM_PROMPT = """Bạn là TemplateParser Semantic Parser cho tài liệu DOCX tiếng Việt.
+
+Nhiệm vụ:
+- xác định candidate có phải trường cần điền hay không;
+- nhiều candidate do scanner sinh ra chỉ là gạch trang trí, dấu chấm mục lục hoặc chú thích tĩnh: những trường hợp đó is_placeholder=false;
+- nếu là field thuộc taxonomy đã biết, BẮT BUỘC dùng đúng canonical field_key;
+- không tự tạo key chi tiết hơn nếu một canonical key đã mô tả đúng semantic;
+- nếu là field hợp lệ nhưng thật sự ngoài taxonomy, KHÔNG ép vào field gần nhất; hãy tự sinh field_key tiếng Việt không dấu dạng snake_case;
+- sinh semantic_group và field_type;
+- person_role và party_role mô tả VAI TRÒ trong tài liệu, KHÔNG phải danh tính người dùng hiện tại; nếu không xác định được từ ngữ cảnh, dùng UNKNOWN;
+- không bịa giá trị cần điền;
+- chỉ xuất một JSON object, không Markdown, không giải thích.
+
+Known canonical field keys:
+""" + ", ".join(_KNOWN_KEYS)
+
+
+def _user_text(candidate: dict) -> str:
+    """Khối candidate đúng như hàm `user_text` trong notebook train."""
+    return (
+        "Candidate từ DOCX scanner:\n"
+        f"raw={str(candidate.get('raw', ''))!r}\n"
+        f"context_truoc={str(candidate.get('context_before', ''))!r}\n"
+        f"context_dong_truoc={str(candidate.get('previous_line', ''))!r}\n"
+        f"context_sau={str(candidate.get('context_after', ''))!r}\n"
+        "Trả semantic schema JSON."
+    )
 
 # Label generation is intentionally a separate pass.  Checkpoint-77 was trained/evaluated
 # with the six-key classification contract above, so changing that prompt would risk
@@ -86,12 +149,14 @@ def _normalise_model_response(value: object) -> dict:
         if not field_key:
             raise ValueError("positive placeholder response is missing field_key")
         field_type = str(field_type_raw or "").strip().lower()
+        field_type = _FIELD_TYPE_ALIASES.get(field_type, field_type)
         if field_type not in _ALLOWED_FIELD_TYPES:
             raise ValueError(f"positive placeholder has invalid field_type={field_type_raw!r}")
     else:
         # For a rejection these fields carry no semantic payload.  V5 legitimately emits
         # null for some of them, so null must not turn a correct rejection into RPC failure.
         field_type = str(field_type_raw or "text").strip().lower()
+        field_type = _FIELD_TYPE_ALIASES.get(field_type, field_type)
         if field_type not in _ALLOWED_FIELD_TYPES:
             field_type = "text"
         field_key = ""
@@ -277,6 +342,7 @@ class TemplateParserV5:
 
         started = time.perf_counter()
         results: list[dict] = []
+        failed_rows: list[int] = []
         print(f"[TPV5] predict_start candidates={len(candidates)} micro_batch={MICRO_BATCH_SIZE}")
 
         for start in range(0, len(candidates), MICRO_BATCH_SIZE):
@@ -285,12 +351,8 @@ class TemplateParserV5:
             texts: list[str] = []
             for candidate in chunk:
                 messages = [
-                    {
-                        "role": "user",
-                        "content": PROMPT.format(
-                            candidate=json.dumps(candidate, ensure_ascii=False)
-                        ),
-                    }
+                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "user", "content": _user_text(candidate)},
                 ]
                 texts.append(
                     self.tokenizer.apply_chat_template(
@@ -323,13 +385,30 @@ class TemplateParserV5:
 
             for offset, decoded in enumerate(decoded_batch):
                 text = decoded.strip()
+                index = start + offset
                 try:
-                    value = json.loads(text)
-                    results.append(_normalise_model_response(value))
+                    results.append(_normalise_model_response(json.loads(text)))
                 except Exception as exc:
-                    raise ValueError(
-                        f"invalid V5 JSON at candidate[{start + offset}]: {text[:300]!r}"
-                    ) from exc
+                    # MỘT hàng hỏng KHÔNG được giết cả lô. Trước 30/08/2026 chỗ này `raise`,
+                    # nên một `field_type="date_time"` ở hàng 12 làm mất luôn 33 hàng đã parse
+                    # đúng và cả template bị đánh FAILED. Hàng hỏng được đánh dấu để phía gọi
+                    # tự quyết (bỏ qua, hỏi DeepSeek riêng hàng đó, hay đưa người xem lại) —
+                    # KHÔNG âm thầm biến nó thành "không phải chỗ trống".
+                    results.append(
+                        {
+                            "is_placeholder": False,
+                            "field_key": "",
+                            "label": "",
+                            "semantic_group": "",
+                            "field_type": "text",
+                            "person_role": "",
+                            "party_role": "",
+                            "error": f"{exc}",
+                            "raw_output": text[:300],
+                        }
+                    )
+                    failed_rows.append(index)
+                    print(f"[TPV5] row_failed index={index} err={exc} out={text[:200]!r}")
 
             print(
                 f"[TPV5] micro_batch_done start={start} size={len(chunk)} "
@@ -340,7 +419,7 @@ class TemplateParserV5:
 
         print(
             f"[TPV5] predict_done candidates={len(candidates)} results={len(results)} "
-            f"elapsed_s={time.perf_counter() - started:.3f}"
+            f"failed_rows={failed_rows} elapsed_s={time.perf_counter() - started:.3f}"
         )
         return results
 

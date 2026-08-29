@@ -1,0 +1,98 @@
+{
+  "run": "QWEN_V5_TRAIN",
+  "continued_from_v2_adapter": true,
+  "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+  "parent_adapter_dir": "/kaggle/input/datasets/himass2k5/templateparser-qwen-v4-train-data/qwen_templateparser_openworld_v2_adapter/qwen_templateparser_openworld_v2_adapter",
+  "rows": 611,
+  "train_sha256": "25bea53b70e695d7b3aa5530a8448898b4866794ae0972c0b2d25767aff1042a",
+  "optimizer_steps": 77,
+  "save_steps": 19,
+  "checkpoints": [
+    "checkpoint-19",
+    "checkpoint-38",
+    "checkpoint-57",
+    "checkpoint-76",
+    "checkpoint-77"
+  ],
+  "hyperparameters": {
+    "MAX_LEN": 1152,
+    "TRAIN_BS": 1,
+    "GRAD_ACC": 8,
+    "LR": 2e-05,
+    "EPOCHS": 1,
+    "warmup_ratio": 0.05,
+    "scheduler": "cosine",
+    "weight_decay": 0.01,
+    "optimizer": "paged_adamw_8bit",
+    "seed": 42
+  },
+  "metrics": {
+    "train_runtime": 4598.9899,
+    "train_samples_per_second": 0.133,
+    "train_steps_per_second": 0.017,
+    "total_flos": 7188519738869760.0,
+    "train_loss": 0.08794068883765828,
+    "epoch": 1.0
+  },
+  "log_history": [
+    {
+      "loss": 0.3452,
+      "grad_norm": 2.1779234409332275,
+      "learning_rate": 1.976938492777182e-05,
+      "epoch": 0.1309328968903437,
+      "step": 10
+    },
+    {
+      "loss": 0.1097,
+      "grad_norm": 0.42307189106941223,
+      "learning_rate": 1.798779372886365e-05,
+      "epoch": 0.2618657937806874,
+      "step": 20
+    },
+    {
+      "loss": 0.0652,
+      "grad_norm": 0.41126352548599243,
+      "learning_rate": 1.4749510720670506e-05,
+      "epoch": 0.39279869067103107,
+      "step": 30
+    },
+    {
+      "loss": 0.0417,
+      "grad_norm": 0.7464712858200073,
+      "learning_rate": 1.0645084494493166e-05,
+      "epoch": 0.5237315875613748,
+      "step": 40
+    },
+    {
+      "loss": 0.037,
+      "grad_norm": 0.22694000601768494,
+      "learning_rate": 6.423017611668745e-06,
+      "epoch": 0.6546644844517185,
+      "step": 50
+    },
+    {
+      "loss": 0.0375,
+      "grad_norm": 0.632193386554718,
+      "learning_rate": 2.853266139570391e-06,
+      "epoch": 0.7855973813420621,
+      "step": 60
+    },
+    {
+      "loss": 0.0246,
+      "grad_norm": 0.6994268894195557,
+      "learning_rate": 5.868268248715292e-07,
+      "epoch": 0.9165302782324058,
+      "step": 70
+    },
+    {
+      "train_runtime": 4598.9899,
+      "train_samples_per_second": 0.133,
+      "train_steps_per_second": 0.017,
+      "total_flos": 7188519738869760.0,
+      "train_loss": 0.08794068883765828,
+      "epoch": 1.0,
+      "step": 77
+    }
+  ],
+  "golden_evaluated_during_training": false
+}

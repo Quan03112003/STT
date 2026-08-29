@@ -1,0 +1,71 @@
+{
+  "lock_id": "QWEN_V5_DATA_LOCK_FINAL",
+  "status": "FROZEN",
+  "ready_for_v5_training": true,
+  "frozen_at_utc": "2026-08-25T17:37:52Z",
+  "parent_adapter": {
+    "dir": "kaggle_tools/outputs/qwen3_4b_templateparser_openworld_adapter",
+    "base_model_name_or_path": "Qwen/Qwen3-4B-Instruct-2507",
+    "verified_from_adapter_config": true,
+    "peft_type": "LORA",
+    "r": 16,
+    "lora_alpha": 32,
+    "must_not_use": [
+      "Qwen V3",
+      "Qwen V4",
+      "V4_DIAGNOSTIC_DIRTY9",
+      "fresh base adapter"
+    ]
+  },
+  "production_scanner": {
+    "path": "src/agents/nodes/placeholder_scanner.py",
+    "sha256": "41a533184cf2f8266fd090fe7a64259dbd58565345196609d148b296240dc37e",
+    "p034_git_head": "18f1c2d90dd1a7e423fbd4bd832f6d7a2d4ea770"
+  },
+  "sha256": {
+    "Qwen_V5_Train_FINAL.csv": "25bea53b70e695d7b3aa5530a8448898b4866794ae0972c0b2d25767aff1042a",
+    "Qwen_V5_Dev_FINAL.csv": "6214076c30b1bf40895c0d29e9ceaf60408dfdf6c9b6504acc5c4c78a1fcd897",
+    "TemplateParser_Golden_V5_FINAL.csv": "55ab1c198a51adcb9bb0ea42274ac2aeb7212565ba7f4b565d87d36c81e67f24",
+    "V5_FIELD_REGISTRY_FINAL.csv": "be01868cbfe6a5b6181567c5e4246b688b492bdff634c72a9686253d8ffce108",
+    "V5_CONTROLLED_DIAGNOSTIC.csv": "7d32a4e4b760ccefd6634c2b29a4bd744f0d2ad58af735e0996a50c895071086",
+    "V5_FIXTURE_SCANNER_VERIFICATION.csv": "77f3825671a9717f3aa2e61efb89997404868fe86c6ec165aa2876bfa8b8b881",
+    "V5_FINAL_LEAKAGE_AUDIT.json": "7acc50824f56ac91d3b5d4755acfec415d59c545ba6ed8e77096465bc4945b20",
+    "V5_FINAL_DATA_QUALITY_REPORT.json": "fe241f4c63a9cb1d471c133a797e2486de08cc02455afd163d61139f921d6454",
+    "V5_FIXTURE_SHORTCUT_AUDIT.json": "30dd04efc8553d28ba9abf9022542f39174245ddb57000773ba0ffce448aa846"
+  },
+  "counts": {
+    "train": 611,
+    "train_positive": 495,
+    "train_negative": 116,
+    "dev": 96,
+    "golden": 34,
+    "controlled_diagnostic": 125,
+    "train_negative_by_shape": {
+      "BRACKET": 24,
+      "DOT": 30,
+      "ELLIPSIS": 30,
+      "UNDERSCORE": 32
+    }
+  },
+  "hyperparameters": {
+    "MAX_LEN": 1152,
+    "TRAIN_BS": 1,
+    "GRAD_ACC": 8,
+    "LR": 2e-05,
+    "EPOCHS": 1,
+    "warmup_ratio": 0.05,
+    "scheduler": "cosine",
+    "weight_decay": 0.01,
+    "optimizer": "paged_adamw_8bit",
+    "seed": 42,
+    "single_gpu": true,
+    "assistant_only_loss": true
+  },
+  "policy": [
+    "controlled scanner-contrast rows are TRAIN only",
+    "controlled diagnostic is a shape stress test, never a promotion benchmark",
+    "Golden V5 is the production-oriented benchmark and is weak: 34 rows, 1 negative, 22 of 34 reconstructed",
+    "old Strict = LEGACY_REGRESSION_ONLY, old Golden V3 = LEGACY_DIAGNOSTIC_ONLY",
+    "do not edit these files after this point"
+  ]
+}

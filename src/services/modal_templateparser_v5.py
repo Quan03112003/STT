@@ -42,6 +42,11 @@ class TemplatePrediction(BaseModel):
     party_role: str | None = None
     raw_person_role: str = ""
     normalized_person_role: str = ""
+    # Hàng mà GPU không parse nổi. Server đánh dấu thay vì ném lỗi cả lô (xem
+    # `templateparser_v5.py`), nên client PHẢI nhận được hai trường này — `extra="forbid"`
+    # mà thiếu chúng thì cả RPC lại chết đúng như bug cũ, chỉ khác chỗ chết.
+    error: str | None = None
+    raw_output: str | None = None
 
     @model_validator(mode="after")
     def validate_semantics(self) -> "TemplatePrediction":

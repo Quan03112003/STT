@@ -29,5 +29,37 @@
   },
   "production_caller": "src/services/modal_templateparser_v5.py; cong tac TEMPLATE_PARSER_BACKEND",
   "redeploy": "modal profile activate concainit452005 && .venv/bin/python scripts/upload_templateparser_v5_modal.py && modal deploy src/modal/templateparser_v5.py",
-  "known_defect": "Benchmark cuoi ghi nhan field_key exact accuracy = 0.0 (33/34 hang tra ve nhan ngoai hop dong) va loi ca lo khi goi kieu production. Xem README.md muc CANH BAO."
+  "known_defect": "Da sua 30/08/2026: prompt phuc vu khong khop prompt train nen model tra field_key tieng Anh va field_type ngoai enum. field_key exact 0,0000 -> 0,6970; goi ca lo 0/34 -> 34/34. Xem README.md.",
+  "train_dataset": {
+    "path": "Finetune/TemplateParser/datasets/train/Qwen_V5_Train_FINAL.csv",
+    "rows": 611,
+    "sha256": "25bea53b70e695d7b3aa5530a8448898b4866794ae0972c0b2d25767aff1042a",
+    "note": "khop dung train_sha256 trong history/QWEN_V5_TRAIN_RESULT.json"
+  },
+  "dev_dataset": {
+    "path": "Finetune/TemplateParser/datasets/train/Qwen_V5_Dev_FINAL.csv",
+    "sha256": "6214076c30b1bf40895c0d29e9ceaf60408dfdf6c9b6504acc5c4c78a1fcd897"
+  },
+  "field_registry": {
+    "path": "Finetune/TemplateParser/configs/V5_FIELD_REGISTRY.csv",
+    "sha256": "be01868cbfe6a5b6181567c5e4246b688b492bdff634c72a9686253d8ffce108",
+    "known35": 35,
+    "field_type_enum": [
+      "text",
+      "date",
+      "currency",
+      "number"
+    ]
+  },
+  "serving_prompt_contract": {
+    "system_prompt": "src/modal/templateparser_v5.py:SYSTEM_PROMPT",
+    "user_text": "src/modal/templateparser_v5.py:_user_text",
+    "source_of_truth": "Finetune/TemplateParser/history/templateparser-qwen-v5-train.ipynb",
+    "verified": "khop tung byte voi notebook train, 30/08/2026",
+    "warning": "Doi prompt = doi hanh vi model. Chi doi khi train lai."
+  },
+  "continued_from": {
+    "parent_adapter": "qwen_templateparser_openworld_v2_adapter",
+    "note": "checkpoint-77 train tiep tu adapter openworld V2 (sha256 f70413207ffbf34b...), khong phai train tu base"
+  }
 }
