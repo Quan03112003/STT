@@ -10,13 +10,22 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sqlalchemy import Uuid, column, delete, exists, func, insert, or_, select, table
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from src.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from src.core.exceptions import BadRequestError, ForbiddenError, NotFoundError
 from src.core.logging import get_logger
 from src.core.security import hash_password, verify_password
 from src.db.enums import MeetingStatus
-from src.db.models import Meeting, MeetingMessage, MeetingParticipant, SummaryItem, TranscriptSegment, User
+from src.db.models import (
+    Meeting,
+    MeetingMessage,
+    MeetingParticipant,
+    Person,
+    SummaryItem,
+    TranscriptSegment,
+    User,
+)
 from src.models.meeting import (
     MeetingInviteResponse,
     MeetingMessageResponse,
@@ -27,9 +36,6 @@ from src.models.meeting import (
 
 logger = get_logger(__name__)
 RECORDINGS_DIR = Path("data/meeting_recordings")
-# `persons` thuộc schema database hiện hữu nhưng chưa có ORM model trong source.
-# Dùng TableClause read-only để map person_id từ user_id mà không tạo migration table mới.
-_persons = table("persons", column("id", Uuid()), column("user_id", Uuid()))
 _meeting_invites = table(
     "meeting_invites",
     column("id", Uuid()),
@@ -134,13 +140,21 @@ def _processing_status(meeting: Meeting, *, has_transcript: bool, has_summary: b
 
 
 def _person_id_for_user(db: Session, user_id: uuid.UUID) -> uuid.UUID:
-    """Lấy legacy `persons.id` tương ứng với tài khoản đăng nhập."""
-    person_id = db.scalar(
-        select(_persons.c.id).where(_persons.c.user_id == user_id).limit(1)
-    )
-    if person_id is None:
-        raise BadRequestError("Tài khoản chưa có hồ sơ person để tham gia cuộc họp")
-    return person_id
+    """Lấy hoặc tạo `persons.id` tương ứng với tài khoản đăng nhập."""
+    person = db.scalar(select(Person).where(Person.user_id == user_id).limit(1))
+    if person is not None:
+        return person.id
+
+    user = db.get(User, user_id)
+    if user is None:
+        raise BadRequestError("Tài khoản không tồn tại")
+
+    # Tài khoản được tạo sau migration `persons` chưa có backfill tự động. Tạo hồ sơ ngay
+    # trong transaction meeting để cả tài khoản mới lẫn dữ liệu cũ tự phục hồi an toàn.
+    person = Person(full_name=user.full_name, user_id=user.id)
+    db.add(person)
+    db.flush()
+    return person.id
 
 
 def create_meeting_invitation(
@@ -163,6 +177,19 @@ def create_meeting_invitation(
     if recipient.id == host.id:
         raise BadRequestError("Bạn đã ở trong cuộc họp này")
 
+    # Gửi lại cùng một lời mời là thành công idempotent: người nhận vẫn chỉ thấy một mục,
+    # còn chủ phòng nhận toast ✓ thay vì một lỗi giả "đã nhận lời mời".
+    existing_invite = db.scalar(
+        select(_meeting_invites.c.id)
+        .where(
+            _meeting_invites.c.meeting_id == meeting.id,
+            func.lower(_meeting_invites.c.email) == recipient.email.lower(),
+        )
+        .limit(1)
+    )
+    if existing_invite is not None:
+        return
+
     try:
         db.execute(
             insert(_meeting_invites).values(
@@ -174,10 +201,14 @@ def create_meeting_invitation(
             )
         )
         db.commit()
-    except Exception as exc:
+    except IntegrityError as exc:
         db.rollback()
-        if "uq_meeting_invites_meeting_email" in str(exc):
-            raise ConflictError("Người dùng này đã nhận lời mời cho cuộc họp") from exc
+        error_text = str(exc)
+        if (
+            "uq_meeting_invites_meeting_email" in error_text
+            or "meeting_invites.meeting_id, meeting_invites.email" in error_text
+        ):
+            return
         raise
 
 
@@ -243,6 +274,19 @@ def accept_meeting_invitation(db: Session, user: User, invite_id: uuid.UUID) -> 
     db.execute(delete(_meeting_invites).where(_meeting_invites.c.id == invite_id))
     db.commit()
     return _to_meeting_response(db, _load_meeting(db, meeting.id))
+
+
+def decline_meeting_invitation(db: Session, user: User, invite_id: uuid.UUID) -> None:
+    """Từ chối lời mời thuộc tài khoản hiện tại và gỡ nó khỏi chuông thông báo."""
+    result = db.execute(
+        delete(_meeting_invites).where(
+            _meeting_invites.c.id == invite_id,
+            func.lower(_meeting_invites.c.email) == user.email.lower(),
+        )
+    )
+    if result.rowcount == 0:
+        raise NotFoundError("Lời mời không tồn tại hoặc không thuộc về bạn")
+    db.commit()
 
 
 def _load_meeting(db: Session, meeting_id: uuid.UUID) -> Meeting:

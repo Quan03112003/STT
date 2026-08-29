@@ -21,7 +21,7 @@ from src.db.models.contract import (
     FilledDocumentFieldCandidate,
     TemplateField,
 )
-from src.db.models.meeting import Meeting, MeetingMessage, MeetingNote, MeetingParticipant
+from src.db.models.meeting import Meeting, MeetingInvite, MeetingMessage, MeetingNote, MeetingParticipant
 from src.db.models.person import Person
 from src.db.models.usage import UsageLog
 from src.db.models.user import OAuthAccount, RefreshToken, User
@@ -55,6 +55,7 @@ __all__ = [
     "FilledDocumentFieldCandidate",
     # Meeting
     "Meeting",
+    "MeetingInvite",
     "MeetingParticipant",
     "MeetingNote",
     "MeetingMessage",

@@ -963,6 +963,8 @@ sendVoiceMessage: async (
   getMeetingInvites: async () => apiFetch<MeetingInvite[]>("/api/v1/meetings/invites"),
   acceptMeetingInvite: async (inviteId: string) =>
     apiFetch<MeetingDetail>(`/api/v1/meetings/invites/${inviteId}/accept`, { method: "POST" }),
+  declineMeetingInvite: async (inviteId: string) =>
+    apiFetch<void>(`/api/v1/meetings/invites/${inviteId}/decline`, { method: "POST" }),
   getMeeting: async (id: string) => apiFetch<MeetingDetail>(`/api/v1/meetings/${id}`),
   sendMeetingMessage: async (id: string, content: string) =>
     apiFetch<MeetingMessage>(`/api/v1/meetings/${id}/messages`, { method: "POST", body: JSON.stringify({ content }) }),

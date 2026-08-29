@@ -250,6 +250,15 @@ def accept_invitation(invite_id: uuid.UUID, db: DbSession, user: CurrentUser) ->
     return meeting_service.accept_meeting_invitation(db, user, invite_id)
 
 
+@router.post(
+    "/invites/{invite_id}/decline",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Từ chối lời mời họp",
+)
+def decline_invitation(invite_id: uuid.UUID, db: DbSession, user: CurrentUser) -> None:
+    meeting_service.decline_meeting_invitation(db, user, invite_id)
+
+
 @router.get(
     "/{meeting_id}",
     response_model=MeetingResponse,

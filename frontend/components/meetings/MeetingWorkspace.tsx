@@ -164,6 +164,7 @@ export function MeetingWorkspace() {
   const finalizationStartedAtRef = useRef<number | null>(null);
   const meetingDurationAtEndRef = useRef(0);
   const summaryQueryHandledRef = useRef(false);
+  const handledInviteIdRef = useRef<string | null>(null);
   /** Ghi riêng mic local → 1 file MP3 / người khi leave/end */
   const speakerRecorderRef = useRef<MediaRecorder | null>(null);
   const speakerChunksRef = useRef<Blob[]>([]);
@@ -214,16 +215,20 @@ export function MeetingWorkspace() {
     }
   }
 
-  const reloadHistory = useCallback(async (q?: string) => {
-    setHistoryLoading(true);
+  const reloadHistory = useCallback(async (
+    q?: string,
+    options: { background?: boolean } = {},
+  ) => {
+    if (!options.background) setHistoryLoading(true);
     try {
       setHistory(await api.listMeetings({
         q: q ?? historyQuery,
       }));
     } catch {
-      setHistory([]);
+      // Poll nền lỗi tạm thời không được xóa danh sách mà người dùng đang xem.
+      if (!options.background) setHistory([]);
     } finally {
-      setHistoryLoading(false);
+      if (!options.background) setHistoryLoading(false);
     }
   }, [historyQuery]);
 
@@ -236,7 +241,10 @@ export function MeetingWorkspace() {
 
   useEffect(() => {
     if (!history.some((item) => item.processing_status === "processing")) return undefined;
-    const timer = window.setInterval(() => void reloadHistory(), 3000);
+    const timer = window.setInterval(
+      () => void reloadHistory(undefined, { background: true }),
+      3000,
+    );
     return () => window.clearInterval(timer);
   }, [history, reloadHistory]);
 
@@ -864,31 +872,49 @@ export function MeetingWorkspace() {
     }
   }
 
-  /** Sau tạo/join → hàng chờ (preview mic/cam), chưa vào phòng thật. */
-  function goToPrejoin(detail: MeetingDetail) {
-    leftSessionRef.current = false;
-    setPendingMeeting(detail);
-    setPhase("prejoin");
-    setChatOpen(false);
-    setElapsed(0);
-    void startLocalMedia();
-  }
-
-  /** Từ hàng chờ bấm OK → vào phòng + bật LiveKit. */
-  async function confirmEnterMeeting() {
-    if (!pendingMeeting || !user?.id) return;
-    const detail = pendingMeeting;
-    // Áp mic/cam prejoin lên track trước khi publish LiveKit
-    localStream?.getAudioTracks().forEach((track) => { track.enabled = !isMuted; });
-    localStream?.getVideoTracks().forEach((track) => { track.enabled = !isCamOff; });
+  async function enterMeeting(
+    detail: MeetingDetail,
+    stream: MediaStream | null,
+    muted: boolean,
+    camOff: boolean,
+  ) {
+    if (!user?.id) return;
+    stream?.getAudioTracks().forEach((track) => { track.enabled = !muted; });
+    stream?.getVideoTracks().forEach((track) => { track.enabled = !camOff; });
     setInCallIds(new Set([String(user.id)]));
     setMeeting(detail);
     setPendingMeeting(null);
     setPhase("meeting");
     setElapsed(0);
     try {
-      await api.updateMeetingMedia(detail.id, { is_muted: isMuted, is_camera_off: isCamOff });
+      await api.updateMeetingMedia(detail.id, {
+        is_muted: muted,
+        is_camera_off: camOff,
+      });
     } catch { /* ignore */ }
+  }
+
+  /** Sau tạo/join → hàng chờ; lời mời đã đồng ý thì vào thẳng sau khi xin quyền thiết bị. */
+  function goToPrejoin(
+    detail: MeetingDetail,
+    options: { autoEnter?: boolean } = {},
+  ) {
+    leftSessionRef.current = false;
+    setPendingMeeting(detail);
+    setPhase("prejoin");
+    setChatOpen(false);
+    setElapsed(0);
+    void startLocalMedia().then((stream) => {
+      if (!options.autoEnter) return;
+      const mediaUnavailable = stream === null;
+      void enterMeeting(detail, stream, mediaUnavailable, mediaUnavailable);
+    });
+  }
+
+  /** Từ hàng chờ bấm OK → vào phòng + bật LiveKit. */
+  async function confirmEnterMeeting() {
+    if (!pendingMeeting || !user?.id) return;
+    await enterMeeting(pendingMeeting, localStream, isMuted, isCamOff);
   }
 
   /** Hủy hàng chờ: rời phòng đã tạo/join, về lobby. */
@@ -928,20 +954,24 @@ export function MeetingWorkspace() {
     }
   }
 
-  async function handleJoin() {
+  async function handleJoin(
+    roomName?: string,
+    options: { autoEnter?: boolean } = {},
+  ) {
     if (busy) return;
-    if (!joinCode.trim()) {
+    const normalizedRoomName = (roomName ?? joinCode).trim().toUpperCase();
+    if (!normalizedRoomName) {
       thongBaoLoi("Vui lòng nhập mã phòng");
       return;
     }
     setBusy(true);
     try {
       const detail = await api.joinMeeting({
-        room_name: joinCode.trim().toUpperCase(),
+        room_name: normalizedRoomName,
         password: joinPass.trim() || undefined,
       });
       setBusy(false);
-      goToPrejoin(detail);
+      goToPrejoin(detail, options);
     } catch (error) {
       thongBaoLoi(error instanceof ApiError ? error.message : "Không tham gia được phòng");
       setBusy(false);
@@ -949,11 +979,16 @@ export function MeetingWorkspace() {
   }
 
   useEffect(() => {
-    if (searchParams.get("invite") !== "1" || !joinCode.trim()) return;
-    void handleJoin();
+    const inviteId = searchParams.get("invite");
+    const invitedRoomName = searchParams.get("join")?.trim() ?? "";
+    if (!inviteId || !invitedRoomName || handledInviteIdRef.current === inviteId) return;
+    handledInviteIdRef.current = inviteId;
+    setTab("join");
+    setJoinCode(invitedRoomName);
+    void handleJoin(invitedRoomName, { autoEnter: true });
     // Chỉ auto-join sau khi người dùng chủ động chấp nhận lời mời từ chuông thông báo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [searchParams]);
 
   async function toggleMute() {
     const next = !isMuted;

@@ -3,7 +3,18 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, Uuid, false
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.db.enums import MeetingStatus, pg_enum
@@ -65,6 +76,28 @@ class MeetingParticipant(Base):
     )
 
     meeting: Mapped["Meeting"] = relationship(back_populates="participants")
+
+
+class MeetingInvite(CreatedAtMixin, Base):
+    """Lời mời trong ứng dụng, hiển thị tại chuông của tài khoản nhận."""
+
+    __tablename__ = "meeting_invites"
+    __table_args__ = (
+        UniqueConstraint("meeting_id", "email", name="uq_meeting_invites_meeting_email"),
+        Index("ix_meeting_invites_email_created", "email", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    meeting_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid, ForeignKey("meetings.id", ondelete="CASCADE"), nullable=False
+    )
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    invited_by: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    person_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("persons.id", ondelete="SET NULL"), nullable=True
+    )
 
 
 class MeetingNote(CreatedAtMixin, Base):

@@ -72,6 +72,9 @@ export function AppShell({
   const [acceptingInviteId, setAcceptingInviteId] = useState<string | null>(
     null,
   );
+  const [decliningInviteId, setDecliningInviteId] = useState<string | null>(
+    null,
+  );
 
   const { user, ready } = useSession();
 
@@ -155,7 +158,7 @@ export function AppShell({
 
     const timer = window.setInterval(() => {
       void loadInvites();
-    }, 10_000);
+    }, 3_000);
 
     return () => {
       active = false;
@@ -228,7 +231,7 @@ export function AppShell({
       router.push(
         `/dashboard/zoom?join=${encodeURIComponent(
           meeting.room_name,
-        )}&invite=1`,
+        )}&invite=${encodeURIComponent(invite.id)}`,
       );
     } catch (error) {
       if (error instanceof ApiError) {
@@ -236,6 +239,24 @@ export function AppShell({
       }
     } finally {
       setAcceptingInviteId(null);
+    }
+  }
+
+  async function declineMeetingInvite(invite: MeetingInvite) {
+    setDecliningInviteId(invite.id);
+    try {
+      await api.declineMeetingInvite(invite.id);
+      setMeetingInvites((items) =>
+        items.filter((item) => item.id !== invite.id),
+      );
+    } catch (error) {
+      window.alert(
+        error instanceof ApiError
+          ? error.message
+          : "Không thể từ chối lời mời lúc này.",
+      );
+    } finally {
+      setDecliningInviteId(null);
     }
   }
 
@@ -482,28 +503,39 @@ export function AppShell({
                     <div>
                       {meetingInvites.map((invite) => (
                         <article key={invite.id}>
-                          <div>
-                            <b>{invite.meeting_title}</b>
+                          <div className="notification-invite-copy">
+                            <b>{invite.invited_by_name} mời bạn vào cuộc họp</b>
 
                             <small>
-                              {invite.invited_by_name} mời bạn ·{" "}
-                              {invite.room_name}
+                              {invite.meeting_title} · {invite.room_name}
                             </small>
                           </div>
 
-                          <button
-                            type="button"
-                            disabled={
-                              acceptingInviteId === invite.id
-                            }
-                            onClick={() =>
-                              void acceptMeetingInvite(invite)
-                            }
-                          >
-                            {acceptingInviteId === invite.id
-                              ? "Đang vào..."
-                              : "Tham gia"}
-                          </button>
+                          <div className="notification-actions">
+                            <button
+                              type="button"
+                              className="notification-decline"
+                              disabled={
+                                acceptingInviteId === invite.id ||
+                                decliningInviteId === invite.id
+                              }
+                              onClick={() => void declineMeetingInvite(invite)}
+                            >Từ chối</button>
+                            <button
+                              type="button"
+                              disabled={
+                                acceptingInviteId === invite.id ||
+                                decliningInviteId === invite.id
+                              }
+                              onClick={() =>
+                                void acceptMeetingInvite(invite)
+                              }
+                            >
+                              {acceptingInviteId === invite.id
+                                ? "Đang vào..."
+                                : "Đồng ý"}
+                            </button>
+                          </div>
                         </article>
                       ))}
                     </div>

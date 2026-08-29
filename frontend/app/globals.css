@@ -8018,3 +8018,28 @@
 .filled-document-body.is-expanded .minutes-preview-page {
   max-height: 78vh;
 }
+
+/* Lời mời họp: nội dung rõ người mời/cuộc họp, hai quyết định nằm cùng một hàng. */
+.notification-popup article .notification-invite-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.notification-popup article .notification-invite-copy b,
+.notification-popup article .notification-invite-copy small {
+  white-space: normal;
+  line-height: 1.4;
+}
+
+.notification-popup article .notification-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row;
+  gap: 0.4rem;
+}
+
+.notification-popup article .notification-actions .notification-decline {
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+}
