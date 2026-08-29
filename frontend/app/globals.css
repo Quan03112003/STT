@@ -3789,16 +3789,21 @@
   background:#fbe9e9;
 }
 
-.tx-seg-row.tx-seg-needs-review.tx-seg-nang textarea{
+.tx-seg-row.tx-seg-needs-review.tx-seg-nang textarea,
+.tx-seg-row.tx-seg-needs-review.tx-seg-nang .tx-tung-tu-sua-truc-tiep{
   border-color:#e9b8b8;
 }
 
-/* Dòng chỉ-đọc tô đỏ đúng chữ máy nghe sai, nằm TRÊN ô sửa. Xem ghi chú ở `DongTungTu`
-   về lý do không tô thẳng trong textarea. */
+/* Vùng vừa tô chữ cần chú ý, vừa cho sửa trực tiếp. */
 .tx-tung-tu{
   margin:0 0 .4rem;
   padding:.45rem .6rem;
   border-radius:8px;
+  background:transparent;
+  border:0;
+}
+
+.tx-tung-tu.co-canh-bao{
   background:#fdf2f2;
   border:1px solid #f3dada;
 }
@@ -3819,6 +3824,36 @@
   color:#5c5668;
   font-size:.78rem;
   line-height:1.7;
+}
+
+.tx-tung-tu-sua-truc-tiep{
+  min-height:2.4rem;
+  padding:.55rem .7rem;
+  border:1px solid #e2dcf3;
+  border-radius:10px;
+  background:#fff;
+  color:#2c2838;
+  font-size:.84rem;
+  line-height:1.45;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  cursor:text;
+}
+
+.tx-tung-tu-sua-truc-tiep:focus{
+  outline:none;
+  border-color:#b7a8f0;
+  box-shadow:0 0 0 3px rgba(109,94,252,.12);
+}
+
+.tx-tung-tu-sua-truc-tiep[aria-disabled="true"]{
+  opacity:.65;
+  cursor:not-allowed;
+}
+
+.tx-tung-tu-sua-truc-tiep .tx-tu-te,
+.tx-tung-tu-sua-truc-tiep .tx-tu-sua{
+  margin:0;
 }
 
 /* Chữ máy nghe sai. Là <button> chứ không <span>: bấm vào nghe lại đúng chữ đó, nên phải

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { apiErrorFromResponse } from "../lib/apiError.ts";
+import { apiErrorFromResponse, errorMessageFromUnknown } from "../lib/apiError.ts";
 import {
   NGUONG_TIN_CAY_MAC_DINH,
   chamTungTu,
@@ -32,6 +32,39 @@ test("ApiError preserves the backend error code", async () => {
 
   assert.equal(error.status, 409);
   assert.equal(error.code, "stt_confidence_unavailable");
+});
+
+
+test("FastAPI validation arrays become readable messages, never [object Object]", async () => {
+  const response = new Response(
+    JSON.stringify({
+      detail: [
+        {
+          type: "string_too_long",
+          loc: ["body", "segments", 0, "text"],
+          msg: "String should have at most 5000 characters",
+          input: "very long transcript",
+        },
+      ],
+    }),
+    {
+      status: 422,
+      headers: { "Content-Type": "application/json" },
+    },
+  );
+
+  const error = await apiErrorFromResponse(response);
+
+  assert.equal(error.message, "segments.0.text: String should have at most 5000 characters");
+  assert.doesNotMatch(error.message, /\[object Object\]/u);
+});
+
+
+test("shared error formatting handles strings, message objects, Error, and unknown values", () => {
+  assert.equal(errorMessageFromUnknown("Lỗi văn bản"), "Lỗi văn bản");
+  assert.equal(errorMessageFromUnknown({ message: "Không thể lưu" }), "Không thể lưu");
+  assert.equal(errorMessageFromUnknown(new Error("Mất kết nối")), "Mất kết nối");
+  assert.equal(errorMessageFromUnknown({ reason: { nested: true } }), "Đã xảy ra lỗi không xác định");
 });
 
 

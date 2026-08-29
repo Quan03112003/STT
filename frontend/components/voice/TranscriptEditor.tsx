@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import type { ReactNode } from "react";
+
 import { Icon } from "@/components/ui/Icon";
 import { ApiError, api } from "@/lib/api";
 import {
@@ -54,10 +56,9 @@ function chuanHoaNhan(label: string): string {
  *   ĐỎ   — bản thô nghe không chắc và Curator KHÔNG sửa.
  *   VÀNG — Curator (DeepSeek) đã sửa chữ này từ bản PhoWhisper thô.
  *
- * Đặt NGOÀI `<textarea>` chứ không tô bên trong: textarea chỉ chứa text thuần, không nhận
- * thẻ màu. Cách thường dùng là chồng một lớp tô màu phía sau textarea trong suốt — nhưng
- * chỉ cần lệch một pixel font/line-height là chữ và màu rời nhau. Ở đây hiển thị một dòng
- * chỉ-đọc phía trên ô sửa: người dùng nhìn thấy ngay chỗ cần chú ý, rồi sửa ở ô bên dưới.
+ * Đây cũng chính là vùng sửa. Dùng `contentEditable` để giữ được màu từng chữ mà không cần
+ * chồng hai lớp text (rất dễ lệch font/line-height), đồng thời người dùng không phải cuộn
+ * xuống một textarea khác mới sửa được.
  *
  * Bấm vào một chữ ĐỎ hoặc VÀNG để nghe lại đúng khúc audio GỐC của nó. Mốc thời gian của
  * chữ vàng là hợp mốc các từ thô mà nó thay thế ("memory" <- "me mô ri"), do backend căn
@@ -65,23 +66,68 @@ function chuanHoaNhan(label: string): string {
  */
 function DongTungTu({
   segment,
+  text,
   nguong,
   onNgheTu,
+  onSuaText,
+  disabled,
 }: {
   segment: TranscriptSegmentItem;
+  text: string;
   nguong: number;
   onNgheTu: (batDauMs: number, ketMs: number) => void;
+  onSuaText: (text: string) => void;
+  disabled: boolean;
 }) {
   const chu = buildChuHienThi(segment, nguong);
   const boTay = laDoanCuratorBoTay(segment);
+  const daNhapRef = useRef(false);
+  // Nếu component được mount lại sau khi đoạn đã sửa, không gán màu/mốc audio cũ vào chữ
+  // mới. Trong lần mount hiện tại, React giữ nguyên DOM contentEditable để con trỏ không
+  // nhảy về đầu sau mỗi lần nhập.
+  const coTheToMauRef = useRef(text === segment.text);
 
   const { do: soDo, vang: soVang } = demChuTheoMau(chu);
-  // Đoạn Curator bó tay vẫn phải hiện nhãn kể cả khi không có chữ nào tô được — đó chính
-  // là ca không có dữ liệu từng từ, và cũng là ca đáng ngờ nhất.
-  if (soDo === 0 && soVang === 0 && !boTay) return null;
+
+  const noiDung: ReactNode[] = [];
+  let conTro = 0;
+  let khopDuocTungChu = coTheToMauRef.current && chu.length > 0;
+  if (khopDuocTungChu) {
+    for (const t of chu) {
+      const viTri = segment.text.indexOf(t.text, conTro);
+      if (viTri < conTro) {
+        khopDuocTungChu = false;
+        break;
+      }
+      if (viTri > conTro) noiDung.push(segment.text.slice(conTro, viTri));
+      noiDung.push(
+        <span
+          key={t.key}
+          className={
+            t.status === "yellow"
+              ? "tx-tu-sua"
+              : t.status === "red"
+                ? "tx-tu-te"
+                : "tx-tu-thuong"
+          }
+          title={t.status === "normal" ? "Sửa trực tiếp" : `${chuThichChu(t)}; sửa trực tiếp`}
+          onClick={t.status === "normal" ? undefined : () => onNgheTu(
+            t.start_ms ?? segment.start_ms,
+            t.end_ms ?? segment.end_ms,
+          )}
+        >
+          {t.text}
+        </span>,
+      );
+      conTro = viTri + t.text.length;
+    }
+    if (khopDuocTungChu && conTro < segment.text.length) {
+      noiDung.push(segment.text.slice(conTro));
+    }
+  }
 
   return (
-    <div className="tx-tung-tu">
+    <div className={`tx-tung-tu${soDo > 0 || soVang > 0 || boTay ? " co-canh-bao" : ""}`}>
       {boTay && (
         <span
           className="tx-tung-tu-nhan"
@@ -94,26 +140,25 @@ function DongTungTu({
       {soVang > 0 && (
         <span className="tx-tung-tu-nhan tx-tung-tu-nhan-sua">{soVang} chữ AI đã sửa</span>
       )}
-      <p className="tx-tung-tu-cau">
-        {chu.map((t) => (
-          t.status === "normal"
-            ? <span key={t.key}>{t.text} </span>
-            : (
-                <button
-                  key={t.key}
-                  type="button"
-                  className={t.status === "yellow" ? "tx-tu-sua" : "tx-tu-te"}
-                  title={chuThichChu(t)}
-                  onClick={() => onNgheTu(
-                    t.start_ms ?? segment.start_ms,
-                    t.end_ms ?? segment.end_ms,
-                  )}
-                >
-                  {t.text}
-                </button>
-              )
-        ))}
-      </p>
+      <div
+        className="tx-tung-tu-cau tx-tung-tu-sua-truc-tiep"
+        contentEditable={!disabled}
+        suppressContentEditableWarning
+        role="textbox"
+        aria-label="Sửa nội dung đoạn transcript"
+        aria-multiline="true"
+        aria-disabled={disabled}
+        onInput={() => {
+          daNhapRef.current = true;
+        }}
+        onBlur={(event) => {
+          if (!daNhapRef.current) return;
+          daNhapRef.current = false;
+          onSuaText(event.currentTarget.innerText.replaceAll("\u00a0", " "));
+        }}
+      >
+        {khopDuocTungChu ? noiDung : text}
+      </div>
     </div>
   );
 }
@@ -579,8 +624,11 @@ export function TranscriptEditor({
         {soDoanCanXemLai > 0 && (
           <p className="tx-review-hint">
             <Icon name="bell" size={13} />
-            Các đoạn viền vàng có độ tin cậy thấp — nghe lại và sửa nếu sai.
-            Sửa xong đoạn nào là đoạn đó tự được xác nhận.
+            <span>
+              <strong>Viền vàng:</strong> nội dung đã được AI chỉnh sửa.{" "}
+              <strong>Màu đỏ:</strong> nội dung có độ tin cậy thấp — hãy nghe lại và sửa nếu cần.
+              {" "}Sau khi bạn chỉnh sửa, đoạn sẽ được xác nhận.
+            </span>
           </p>
         )}
 
@@ -623,22 +671,14 @@ export function TranscriptEditor({
                     {who ? <span className="tx-seg-who">{who}</span> : null}
                     <BadgeDoTinCay segment={s} nguong={nguong} />
                   </div>
-                  {/* Có `curator_spans` (đã qua Curator) thì tô theo đó; job cũ chỉ có
-                      `words` vẫn chạy đúng đường hiển thị cũ. */}
-                  {((s.curator_spans && s.curator_spans.length > 0)
-                    || (s.words && s.words.length > 0)) && (
-                    <DongTungTu
-                      segment={s}
-                      nguong={nguong}
-                      onNgheTu={(bd, kt) => ngheChu(s, bd, kt)}
-                    />
-                  )}
-                  <textarea
-                    value={texts[s.id] ?? s.text}
-                    onChange={(e) =>
-                      setTexts((p) => ({ ...p, [s.id]: e.target.value }))
+                  <DongTungTu
+                    segment={s}
+                    text={texts[s.id] ?? s.text}
+                    nguong={nguong}
+                    onNgheTu={(bd, kt) => ngheChu(s, bd, kt)}
+                    onSuaText={(text) =>
+                      setTexts((p) => ({ ...p, [s.id]: text }))
                     }
-                    rows={Math.max(2, Math.ceil((texts[s.id] ?? s.text).length / 72))}
                     disabled={saving}
                   />
                 </div>

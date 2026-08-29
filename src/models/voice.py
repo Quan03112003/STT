@@ -365,7 +365,10 @@ class SegmentTextEdit(BaseModel):
     """Một dòng transcript người dùng sửa lại nội dung."""
 
     id: uuid.UUID
-    text: str = Field(..., max_length=5000)
+    # Một turn diarization hiện có thể chứa 1.500–1.600 từ. Cả `text_raw` lẫn
+    # `text_cleaned` đều là SQLAlchemy `Text`, nên giới hạn 5.000 ký tự ở riêng request
+    # sửa tay đã từ chối dữ liệu hợp lệ mà DB vốn lưu được.
+    text: str
 
 
 class TranscriptEditRequest(BaseModel):
