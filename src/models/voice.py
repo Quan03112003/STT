@@ -272,6 +272,14 @@ class TranscriptSegmentItem(BaseModel):
             "nguyên đường hiển thị cũ (tô đỏ theo `words`)."
         ),
     )
+    curator_unresolved: bool = Field(
+        default=False,
+        description=(
+            "True = router đã gửi đoạn này sang DeepSeek nhưng nó KHÔNG sửa được gì "
+            "(hoặc guard từ chối). Rủi ro còn nguyên → màn duyệt tô ĐỎ. Khác với "
+            "'chưa bao giờ được xét' (không có provenance)."
+        ),
+    )
 
 
 class PersonCandidateItem(BaseModel):

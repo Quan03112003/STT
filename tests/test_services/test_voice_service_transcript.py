@@ -361,3 +361,34 @@ def test_luu_sua_tay_ghi_tac_gia_la_human(db_session):
     assert seg.text_cleaned == "em đang dùng bộ nhớ cho tác tử"
     assert seg.text_cleaned_by == "human", "Curator không được nhận công của người dùng"
     assert seg.text_raw == "em đang dùng me mô ri cho ai dần", "bản thô bất khả xâm phạm"
+
+
+def test_deepseek_khong_sua_duoc_thi_bao_do_chu_khong_im_lang(db_session):
+    """Đã qua router + DeepSeek nhưng chữ y nguyên -> `curator_unresolved` bật (tô ĐỎ)."""
+    user = _user(db_session, "unresolved@example.com")
+    job = _job(db_session, user)
+    seg = _segment_curator(db_session, job)
+    seg.text_cleaned = seg.text_raw          # DeepSeek trả về y nguyên
+    seg.text_cleaned_by = "curator"
+    db_session.commit()
+
+    item = voice_service.get_transcript(db_session, user.id, job.id).segments[0]
+
+    assert item.curator_unresolved is True, "rủi ro chưa xử lý phải nhìn thấy được"
+    assert item.curator_called is False, "không sửa gì thì không phải 'Curator đã sửa'"
+    assert item.curator_spans is None, "không có gì đổi thì không có span vàng"
+
+
+def test_doan_duoi_nguong_khong_bi_bao_do_oan(db_session):
+    """Chưa từng qua router (provenance NULL) KHÁC với 'đã qua mà bó tay'."""
+    user = _user(db_session, "notrouted@example.com")
+    job = _job(db_session, user)
+    seg = _segment_curator(db_session, job)
+    seg.text_cleaned = None
+    seg.text_cleaned_by = None
+    db_session.commit()
+
+    item = voice_service.get_transcript(db_session, user.id, job.id).segments[0]
+
+    assert item.curator_unresolved is False
+    assert item.curator_called is False

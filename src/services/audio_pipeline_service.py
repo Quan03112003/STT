@@ -178,13 +178,6 @@ def transcribe_job(job_id: uuid.UUID, run_id: uuid.UUID | None = None) -> None:
 def _transcribe(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> None:
     if run_id is not None:
         operation_service.check_active(run_id)
-
-    # Hâm Risk Assessor NGAY TẠI ĐÂY và không sớm hơn. Đây là thân job RQ — tới dòng này thì
-    # lượt nhận dạng đã thực sự bắt đầu chạy, nên chắc chắn vài phút nữa sẽ cần chấm rủi ro.
-    # Job xếp hàng rồi bị huỷ trước khi chạy sẽ KHÔNG bao giờ tới đây, tức không đốt GPU.
-    # Chạy nền, song song với PhoWhisper + diarization bên dưới, nên ~30s nạp model 3B nằm
-    # ngoài đường chờ của người dùng. Một lần cho mỗi run_id (xem `prewarm_risk_assessor`).
-    prewarm_risk_assessor(str(run_id or job.id))
     # Retranscription deletes old segments, but the confirmed Person profiles are long-lived.
     # Carry their IDs across this brief delete/recreate window so the new diarization labels can
     # be suggested against the same people instead of losing the only ownership anchor.
@@ -507,6 +500,19 @@ def summarize_job(job_id: uuid.UUID, run_id: uuid.UUID | None = None) -> None:
 def _summarize(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> None:
     if run_id is not None:
         operation_service.check_active(run_id)
+    # Hâm Risk Assessor ở ĐÂY, không phải ở bước nhận dạng.
+    #
+    # Với file upload, Curator (và do đó router) KHÔNG chạy trong `transcribe_job` — nó chạy
+    # trong chính job tóm tắt này. Đặt prewarm ở `_transcribe` như bản trước là sai: người
+    # dùng chuyển văn bản xong thường ngồi đọc vài phút rồi mới bấm tóm tắt, mà container
+    # Modal có `scaledown_window=300` — hâm xong nó nguội lại trước khi tới lượt dùng, vừa
+    # phí GPU vừa vẫn phải chịu đủ ~30s cold start. Ở đây thì phần nạp model chạy song song
+    # với việc dựng transcript + các lượt LLM của Analyst phía sau.
+    #
+    # (Nhánh cuộc họp khác: Curator chạy ngay trong job finalize, nên prewarm nằm đúng chỗ
+    # ở `meeting_transcript_service.run_retranscribe_meeting_job`.)
+    prewarm_risk_assessor(str(run_id or job.id))
+
     tr, id_theo_ma = _transcript_tu_db(db, job)
     if not tr.segments:
         raise RuntimeError("Chưa có transcript — cần chạy voice-to-text trước khi tóm tắt")
@@ -563,7 +569,14 @@ def _ghi_text_cleaned(db: Session, tr: Transcript, id_theo_ma: dict[str, uuid.UU
     so_ghi = 0
     for seg in tr.segments:
         sach = (seg.text_cleaned or "").strip()
-        if not sach or sach == (seg.text_raw or "").strip():
+        if not sach:
+            continue
+        # Đoạn ĐÃ qua router sang DeepSeek nhưng bản trả về y hệt bản thô (hoặc guard từ
+        # chối) vẫn phải ghi xuống, dù không có chữ nào đổi. Bỏ qua như trước thì đoạn đó
+        # trông y hệt đoạn CHƯA BAO GIỜ được xét — mất hẳn thông tin "đã trả tiền cho một
+        # lượt DeepSeek mà rủi ro vẫn còn", tức là mất luôn màu ĐỎ của nó trên màn duyệt.
+        da_qua_curator = seg.curator_status in ("cleaned", "raw_fallback")
+        if sach == (seg.text_raw or "").strip() and not da_qua_curator:
             continue
         row_id = id_theo_ma.get(seg.id)
         if row_id is None:
@@ -575,7 +588,8 @@ def _ghi_text_cleaned(db: Session, tr: Transcript, id_theo_ma: dict[str, uuid.UU
         # Ghi rõ TÁC GIẢ. Thiếu dòng này thì bản sạch của Curator và bản người dùng tự gõ
         # trông y hệt nhau ở tầng dưới, và UI sẽ tô vàng cả hai thành "Curator sửa".
         row.text_cleaned_by = TEXT_CLEANED_BY_CURATOR
-        so_ghi += 1
+        if sach != (row.text_raw or "").strip():
+            so_ghi += 1
     db.flush()
     logger.info("Ghi text_cleaned | %d/%d đoạn được Curator sửa", so_ghi, len(tr.segments))
 

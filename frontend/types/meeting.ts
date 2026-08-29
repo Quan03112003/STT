@@ -112,6 +112,11 @@ export type MeetingTranscriptSegment = {
   /** True = AI Curator đã đổi nội dung đoạn này (KHÔNG bật cho bản người dùng sửa tay). */
   curator_called?: boolean;
   curator_spans?: CuratorSpan[] | null;
+  /**
+   * True = router đã gửi đoạn này sang DeepSeek nhưng nó KHÔNG sửa được gì.
+   * Rủi ro còn nguyên -> tô ĐỎ. Khác với "chưa bao giờ được xét" (không có provenance).
+   */
+  curator_unresolved?: boolean;
 };
 
 export type MeetingTranscriptBlock = {

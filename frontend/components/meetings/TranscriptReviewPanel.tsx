@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
-import { buildChuHienThi, chuThichChu, demChuTheoMau } from "@/lib/curatorSpans";
+import {
+  buildChuHienThi,
+  chuThichChu,
+  demChuTheoMau,
+  laDoanCuratorBoTay,
+} from "@/lib/curatorSpans";
 import { NGUONG_TIN_CAY_MAC_DINH, reviewAudioWindow } from "@/lib/hitlUi";
 import { reviewMeetingTranscript } from "@/lib/meetingSecurityApi";
 import { SafeText } from "@/lib/safeText";
@@ -169,7 +174,8 @@ export function TranscriptReviewPanel({ meetingId }: { meetingId: string }) {
       <ul className="transcript-review-list">
         {rows.map((row, index) => {
           const chu = buildChuHienThi(row, nguong);
-          const coMau = chu.some((c) => c.status !== "normal");
+          const boTay = laDoanCuratorBoTay(row);
+          const coMau = chu.some((c) => c.status !== "normal") || boTay;
           const key = `seg:${row.key}`;
           return (
             <li key={row.key}>
@@ -191,6 +197,15 @@ export function TranscriptReviewPanel({ meetingId }: { meetingId: string }) {
                       <SafeText text={row.speaker_name} />
                     </span>
                   </div>
+
+                  {boTay && (
+                    <span
+                      className="tx-tung-tu-nhan"
+                      title="Router đã gửi đoạn này sang Curator nhưng AI không sửa được gì — cần người đọc lại"
+                    >
+                      Curator không sửa được
+                    </span>
+                  )}
 
                   {coMau && (
                     <p className="tx-tung-tu-cau">

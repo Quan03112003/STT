@@ -69,6 +69,21 @@ export function buildChuHienThi(
   }));
 }
 
+/**
+ * Đoạn này có phải "đã qua DeepSeek mà vẫn không sửa được" không.
+ *
+ * VÌ SAO LÀ CỜ CẢ ĐOẠN, KHÔNG PHẢI TÔ ĐỎ TỪNG CHỮ: DeepSeek không sửa gì nghĩa là ta không
+ * biết chữ NÀO sai — tô đỏ cả 40 chữ thì người duyệt lại phải dò bằng mắt đúng như khi
+ * chưa có tính năng này. Chữ nào có xác suất âm học thấp vẫn đỏ theo luật cũ; cờ này thêm
+ * một nhãn ở mức đoạn để trạng thái "rủi ro chưa ai xử lý" không bị vô hình — nhất là với
+ * đoạn không có dữ liệu từng từ để mà tô.
+ */
+export function laDoanCuratorBoTay(
+  segment: { curator_unresolved?: boolean | null },
+): boolean {
+  return segment.curator_unresolved === true;
+}
+
 export function demChuTheoMau(chu: ReadonlyArray<ChuHienThi>): { do: number; vang: number } {
   let so_do = 0;
   let so_vang = 0;

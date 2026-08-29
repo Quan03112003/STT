@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildChuHienThi, chuThichChu, demChuTheoMau } from "../lib/curatorSpans.ts";
+import {
+  buildChuHienThi,
+  chuThichChu,
+  demChuTheoMau,
+  laDoanCuratorBoTay,
+} from "../lib/curatorSpans.ts";
 import { NGUONG_TIN_CAY_MAC_DINH } from "../lib/hitlUi.ts";
 
 import type { CuratorSpan, TuTrongDoan } from "../types/voice.ts";
@@ -167,4 +172,26 @@ test("mọi chữ có màu đều bấm-nghe được (không chữ nào kẹt k
       assert.ok(Number.isFinite(c.end_ms), `thiếu end_ms: ${c.text}`);
     }
   }
+});
+
+
+test("DeepSeek bó tay -> đoạn vẫn phải báo, kể cả khi không có dữ liệu từng từ", async () => {
+  const { laDoanCuratorBoTay } = await import("../lib/curatorSpans.ts");
+
+  // Đúng ca ảnh chụp: có confidence nhưng words = null -> không tô được chữ nào.
+  const doan = { curator_spans: null, words: null, curator_unresolved: true };
+  assert.deepEqual(buildChuHienThi(doan, NGUONG), [], "không có chữ nào để tô");
+  assert.equal(laDoanCuratorBoTay(doan), true, "nhưng đoạn vẫn phải hiện nhãn đỏ");
+});
+
+
+test("đoạn chưa qua router thì không bị báo đỏ oan", () => {
+  assert.equal(laDoanCuratorBoTay({ curator_unresolved: false }), false);
+  assert.equal(laDoanCuratorBoTay({}), false, "thiếu cờ (job cũ) cũng không suy diễn");
+});
+
+
+test("DeepSeek sửa được -> vàng, không bật cờ bó tay", () => {
+  assert.equal(laDoanCuratorBoTay({ curator_unresolved: false }), false);
+  assert.equal(demChuTheoMau(buildChuHienThi({ curator_spans: SPANS, words: null }, NGUONG)).vang, 2);
 });

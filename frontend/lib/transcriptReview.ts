@@ -28,6 +28,7 @@ export type TranscriptReviewRow = {
   /** "curator" | "human" | null. Xem `curatorSpans.buildChuHienThi`. */
   text_cleaned_by: string | null;
   curator_spans: CuratorSpan[] | null;
+  curator_unresolved: boolean;
 };
 
 export type TranscriptWarning = {
@@ -119,6 +120,7 @@ export function prepareTranscriptReviewRows(transcript: MeetingTranscript): Tran
         text_display: (segment.text_cleaned || segment.text_raw) ?? "",
         text_cleaned_by: segment.text_cleaned_by ?? null,
         curator_spans: segment.curator_spans ?? null,
+        curator_unresolved: segment.curator_unresolved === true,
       };
     });
 }

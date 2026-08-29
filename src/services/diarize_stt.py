@@ -100,6 +100,32 @@ def _nearest_speaker(t: float, diar_segs: list[DiarizationSegment]) -> str:
     return best.speaker
 
 
+def _tu_trong_turn(words: list[TimedWord]) -> list[dict] | None:
+    """Danh sách từ kèm mốc + xác suất, đúng hình dạng `transcript_segments.words`.
+
+    VÌ SAO PHẢI GIỮ LẠI: `_do_tin_cay_toi_thieu` bên dưới đã duyệt qua đúng các từ này để
+    lấy `min(confidence)` rồi VỨT danh sách đi — turn giữ được con số 0.27 nhưng mất sạch
+    thông tin từ nào tạo ra con số đó. Hệ quả đo được trên màn duyệt: đoạn hiện badge "27%"
+    và viền đỏ (đọc từ `confidence`) nhưng KHÔNG tô đỏ được chữ nào (đọc từ `words`), nên
+    người duyệt vẫn phải dò cả đoạn bằng mắt — đúng thứ tính năng tô-đỏ-từng-chữ sinh ra
+    để bỏ đi.
+
+    Mốc thời gian đổi sang ms tuyệt đối theo file gốc, khớp `TuTrongDoan` mà FE dùng để tua
+    audio. `p=None` giữ nguyên, KHÔNG suy thành 0.0: không đo được khác với "chắc chắn sai".
+    """
+    if not words:
+        return None
+    return [
+        {
+            "text": w.text,
+            "start_ms": max(0, round(w.start * 1000)),
+            "end_ms": max(0, round(w.end * 1000)),
+            "p": w.confidence,
+        }
+        for w in words
+    ]
+
+
 def _do_tin_cay_toi_thieu(words: list[TimedWord]) -> float | None:
     """Nhỏ nhất trong các `word.confidence` đã gộp vào 1 turn — None nếu không từ nào có."""
     xac_suat = [w.confidence for w in words if w.confidence is not None]
@@ -146,6 +172,7 @@ def _assign_words_to_turns(
                     start=t0,
                     duration=max(0.0, t1 - t0),
                     confidence=_do_tin_cay_toi_thieu(buf),
+                    words=_tu_trong_turn(buf),
                 )
             )
         cur_sp = sp
@@ -161,6 +188,7 @@ def _assign_words_to_turns(
                 start=t0,
                 duration=max(0.0, t1 - t0),
                 confidence=_do_tin_cay_toi_thieu(buf),
+                words=_tu_trong_turn(buf),
             )
         )
     return turns

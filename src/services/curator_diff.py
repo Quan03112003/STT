@@ -171,3 +171,26 @@ def is_curator_authored(
     """
     sach = (text_cleaned or "").strip()
     return bool(sach and text_cleaned_by == "curator" and sach != (text_raw or "").strip())
+
+
+def is_curator_unresolved(
+    text_raw: str | None, text_cleaned: str | None, text_cleaned_by: str | None
+) -> bool:
+    """Router ĐÃ gửi đoạn này sang DeepSeek, nhưng DeepSeek KHÔNG sửa được gì.
+
+    Ba trạng thái được mã hoá bằng đúng hai cột đã có, không cần thêm cột nào:
+
+        text_cleaned_by IS NULL          -> chưa qua router / không rõ  -> không tô
+        'curator' + cleaned != raw       -> DeepSeek đã sửa             -> VÀNG
+        'curator' + cleaned == raw       -> DeepSeek không sửa được     -> ĐỎ
+        'human'                          -> người dùng tự sửa           -> không tô
+
+    Ý nghĩa của trạng thái thứ ba: Risk Assessor đã chấm đoạn này là RỦI RO (P >= 0.29) và
+    ta đã trả tiền cho một lượt DeepSeek, nhưng nó trả về y nguyên bản thô — hoặc guard đã
+    từ chối bản nó trả về. Rủi ro vẫn còn nguyên và KHÔNG ai xử lý, nên đây chính là chỗ
+    cần con người nhìn vào. Khác hẳn "chưa bao giờ được xét tới" (NULL), và đó là lý do
+    hai ca này phải phân biệt được.
+    """
+    if text_cleaned_by != "curator":
+        return False
+    return (text_cleaned or "").strip() == (text_raw or "").strip()

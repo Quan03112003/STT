@@ -208,6 +208,10 @@ class MeetingTranscriptSegmentOut(BaseModel):
         default=None,
         description="Xuất xứ từng chữ; chỉ có khi tác giả bản sạch là Curator.",
     )
+    curator_unresolved: bool = Field(
+        default=False,
+        description="True = đã qua DeepSeek nhưng không sửa được gì → tô ĐỎ.",
+    )
 
 
 class MeetingTranscriptBlock(BaseModel):

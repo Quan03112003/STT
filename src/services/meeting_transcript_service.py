@@ -23,7 +23,11 @@ from src.models.meeting import (
 )
 from src.models.operation import OperationSourceType, OperationStatus, OperationType
 from src.services import meeting_service, operation_service
-from src.services.curator_diff import build_correction_spans, is_curator_authored
+from src.services.curator_diff import (
+    build_correction_spans,
+    is_curator_authored,
+    is_curator_unresolved,
+)
 from src.services.risk_assessor_router import prewarm_risk_assessor
 
 logger = get_logger(__name__)
@@ -152,7 +156,12 @@ def _group_blocks(
                 # DÙNG CHUNG hàm căn với màn file MP3 (`voice_service.get_transcript`) —
                 # hai màn duyệt phải cho ra cùng một tập span cho cùng một đoạn, nếu không
                 # "vàng" lại có hai nghĩa khác nhau tuỳ người dùng đang đứng ở màn nào.
-                curator_called=is_curator_authored(row.text_raw, row.text_cleaned, row.text_cleaned_by),
+                curator_called=is_curator_authored(
+                    row.text_raw, row.text_cleaned, row.text_cleaned_by
+                ),
+                curator_unresolved=is_curator_unresolved(
+                    row.text_raw, row.text_cleaned, row.text_cleaned_by
+                ),
                 curator_spans=(
                     build_correction_spans(
                         row.text_raw or "",

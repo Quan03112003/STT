@@ -65,9 +65,11 @@ def _curate_meeting_transcript(meeting_id: uuid.UUID) -> None:
             if segment.curator_status == "preserved":
                 continue  # bản đã chốt (Curator lần trước / người dùng sửa tay) — không đụng
             row.text_cleaned = (segment.text_cleaned or segment.text_raw or "").strip() or None
-            # Chỉ ghi tác giả "curator" khi Curator THẬT SỰ đổi chữ. Đoạn rơi về text_raw
-            # không có chỉnh sửa nào của AI, gắn nhãn curator vào đó là nói dối UI.
-            if row.text_cleaned and row.text_cleaned != (row.text_raw or "").strip():
+            # Đóng dấu "curator" cho MỌI đoạn đã thật sự qua DeepSeek, kể cả khi nó không
+            # sửa được gì — bản sạch giống hệt bản thô là tín hiệu ĐỎ "rủi ro chưa xử lý",
+            # không phải tín hiệu "chưa xét tới". Đoạn dưới ngưỡng router không bao giờ tới
+            # đây với status này nên không bị gắn nhãn oan.
+            if row.text_cleaned and segment.curator_status in ("cleaned", "raw_fallback"):
                 row.text_cleaned_by = TEXT_CLEANED_BY_CURATOR
         db.commit()
         logger.info("Curator nền hoàn tất meeting=%s segments=%d", meeting_id, len(rows))

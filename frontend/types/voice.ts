@@ -127,6 +127,11 @@ export interface TranscriptSegmentItem {
    * FE giữ nguyên đường hiển thị cũ (tô đỏ theo `words`).
    */
   curator_spans?: CuratorSpan[] | null;
+  /**
+   * True = router đã gửi đoạn này sang DeepSeek nhưng nó KHÔNG sửa được gì.
+   * Rủi ro còn nguyên -> tô ĐỎ. Khác với "chưa bao giờ được xét" (không có provenance).
+   */
+  curator_unresolved?: boolean;
 }
 
 

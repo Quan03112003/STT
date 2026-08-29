@@ -45,7 +45,11 @@ from src.models.voice import (
 from src.models.operation import OperationSourceType
 from src.queue import get_redis
 from src.services import job_progress
-from src.services.curator_diff import build_correction_spans, is_curator_authored
+from src.services.curator_diff import (
+    build_correction_spans,
+    is_curator_authored,
+    is_curator_unresolved,
+)
 from src.services.job_status_service import doi_chieu_voi_rq
 from src.services.storage_service import (
     StorageError,
@@ -442,6 +446,9 @@ def get_transcript(
             # dùng tự gõ cũng khác raw; provenance là thứ duy nhất tách được hai ca đó.
             # NULL (dòng lịch sử, không rõ tác giả) -> không tô vàng, chỉ hiển thị bình thường.
             curator_called=_do_curator_viet(row),
+            curator_unresolved=is_curator_unresolved(
+                row.text_raw, row.text_cleaned, row.text_cleaned_by
+            ),
             text_cleaned_by=row.text_cleaned_by,
             curator_spans=(
                 build_correction_spans(

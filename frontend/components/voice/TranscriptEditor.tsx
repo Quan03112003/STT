@@ -8,6 +8,7 @@ import {
   buildChuHienThi,
   chuThichChu,
   demChuTheoMau,
+  laDoanCuratorBoTay,
 } from "@/lib/curatorSpans";
 import {
   NGUONG_TIN_CAY_MAC_DINH,
@@ -70,13 +71,23 @@ function DongTungTu({
   onNgheTu: (batDauMs: number, ketMs: number) => void;
 }) {
   const chu = buildChuHienThi(segment, nguong);
-  if (chu.length === 0) return null;
+  const boTay = laDoanCuratorBoTay(segment);
 
   const { do: soDo, vang: soVang } = demChuTheoMau(chu);
-  if (soDo === 0 && soVang === 0) return null;   // không có gì đáng chú ý thì không thêm nhiễu
+  // Đoạn Curator bó tay vẫn phải hiện nhãn kể cả khi không có chữ nào tô được — đó chính
+  // là ca không có dữ liệu từng từ, và cũng là ca đáng ngờ nhất.
+  if (soDo === 0 && soVang === 0 && !boTay) return null;
 
   return (
     <div className="tx-tung-tu">
+      {boTay && (
+        <span
+          className="tx-tung-tu-nhan"
+          title="Router đã gửi đoạn này sang Curator nhưng AI không sửa được gì — cần người đọc lại"
+        >
+          Curator không sửa được
+        </span>
+      )}
       {soDo > 0 && <span className="tx-tung-tu-nhan">{soDo} chữ cần kiểm</span>}
       {soVang > 0 && (
         <span className="tx-tung-tu-nhan tx-tung-tu-nhan-sua">{soVang} chữ AI đã sửa</span>

@@ -90,3 +90,38 @@ def test_khong_khoi_phuc_duoc_moc_tung_tu_thi_lui_ve_moc_ca_doan():
 def test_chua_co_ban_sach_thi_khong_co_span():
     assert build_correction_spans(RAW, None, WORDS) == []
     assert build_correction_spans(RAW, "", WORDS) == []
+
+
+# ---------------------------------------------------------------------------
+# Ba trạng thái mã hoá bằng hai cột: vàng / đỏ / không tô
+# ---------------------------------------------------------------------------
+
+from src.services.curator_diff import is_curator_authored, is_curator_unresolved  # noqa: E402
+
+
+def test_deepseek_sua_duoc_thi_la_vang_khong_phai_do():
+    assert is_curator_authored("me mô ri", "memory", "curator") is True
+    assert is_curator_unresolved("me mô ri", "memory", "curator") is False
+
+
+def test_deepseek_khong_sua_duoc_thi_la_do_khong_phai_vang():
+    """Đã trả tiền một lượt DeepSeek mà chữ y nguyên -> rủi ro còn nguyên -> ĐỎ."""
+    assert is_curator_unresolved("me mô ri", "me mô ri", "curator") is True
+    assert is_curator_authored("me mô ri", "me mô ri", "curator") is False
+
+
+def test_chua_qua_router_thi_khong_do_khong_vang():
+    """Khác hẳn ca trên: đoạn dưới ngưỡng chưa từng được xét, không có gì để cảnh báo."""
+    assert is_curator_unresolved("me mô ri", None, None) is False
+    assert is_curator_authored("me mô ri", None, None) is False
+
+
+def test_nguoi_dung_sua_khong_bao_gio_bi_tinh_la_curator():
+    assert is_curator_unresolved("me mô ri", "me mô ri", "human") is False
+    assert is_curator_authored("me mô ri", "bộ nhớ", "human") is False
+
+
+def test_dong_lich_su_khong_ro_tac_gia_thi_im_lang():
+    """`text_cleaned_by IS NULL` trên dòng đã cleaned -> không suy diễn theo hướng nào."""
+    assert is_curator_unresolved("a b c", "a b c", None) is False
+    assert is_curator_authored("a b c", "A b c.", None) is False
