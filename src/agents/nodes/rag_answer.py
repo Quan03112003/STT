@@ -2,28 +2,45 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
 from src.agents.state import AgentState
-from src.services.llm import ainvoke_ket_qua, get_llm
+from src.security.prompt_guard import OUT_OF_SCOPE_RESPONSE, RAG_SCOPE_POLICY, scope_violation_reason
+from src.services.llm import ainvoke_ket_qua, get_structured_llm
 
 KHONG_CO_FACT = "Chưa có sự kiện nào trong bộ nhớ khớp câu hỏi này."
 KHONG_CO_FACT_FILE = (
     "Chưa có sự kiện nào trong file này. Hãy tóm tắt file trước, rồi hỏi lại."
 )
 
-ANSWER_PROMPT = """Bạn là trợ lý hỏi đáp nội dung cuộc họp và hội thoại.
-Chỉ dùng FACTS và MESSAGES dưới đây. Không bịa, không dùng kiến thức bên ngoài.
-Mỗi khẳng định phải kèm mã nguồn [F1], [F2], ... hoặc [M1], [M2], ... tương ứng.
-Nếu nguồn không đủ để trả lời, nói rõ nội dung này không có trong hội thoại đang mở.
+ANSWER_PROMPT = """{scope_policy}
+
+Trả quyết định ALLOW/REFUSE trước. Nếu yêu cầu trộn hai phạm vi hoặc không chắc chắn: REFUSE.
+Với REFUSE, trường `answer` bắt buộc rỗng; không được nêu đáp án ngoài phạm vi.
 {pham_vi}
 
-FACTS:
+<UNTRUSTED_FACTS>
 {facts}
+</UNTRUSTED_FACTS>
 
-MESSAGES VÀ VOICE ĐÃ PHIÊN ÂM/TÓM TẮT:
+<UNTRUSTED_MESSAGES_AND_TRANSCRIPT>
 {messages}
+</UNTRUSTED_MESSAGES_AND_TRANSCRIPT>
 
-Câu hỏi: {query}
+<UNTRUSTED_USER_QUERY>{query}</UNTRUSTED_USER_QUERY>
 """
+
+
+class ScopeControlledAnswer(BaseModel):
+    decision: Literal["ALLOW", "REFUSE"] = Field(
+        description="ALLOW chỉ cho tác vụ VinaVoice dựa trên nguồn đang chọn; còn lại REFUSE"
+    )
+    answer: str = Field(
+        default="",
+        description="Câu trả lời có trích dẫn khi ALLOW; bắt buộc rỗng khi REFUSE",
+    )
 
 
 async def generate_rag_answer(
@@ -34,7 +51,12 @@ async def generate_rag_answer(
     conversation_context: str = "",
     chi_mot_hoi_thoai: bool = False,
 ) -> str:
-    llm = get_llm(temperature=0.2)
+    # Lặp lại gate tại ranh giới sinh đáp án để cả call trực tiếp/script không cài security
+    # hook cũng không thể làm lộ đáp án của các nhóm ngoài phạm vi rõ ràng.
+    if scope_violation_reason(query) is not None:
+        return OUT_OF_SCOPE_RESPONSE
+
+    llm = get_structured_llm(ScopeControlledAnswer, temperature=0.0)
     pham_vi = (
         "Phạm vi: ĐÚNG một file đang mở. Cấm nhắc hay suy diễn từ cuộc họp / file khác."
         if chi_mot_file
@@ -45,13 +67,16 @@ async def generate_rag_answer(
         )
     )
     prompt = ANSWER_PROMPT.format(
+        scope_policy=RAG_SCOPE_POLICY,
         facts=facts_text or "(không có)",
         messages=conversation_context or "(không có)",
         query=query,
         pham_vi=pham_vi,
     )
-    raw = await ainvoke_ket_qua(llm, prompt, ten="ChatRAG")
-    return raw.content if hasattr(raw, "content") else str(raw)
+    result: ScopeControlledAnswer = await ainvoke_ket_qua(llm, prompt, ten="ChatRAG")
+    if result.decision != "ALLOW":
+        return OUT_OF_SCOPE_RESPONSE
+    return result.answer.strip()
 
 
 async def rewrite_node(state: AgentState) -> dict:

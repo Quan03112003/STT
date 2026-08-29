@@ -1,0 +1,246 @@
+{
+  "metrics": {
+    "total_rows": 34,
+    "schema_valid_rows": 33,
+    "schema_valid_rate": 0.9705882352941176,
+    "is_placeholder": {
+      "tp": 29,
+      "fp": 1,
+      "fn": 4,
+      "tn": 0,
+      "accuracy": 0.8529411764705882,
+      "precision": 0.9666666666666667,
+      "recall": 0.8787878787878788,
+      "f1": 0.9206349206349207,
+      "note": "a schema-invalid row counts as a non-detection, never as a free pass"
+    },
+    "field_key": {
+      "scored_rows": 33,
+      "exact_accuracy": 0.0,
+      "in_canonical_vocabulary_rate": 0.0,
+      "macro_f1": null,
+      "macro_f1_reason": "undefined: the model emitted 0 labels inside the canonical field_key space, so every canonical class has precision 0/0",
+      "per_class": {
+        "chu_tri": {
+          "support": 3,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "chuc_vu": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "dia_diem": {
+          "support": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "don_vi": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "muc_dich_chuong_trinh": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ngay_hop": {
+          "support": 4,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ngay_thang": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "nguoi_lap_bien_ban": {
+          "support": 4,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "noi_dung_thao_luan": {
+          "support": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "so_bien_ban": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "so_luong": {
+          "support": 4,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "so_phieu_khong_tan_thanh": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ten_cong_ty": {
+          "support": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ten_du_an": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ten_hoi_dong": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "thanh_vien_tham_du": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "thanh_vien_vang_mat": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "trich_yeu": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "y_kien_thanh_vien": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "predicted_vocabulary": [
+        "case_number",
+        "company_name",
+        "date",
+        "document_number",
+        "incident_location",
+        "location",
+        "meeting_attendee_count",
+        "meeting_attendees",
+        "meeting_date",
+        "meeting_minutes_attendance",
+        "meeting_minutes_attendee",
+        "meeting_president_name",
+        "meeting_purpose",
+        "meeting_topic",
+        "number_of_participants",
+        "person_name",
+        "person_statement",
+        "project_manager",
+        "project_name",
+        "shareholder_representative",
+        "total_selected_households"
+      ]
+    },
+    "field_type": {
+      "scored_rows": 33,
+      "exact_accuracy": 0.8787878787878788,
+      "per_class": {
+        "date": {
+          "support": 5,
+          "correct": 4,
+          "accuracy": 0.8
+        },
+        "number": {
+          "support": 5,
+          "correct": 3,
+          "accuracy": 0.6
+        },
+        "text": {
+          "support": 23,
+          "correct": 22,
+          "accuracy": 0.9565217391304348
+        }
+      },
+      "predicted_distribution": {
+        "text": 24,
+        "date": 5,
+        "null": 1,
+        "number": 3
+      }
+    },
+    "person_role": {
+      "scored_rows": 9,
+      "scored_definition": "gold person_role not in {NONE, UNKNOWN, empty}",
+      "exact_accuracy": 0.0,
+      "in_canonical_vocabulary_rate": 0.3333333333333333,
+      "per_class": {
+        "DOCUMENT_AUTHOR": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "MEETING_CHAIR": {
+          "support": 3,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "MINUTES_RECORDER": {
+          "support": 3,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "PARTY_A_REPRESENTATIVE": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "PARTY_B_REPRESENTATIVE": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "predicted_vocabulary": [
+        "ATTENDEE",
+        "MEETING_ATTENDEE",
+        "MEETING_PRESIDENT",
+        "NONE",
+        "PRESIDENT",
+        "SHAREHOLDER"
+      ]
+    },
+    "fully_correct_row_rate": 0.0,
+    "fully_correct_rows": 0,
+    "fully_correct_definition": "schema_valid AND every applicable field (is_placeholder, and where applicable field_key, field_type, person_role) exactly correct under contract v1",
+    "n_gold_positive": 33,
+    "n_gold_negative": 1
+  },
+  "production_batch_behaviour": {
+    "mode": "single RPC with all rows, exactly as production calls it",
+    "succeeded": false,
+    "returned": 0,
+    "error": "TemplateParser V5 Modal failed: invalid V5 JSON at candidate[12]: '{\"is_placeholder\":true,\"field_key\":\"meeting_time\",\"semantic_group\":\"temporal_information\",\"field_type\":\"date_time\",\"person_role\":null,\"party_role\":null}'",
+    "rows_lost_to_batch_failure": 34
+  },
+  "health": {
+    "ok": true,
+    "app": "p034-templateparser-v5",
+    "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+    "adapter": "checkpoint-77",
+    "micro_batch_size": 8
+  },
+  "model_label": "Qwen3-4B-Instruct-2507 + TemplateParser V5 checkpoint-77",
+  "error_reason_histogram": {
+    "missed_placeholder": 3,
+    "out_of_contract_field_key": 33,
+    "wrong_field_type": 4,
+    "wrong_person_role": 3,
+    "out_of_contract_person_role": 6,
+    "schema_violation:invalid_json": 1,
+    "false_placeholder": 1
+  },
+  "eval_script_sha256": "b44cc48c3387b5180a01c427ca3670673bc5ca28086dafa4bc49f117afa528f4",
+  "benchmark_sha256": "7b502f20ef9f17d6a146a6bc3b1533a5b190a411891bd706f17949b7a42d7609",
+  "contract_sha256": "8eeb14697a2c084209af5eb4e0a80807eb3584655713532a6603b50c90b448c9",
+  "created_at": "2026-08-29T04:52:25.367731+00:00"
+}

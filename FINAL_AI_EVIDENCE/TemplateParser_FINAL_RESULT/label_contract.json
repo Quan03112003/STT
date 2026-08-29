@@ -1,0 +1,794 @@
+{
+  "version": "templateparser_v5_contract_v1",
+  "frozen_at_utc": "2026-08-29",
+  "authority": "The canonical vocabulary is the one the V5 data-preparation pipeline and the P-034 production code agree on. It is NOT derived from checkpoint-77 output.",
+  "canonical": {
+    "is_placeholder": [
+      true,
+      false
+    ],
+    "field_key": [
+      "cac_quyet_dinh",
+      "chu_dau_tu",
+      "chu_tri",
+      "chuc_vu",
+      "dia_chi_cong_ty",
+      "dia_diem",
+      "don_vi",
+      "gia_tri_tai_chinh",
+      "gio_hop",
+      "muc_dich_chuong_trinh",
+      "ngay_cap_dkkd",
+      "ngay_hop",
+      "ngay_thang",
+      "nguoi_dai_dien",
+      "nguoi_lap_bien_ban",
+      "nguoi_to_chuc",
+      "nha_thau",
+      "noi_cap_dkkd",
+      "noi_dung_thao_luan",
+      "quyet_dinh",
+      "so_bien_ban",
+      "so_dang_ky_kinh_doanh",
+      "so_luong",
+      "so_phieu_khong_tan_thanh",
+      "so_phieu_tan_thanh",
+      "ten_cong_trinh",
+      "ten_cong_ty",
+      "ten_du_an",
+      "ten_hang_muc",
+      "ten_hoi_dong",
+      "thanh_vien_tham_du",
+      "thanh_vien_vang_mat",
+      "thoi_gian_hop",
+      "thoi_gian_nghiem_thu",
+      "trich_yeu",
+      "y_kien_thanh_vien"
+    ],
+    "field_type": [
+      "currency",
+      "date",
+      "number",
+      "text"
+    ],
+    "person_role": [
+      "ABSENT_PARTICIPANT",
+      "DOCUMENT_AUTHOR",
+      "INVESTOR_REPRESENTATIVE",
+      "MEETING_CHAIR",
+      "MEETING_ORGANIZER",
+      "MEETING_PARTICIPANT",
+      "MINUTES_RECORDER",
+      "NONE",
+      "PARTY_A_REPRESENTATIVE",
+      "PARTY_B_REPRESENTATIVE",
+      "REPRESENTATIVE",
+      "UNKNOWN"
+    ],
+    "party_role": [
+      "CONTRACTOR",
+      "INVESTOR",
+      "NONE",
+      "ORGANIZATION",
+      "PARTY_A",
+      "PARTY_B",
+      "UNKNOWN"
+    ]
+  },
+  "field_key_to_field_type": {
+    "cac_quyet_dinh": "text",
+    "chu_dau_tu": "text",
+    "chu_tri": "text",
+    "chuc_vu": "text",
+    "dia_chi_cong_ty": "text",
+    "dia_diem": "text",
+    "don_vi": "text",
+    "gia_tri_tai_chinh": "currency",
+    "gio_hop": "text",
+    "muc_dich_chuong_trinh": "text",
+    "ngay_cap_dkkd": "date",
+    "ngay_hop": "date",
+    "ngay_thang": "date",
+    "nguoi_dai_dien": "text",
+    "nguoi_to_chuc": "text",
+    "nha_thau": "text",
+    "noi_cap_dkkd": "text",
+    "noi_dung_thao_luan": "text",
+    "quyet_dinh": "text",
+    "so_bien_ban": "text",
+    "so_dang_ky_kinh_doanh": "text",
+    "so_luong": "number",
+    "so_phieu_khong_tan_thanh": "number",
+    "so_phieu_tan_thanh": "number",
+    "ten_cong_trinh": "text",
+    "ten_cong_ty": "text",
+    "ten_du_an": "text",
+    "ten_hang_muc": "text",
+    "ten_hoi_dong": "text",
+    "thanh_vien_tham_du": "text",
+    "thanh_vien_vang_mat": "text",
+    "thoi_gian_hop": "date",
+    "thoi_gian_nghiem_thu": "date",
+    "trich_yeu": "text",
+    "y_kien_thanh_vien": "text",
+    "nguoi_lap_bien_ban": "text"
+  },
+  "field_key_to_semantic_group": {
+    "cac_quyet_dinh": "meeting_information",
+    "chu_dau_tu": "organization_information",
+    "chu_tri": "person_information",
+    "chuc_vu": "person_information",
+    "dia_chi_cong_ty": "location_information",
+    "dia_diem": "location_information",
+    "don_vi": "organization_information",
+    "gia_tri_tai_chinh": "financial_information",
+    "gio_hop": "temporal_information",
+    "muc_dich_chuong_trinh": "meeting_information",
+    "ngay_cap_dkkd": "temporal_information",
+    "ngay_hop": "temporal_information",
+    "ngay_thang": "temporal_information",
+    "nguoi_dai_dien": "person_information",
+    "nguoi_to_chuc": "person_information",
+    "nha_thau": "organization_information",
+    "noi_cap_dkkd": "location_information",
+    "noi_dung_thao_luan": "meeting_information",
+    "quyet_dinh": "meeting_information",
+    "so_bien_ban": "document_information",
+    "so_dang_ky_kinh_doanh": "document_information",
+    "so_luong": "quantity_information",
+    "so_phieu_khong_tan_thanh": "quantity_information",
+    "so_phieu_tan_thanh": "quantity_information",
+    "ten_cong_trinh": "project_information",
+    "ten_cong_ty": "organization_information",
+    "ten_du_an": "project_information",
+    "ten_hang_muc": "project_information",
+    "ten_hoi_dong": "organization_information",
+    "thanh_vien_tham_du": "meeting_information",
+    "thanh_vien_vang_mat": "meeting_information",
+    "thoi_gian_hop": "temporal_information",
+    "thoi_gian_nghiem_thu": "temporal_information",
+    "trich_yeu": "document_information",
+    "y_kien_thanh_vien": "meeting_information",
+    "nguoi_lap_bien_ban": "person_information"
+  },
+  "aliases": {
+    "is_placeholder": {},
+    "field_key": {},
+    "field_type": {},
+    "person_role": {
+      "MEETING_SECRETARY": "MINUTES_RECORDER",
+      "MINUTES_TAKER": "MINUTES_RECORDER",
+      "AUTHOR": "DOCUMENT_AUTHOR",
+      "MEETING_MINUTES_AUTHOR": "DOCUMENT_AUTHOR"
+    }
+  },
+  "alias_evidence": {
+    "person_role:MEETING_SECRETARY->MINUTES_RECORDER": [
+      "src/services/modal_templateparser_v5.py:ROLE_ALIASES"
+    ],
+    "person_role:MINUTES_TAKER->MINUTES_RECORDER": [
+      "src/services/modal_templateparser_v5.py:ROLE_ALIASES"
+    ],
+    "person_role:AUTHOR->DOCUMENT_AUTHOR": [
+      "src/services/modal_templateparser_v5.py:ROLE_ALIASES"
+    ],
+    "person_role:MEETING_MINUTES_AUTHOR->DOCUMENT_AUTHOR": [
+      "src/services/modal_templateparser_v5.py:ROLE_ALIASES"
+    ]
+  },
+  "canonical_evidence": {
+    "field_key": [
+      "V5_FIELD_REGISTRY.csv (sha256=be01868cbfe6a5b6181567c5e4246b688b492bdff634c72a9686253d8ffce108) — 36 field_key rows, each with label_vi, semantic_group, field_type, KNOWN35/OPENWORLD flag",
+      "Qwen_V5_Train_FINAL.csv / Qwen_V5_Dev_FINAL.csv / TemplateParser_Golden_V5_FINAL.csv — every non-empty gold_field_key in all three splits is a member of the registry (0 out-of-registry values)",
+      "src/services/minutes_field_resolver.py:58 NGAY_HOP = \"ngay_hop\" and src/services/minutes_template_builder.py — downstream production consumes the Vietnamese snake_case keys",
+      "docs/CODEX_PLAN.md:896 — \"ánh xạ sang field_key chuẩn (ho_va_ten, ngay_hop, …)\""
+    ],
+    "field_type": [
+      "src/services/modal_templateparser_v5.py — Literal['text','date','currency','number']",
+      "src/modal/templateparser_v5.py — _ALLOWED_FIELD_TYPES",
+      "src/agents/nodes/template_parser.py:94,108 — same Literal",
+      "V5_FIELD_REGISTRY.csv field_type column uses exactly this value set"
+    ],
+    "person_role": [
+      "V5_ROLE_DISTRIBUTION.json — the 11-value role distribution over the 444 production-shaped positives",
+      "src/services/modal_templateparser_v5.py:ROLE_ALIASES — production already normalises variants onto MINUTES_RECORDER / DOCUMENT_AUTHOR, i.e. onto this same vocabulary",
+      "V5_FIELD_REGISTRY.csv person_role_default / observed_person_roles columns"
+    ]
+  },
+  "unresolved": [
+    {
+      "space": "field_key",
+      "values": [
+        "case_number",
+        "company_name",
+        "date",
+        "document_number",
+        "incident_location",
+        "location",
+        "meeting_attendee_count",
+        "meeting_attendees",
+        "meeting_date",
+        "meeting_information",
+        "meeting_minutes_attendance",
+        "meeting_minutes_attendee",
+        "meeting_president_name",
+        "meeting_purpose",
+        "meeting_time",
+        "meeting_topic",
+        "number_of_participants",
+        "person_name",
+        "person_statement",
+        "project_manager",
+        "project_name",
+        "shareholder_representative",
+        "total_selected_households"
+      ],
+      "reason": "checkpoint-77 emits an open English vocabulary that exists in no registry, training artefact, mapping script or production module in either workspace. It is empirically not a renaming of the canonical space: it is neither injective (meeting_date was emitted for both ngay_hop and ten_cong_ty; person_name for both chuc_vu and nguoi_lap_bien_ban; date for both ngay_hop and ngay_thang) nor functional (so_luong drew 4 distinct English keys across 4 rows). No alias can therefore be defined without fitting it to the evaluation set."
+    },
+    {
+      "space": "person_role",
+      "values": [
+        "ATTENDEE",
+        "MEETING_ATTENDEE",
+        "MEETING_PRESIDENT",
+        "PRESIDENT",
+        "PROJECT_MANAGER",
+        "SHAREHOLDER"
+      ],
+      "reason": "PRESIDENT / MEETING_PRESIDENT are semantically close to MEETING_CHAIR but no repository artefact establishes the equivalence; production's ROLE_ALIASES deliberately does not contain them."
+    },
+    {
+      "space": "person_role",
+      "values": [
+        "",
+        null
+      ],
+      "reason": "checkpoint-77 returns JSON null for person_role on most positive rows. Canonical NONE (there is no person) and UNKNOWN (a person may exist but context does not say) are distinct labels; an empty emission cannot be assigned to either. Scored as not-emitted."
+    },
+    {
+      "space": "field_type",
+      "values": [
+        "date_time"
+      ],
+      "reason": "date_time is outside the production Literal. Mapping it to date would hide a live schema violation, so it is scored as schema_invalid."
+    }
+  ],
+  "vocabulary_census": {
+    "field_key": {
+      "cac_quyet_dinh": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 1,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "chu_dau_tu": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 6,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "chu_tri": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 3,
+        "dev": 1,
+        "gold": 3,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "chuc_vu": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 4,
+        "dev": 0,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "dia_chi_cong_ty": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 1,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "dia_diem": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 72,
+        "dev": 13,
+        "gold": 2,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "don_vi": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 5,
+        "dev": 8,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "gia_tri_tai_chinh": {
+        "canonical": true,
+        "registry_field_type": "currency",
+        "known35_or_openworld": "KNOWN35",
+        "train": 29,
+        "dev": 11,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "gio_hop": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 4,
+        "dev": 1,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "muc_dich_chuong_trinh": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 1,
+        "dev": 1,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "ngay_cap_dkkd": {
+        "canonical": true,
+        "registry_field_type": "date",
+        "known35_or_openworld": "KNOWN35",
+        "train": 1,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "ngay_hop": {
+        "canonical": true,
+        "registry_field_type": "date",
+        "known35_or_openworld": "KNOWN35",
+        "train": 27,
+        "dev": 3,
+        "gold": 4,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "ngay_thang": {
+        "canonical": true,
+        "registry_field_type": "date",
+        "known35_or_openworld": "KNOWN35",
+        "train": 1,
+        "dev": 4,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "nguoi_dai_dien": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 14,
+        "dev": 4,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "nguoi_lap_bien_ban": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "OPENWORLD",
+        "train": 4,
+        "dev": 1,
+        "gold": 4,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "nguoi_to_chuc": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 1,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "nha_thau": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 3,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "noi_cap_dkkd": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 1,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "noi_dung_thao_luan": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 13,
+        "dev": 1,
+        "gold": 2,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "quyet_dinh": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 3,
+        "dev": 1,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "so_bien_ban": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 4,
+        "dev": 6,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "so_dang_ky_kinh_doanh": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 4,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "so_luong": {
+        "canonical": true,
+        "registry_field_type": "number",
+        "known35_or_openworld": "KNOWN35",
+        "train": 32,
+        "dev": 8,
+        "gold": 4,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "so_phieu_khong_tan_thanh": {
+        "canonical": true,
+        "registry_field_type": "number",
+        "known35_or_openworld": "KNOWN35",
+        "train": 1,
+        "dev": 0,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "so_phieu_tan_thanh": {
+        "canonical": true,
+        "registry_field_type": "number",
+        "known35_or_openworld": "KNOWN35",
+        "train": 1,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "ten_cong_trinh": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 4,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "ten_cong_ty": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 23,
+        "dev": 8,
+        "gold": 2,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "ten_du_an": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 11,
+        "dev": 0,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "ten_hang_muc": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 11,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "ten_hoi_dong": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 7,
+        "dev": 2,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "thanh_vien_tham_du": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 5,
+        "dev": 1,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "thanh_vien_vang_mat": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 5,
+        "dev": 2,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "thoi_gian_hop": {
+        "canonical": true,
+        "registry_field_type": "date",
+        "known35_or_openworld": "KNOWN35",
+        "train": 11,
+        "dev": 1,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "thoi_gian_nghiem_thu": {
+        "canonical": true,
+        "registry_field_type": "date",
+        "known35_or_openworld": "KNOWN35",
+        "train": 2,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "trich_yeu": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 48,
+        "dev": 16,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      },
+      "y_kien_thanh_vien": {
+        "canonical": true,
+        "registry_field_type": "text",
+        "known35_or_openworld": "KNOWN35",
+        "train": 2,
+        "dev": 1,
+        "gold": 1,
+        "production_schema": "open string (no server-side enum)",
+        "aliases_found": []
+      }
+    },
+    "person_role": {
+      "ABSENT_PARTICIPANT": {
+        "canonical": true,
+        "train": 4,
+        "dev": 1,
+        "gold": 0,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "DOCUMENT_AUTHOR": {
+        "canonical": true,
+        "train": 1,
+        "dev": 0,
+        "gold": 1,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "INVESTOR_REPRESENTATIVE": {
+        "canonical": true,
+        "train": 4,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "MEETING_CHAIR": {
+        "canonical": true,
+        "train": 10,
+        "dev": 1,
+        "gold": 3,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "MEETING_ORGANIZER": {
+        "canonical": true,
+        "train": 3,
+        "dev": 4,
+        "gold": 0,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "MEETING_PARTICIPANT": {
+        "canonical": true,
+        "train": 5,
+        "dev": 0,
+        "gold": 0,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "MINUTES_RECORDER": {
+        "canonical": true,
+        "train": 3,
+        "dev": 1,
+        "gold": 3,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "NONE": {
+        "canonical": true,
+        "train": 220,
+        "dev": 61,
+        "gold": 18,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "PARTY_A_REPRESENTATIVE": {
+        "canonical": true,
+        "train": 0,
+        "dev": 1,
+        "gold": 1,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "PARTY_B_REPRESENTATIVE": {
+        "canonical": true,
+        "train": 1,
+        "dev": 1,
+        "gold": 1,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "REPRESENTATIVE": {
+        "canonical": true,
+        "train": 4,
+        "dev": 4,
+        "gold": 0,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      },
+      "UNKNOWN": {
+        "canonical": true,
+        "train": 112,
+        "dev": 22,
+        "gold": 7,
+        "production_schema": "open string, normalised through ROLE_ALIASES"
+      }
+    },
+    "field_type": {
+      "currency": {
+        "canonical": true,
+        "registry_keys": [
+          "gia_tri_tai_chinh"
+        ],
+        "train": "not labelled (no gold_field_type column in any split)",
+        "gold": "derived from registry via gold_field_key",
+        "production_schema": "Literal member"
+      },
+      "date": {
+        "canonical": true,
+        "registry_keys": [
+          "ngay_cap_dkkd",
+          "ngay_hop",
+          "ngay_thang",
+          "thoi_gian_hop",
+          "thoi_gian_nghiem_thu"
+        ],
+        "train": "not labelled (no gold_field_type column in any split)",
+        "gold": "derived from registry via gold_field_key",
+        "production_schema": "Literal member"
+      },
+      "number": {
+        "canonical": true,
+        "registry_keys": [
+          "so_luong",
+          "so_phieu_khong_tan_thanh",
+          "so_phieu_tan_thanh"
+        ],
+        "train": "not labelled (no gold_field_type column in any split)",
+        "gold": "derived from registry via gold_field_key",
+        "production_schema": "Literal member"
+      },
+      "text": {
+        "canonical": true,
+        "registry_keys": [
+          "cac_quyet_dinh",
+          "chu_dau_tu",
+          "chu_tri",
+          "chuc_vu",
+          "dia_chi_cong_ty",
+          "dia_diem",
+          "don_vi",
+          "gio_hop",
+          "muc_dich_chuong_trinh",
+          "nguoi_dai_dien",
+          "nguoi_lap_bien_ban",
+          "nguoi_to_chuc",
+          "nha_thau",
+          "noi_cap_dkkd",
+          "noi_dung_thao_luan",
+          "quyet_dinh",
+          "so_bien_ban",
+          "so_dang_ky_kinh_doanh",
+          "ten_cong_trinh",
+          "ten_cong_ty",
+          "ten_du_an",
+          "ten_hang_muc",
+          "ten_hoi_dong",
+          "thanh_vien_tham_du",
+          "thanh_vien_vang_mat",
+          "trich_yeu",
+          "y_kien_thanh_vien"
+        ],
+        "train": "not labelled (no gold_field_type column in any split)",
+        "gold": "derived from registry via gold_field_key",
+        "production_schema": "Literal member"
+      }
+    },
+    "is_placeholder": {
+      "True": {
+        "train": 365,
+        "dev": 94,
+        "gold": 33
+      },
+      "False": {
+        "train": 2,
+        "dev": 2,
+        "gold": 1
+      }
+    }
+  },
+  "source_hashes": {
+    "V5_FIELD_REGISTRY.csv": "be01868cbfe6a5b6181567c5e4246b688b492bdff634c72a9686253d8ffce108",
+    "TemplateParser_Golden_V5_FINAL.csv": "55ab1c198a51adcb9bb0ea42274ac2aeb7212565ba7f4b565d87d36c81e67f24",
+    "Qwen_V5_Train_FINAL.csv": "81412b0faa2b896ef628db8772db49dece3da05611f2b667e167ba9f4b8de7cd",
+    "Qwen_V5_Dev_FINAL.csv": "6214076c30b1bf40895c0d29e9ceaf60408dfdf6c9b6504acc5c4c78a1fcd897"
+  }
+}

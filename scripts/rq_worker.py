@@ -42,7 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from rq import Worker  # noqa: E402
+from rq import SimpleWorker, Worker  # noqa: E402
 from rq.job import Job  # noqa: E402
 from rq.queue import Queue  # noqa: E402
 from rq.timeouts import TimerDeathPenalty  # noqa: E402
@@ -66,7 +66,10 @@ SONG_THEM_GIAY = 90
 DUNG_SCHEDULER = sys.platform != "win32"
 
 
-class WorkerCoNhipTim(Worker):
+WorkerBase = SimpleWorker if sys.platform == "darwin" else Worker
+
+
+class WorkerCoNhipTim(WorkerBase):
     """`Worker` + nhịp tim ngắn trong lúc work-horse làm việc.
 
     Giữ heartbeat 30s/TTL 90s để worker chết được phát hiện nhanh, độc lập với timeout job.

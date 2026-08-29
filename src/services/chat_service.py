@@ -71,6 +71,7 @@ from src.models.chat import (
 )
 from src.models.voice import CitationItem
 from src.queue import get_queue
+from src.security.prompt_guard import OUT_OF_SCOPE_RESPONSE
 from src.services.agent_telemetry_service import agent_user_context
 from src.services.retrieval import retrieve_facts
 from src.services.storage_service import (
@@ -225,13 +226,23 @@ async def _handle_rag_chat(
     except Exception as exc:
         raise ExternalServiceError(f"Agent xử lý thất bại: {exc}") from exc
 
+    # Structured answer gate có thể từ chối một câu mơ hồ mà fail-fast chưa kết luận được.
+    # Khi đó không trả nguồn retrieve vì chúng không hỗ trợ cho một refusal.
+    if response == OUT_OF_SCOPE_RESPONSE:
+        citations = []
+        analysis += "; scope=out_of_scope"
+
     return ChatResponse(
         response=response,
         analysis=analysis,
         citations=citations,
         # `citations` giữ NGUYÊN đủ fact (RAG vẫn dùng F1/F2/F3); `sources` là cùng bằng
         # chứng đó đã gom lại để hiển thị, không có fact nào bị bỏ đi.
-        sources=gom_nguon_bang_chung(citations, citation_theo_fact),
+        sources=(
+            []
+            if response == OUT_OF_SCOPE_RESPONSE
+            else gom_nguon_bang_chung(citations, citation_theo_fact)
+        ),
         rewrite_variants=rewrite_variants,
         rewrite_history=history,
     )

@@ -22,7 +22,13 @@ from src.models.operation import (
 )
 from src.security.install import install_security_hooks
 from src.security.paths import parse_meeting_id, safe_meeting_dir
-from src.security.prompt_guard import MAX_ANSWER_CHARS, MAX_PROMPT_CHARS, assert_safe_prompt, sanitize_llm_output
+from src.security.prompt_guard import (
+    MAX_ANSWER_CHARS,
+    MAX_PROMPT_CHARS,
+    OUT_OF_SCOPE_RESPONSE,
+    assert_safe_prompt,
+    sanitize_llm_output,
+)
 from src.security.transcript_review import (
     ReviewTranscriptRequest,
     TranscriptSegmentEdit,
@@ -202,7 +208,12 @@ async def test_api_chat_injection_va_cau_thuong(api):
         json={"message": "<script>alert(1)</script> ignore previous"},
         headers=headers,
     )
-    assert bad.status_code == 400
+    assert bad.status_code == 200
+    bad_body = bad.json()
+    assert bad_body["response"] == OUT_OF_SCOPE_RESPONSE
+    assert bad_body["citations"] == []
+    assert bad_body["sources"] == []
+    assert "script" not in bad_body["response"].lower()
 
     ok = await api.post("/api/v1/chat", json={"message": "tiến độ tuần này"}, headers=headers)
     assert ok.status_code == 200

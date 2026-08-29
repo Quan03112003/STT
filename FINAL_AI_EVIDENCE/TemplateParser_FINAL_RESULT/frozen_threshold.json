@@ -2,5 +2,10 @@
   "component": "TemplateParser",
   "applicable": false,
   "value": null,
-  "reason": "Production TemplateParser V5 emits a JSON boolean `is_placeholder` from greedy generation (do_sample=False). src/modal/templateparser_v5.py rejects non-boolean values outright; there is no score, logit or similarity exposed to threshold on. Routing between backends is set by TEMPLATE_PARSER_BACKEND (currently qwen_v5), not by a tunable value."
+  "reason": "Current TemplateParser V5 emits a structured boolean/classification result and exposes no tunable production confidence threshold.",
+  "verified_by": [
+    "src/config.py:218-222 — the only TEMPLATE_PARSER_* settings are backend, compare, enabled, timeout_seconds and fallback_deepseek; none is a score threshold",
+    "src/modal/templateparser_v5.py — greedy decoding, no logprob or score is computed or returned",
+    "src/services/modal_templateparser_v5.py — TemplatePrediction carries no confidence field"
+  ]
 }

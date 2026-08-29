@@ -43,7 +43,7 @@ def _wait_cancellable_call(call):
             operation_service.check_active(run_id)
             try:
                 return call.get(timeout=1.0)
-            except ModalTimeoutError:
+            except (ModalTimeoutError, TimeoutError):
                 continue
     finally:
         operation_service.clear_modal_call(run_id, call_id)
@@ -344,87 +344,115 @@ def diarize_and_transcribe_modal(
 
     settings = get_settings()
 
-    if fast_live:
-        from concurrent.futures import ThreadPoolExecutor
+    # Full-audio split execution:
+    # - PhoWhisper GPU handles STT only
+    # - DiarizeCPU handles global diarization only
+    # - NO chunking: both receive the entire original audio
+    # Sequential execution intentionally matches the current single-modal-call
+    # cancellation model and avoids STT/diarization GIL contention in one container.
+    import modal
+    from src.services.diarize_stt import _assign_words_to_turns
+    from src.services import operation_service
 
-        import modal
-        from src.services.diarize_stt import _assign_words_to_turns
+    t_split = time.perf_counter()
 
-        t_live = time.perf_counter()
-        diar_cls = modal.Cls.from_name(
-            settings.modal_app_name,
-            "DiarizeCPU",
-            environment_name=settings.modal_environment,
-        )
+    if on_progress:
+        on_progress({"stt": 1, "diarize": 1})
 
-        def _stt_call():
-            return transcribe_file_modal(
-                audio_path,
-                hotwords=hotwords,
-                skip_context_probe=True,
-                beam_size=1,
-            )
+    # Canonical path keeps production quality:
+    # fast_live=False -> context probe ON + configured production beam size.
+    # fast_live=True  -> existing low-latency behavior.
+    def _stt_progress(pct: int) -> None:
+        if on_progress:
+            on_progress({"stt": int(pct), "diarize": 1})
 
-        def _diar_call():
-            return diar_cls().chay.remote(
-                Path(audio_path).read_bytes(),
-                num_speakers=(int(num_speakers) if num_speakers else -1),
-                cluster_threshold=(
-                    float(cluster_threshold)
-                    if cluster_threshold is not None
-                    else settings.diarization_cluster_threshold
-                ),
-                merge_gap_s=settings.diarization_merge_gap_s,
-            )
+    words, text, audio_duration_s, stt_metrics = transcribe_file_modal(
+        audio_path,
+        on_progress=_stt_progress if on_progress else None,
+        hotwords=hotwords,
+        skip_context_probe=fast_live,
+        beam_size=1 if fast_live else settings.whisper_beam_size,
+    )
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            stt_future = pool.submit(_stt_call)
-            diar_future = pool.submit(_diar_call)
-            words, text, audio_duration_s, stt_metrics = stt_future.result()
-            if on_stt_ready:
-                on_stt_ready(
+    if on_stt_ready:
+        on_stt_ready(
+            {
+                "loai": "stt_ready",
+                "words": [
                     {
-                        "loai": "stt_ready",
-                        "words": [
-                            {
-                                "text": word.text,
-                                "start": word.start,
-                                "end": word.end,
-                                "probability": word.confidence,
-                            }
-                            for word in words
-                        ],
-                        "text": text,
-                        "audio_duration_s": audio_duration_s,
-                        "stt_s": float(stt_metrics.get("t_gpu_s") or 0),
+                        "text": word.text,
+                        "start": word.start,
+                        "end": word.end,
+                        "probability": word.confidence,
                     }
-                )
-            diar_raw = diar_future.result()
+                    for word in words
+                ],
+                "text": text,
+                "audio_duration_s": audio_duration_s,
+                "stt_s": float(stt_metrics.get("t_gpu_s") or 0),
+            }
+        )
 
-        diar = [
-            DiarizationSegment(
-                speaker=item["speaker"],
-                start=float(item["start"]),
-                end=float(item["end"]),
-            )
-            for item in diar_raw.get("segments", [])
-        ]
-        turns = _assign_words_to_turns(
-            words,
-            diar,
-            merge_gap_s=settings.diarization_merge_gap_s,
+    if on_progress:
+        on_progress({"stt": 100, "diarize": 1})
+
+    diar_cls = modal.Cls.from_name(
+        settings.modal_app_name,
+        "DiarizeCPU",
+        environment_name=settings.modal_environment,
+    )
+    diar_worker = diar_cls()
+
+    diar_args = {
+        "num_speakers": int(num_speakers) if num_speakers else -1,
+        "cluster_threshold": (
+            float(cluster_threshold)
+            if cluster_threshold is not None
+            else settings.diarization_cluster_threshold
+        ),
+        "merge_gap_s": settings.diarization_merge_gap_s,
+    }
+
+    # Full original audio, never chunks.
+    audio_bytes = Path(audio_path).read_bytes()
+
+    if operation_service.current_run_id() is not None:
+        diar_raw = _wait_cancellable_call(
+            diar_worker.chay.spawn(audio_bytes, **diar_args)
         )
-        wall_s = time.perf_counter() - t_live
-        return DiarizeSTTResult(
-            turns=turns,
-            diarization=diar,
-            audio_duration_s=audio_duration_s,
-            diarize_s=float(diar_raw.get("t_diar_s") or 0),
-            stt_s=float(stt_metrics.get("t_gpu_s") or 0),
-            wall_s=wall_s,
-            mode="align",
-            parallel=True,
+    else:
+        diar_raw = diar_worker.chay.remote(audio_bytes, **diar_args)
+
+    diar = [
+        DiarizationSegment(
+            speaker=item["speaker"],
+            start=float(item["start"]),
+            end=float(item["end"]),
         )
+        for item in diar_raw.get("segments", [])
+    ]
+
+    turns = _assign_words_to_turns(
+        words,
+        diar,
+        merge_gap_s=settings.diarization_merge_gap_s,
+    )
+
+    if on_progress:
+        on_progress({"stt": 100, "diarize": 100})
+
+    wall_s = time.perf_counter() - t_split
+
+    return DiarizeSTTResult(
+        turns=turns,
+        diarization=diar,
+        audio_duration_s=audio_duration_s,
+        diarize_s=float(diar_raw.get("t_diar_s") or 0),
+        stt_s=float(stt_metrics.get("t_gpu_s") or 0),
+        wall_s=wall_s,
+        mode="align",
+        parallel=False,
+    )
 
     du_lieu = Path(audio_path).read_bytes()
     lop_gpu = _lay_lop_gpu()

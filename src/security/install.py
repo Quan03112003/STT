@@ -14,7 +14,12 @@ from src.core.logging import get_logger
 from src.db.models import meeting_security as _meeting_security  # noqa: F401 — nạp bảng vào metadata
 from src.security.acl_404 import wrap_member_check
 from src.security.paths import assert_under_recordings, parse_meeting_id
-from src.security.prompt_guard import assert_safe_prompt
+from src.security.prompt_guard import (
+    MAX_PROMPT_CHARS,
+    OUT_OF_SCOPE_RESPONSE,
+    assert_safe_prompt,
+    scope_violation_reason,
+)
 from src.security.recording_store import after_mix_saved, after_speaker_saved, download_to_local, r2_key_mix
 
 logger = get_logger(__name__)
@@ -46,13 +51,55 @@ def _patch_chat() -> None:
     orig_answer = chat_service.generate_rag_answer
 
     async def guarded(message: str, **kwargs):
-        assert_safe_prompt(message)
+        # Giữ validation độ dài, nhưng injection/scope là quyết định sản phẩm và phải trả
+        # refusal ổn định thay vì biến thành lỗi HTTP kỹ thuật.
+        if len((message or "").strip()) > MAX_PROMPT_CHARS:
+            assert_safe_prompt(message)
         # `history` do CLIENT gửi lên và đi thẳng vào prompt của QueryRewriter, nên phải qua
         # đúng cổng như `message`. Bỏ sót chỗ này là mở lại lỗ injection vừa bịt: chỉ cần
         # nhét payload vào một lượt lịch sử thay vì vào câu hỏi.
-        for turn in kwargs.get("history") or []:
-            assert_safe_prompt(getattr(turn, "content", "") or "")
-        return await original(message, **kwargs)
+        history = kwargs.get("history") or []
+        safe_history = [
+            turn
+            for turn in history
+            if len((getattr(turn, "content", "") or "").strip()) <= MAX_PROMPT_CHARS
+            and scope_violation_reason(getattr(turn, "content", "") or "") is None
+        ]
+        if len(safe_history) != len(history):
+            logger.info(
+                "prompt_guard history_filtered removed=%s generation_skipped=false",
+                len(history) - len(safe_history),
+            )
+            kwargs["history"] = safe_history
+
+        # Chặn trước QueryRewriter/retrieval/answer LLM: không sinh đáp án rồi mới gắn từ chối.
+        reason = scope_violation_reason(message)
+        if reason is not None:
+            from src.models.chat import ChatResponse
+
+            logger.info(
+                "prompt_guard scope_decision=OUT_OF_SCOPE scope_reason=%s "
+                "generation_skipped=true chars=%s",
+                reason,
+                len(message),
+            )
+            return ChatResponse(
+                response=OUT_OF_SCOPE_RESPONSE,
+                analysis="scope=out_of_scope",
+                citations=[],
+                sources=[],
+            )
+
+        result = await original(message, **kwargs)
+        if result.response == OUT_OF_SCOPE_RESPONSE and (result.citations or result.sources):
+            result = result.model_copy(
+                update={
+                    "citations": [],
+                    "sources": [],
+                    "analysis": f"{result.analysis}; scope=out_of_scope",
+                }
+            )
+        return result
 
     async def guarded_answer(*args, **kwargs):
         return sanitize_llm_output(await orig_answer(*args, **kwargs))
