@@ -124,3 +124,22 @@ modal app list --env main
 
 Trước 2026-08-29 mỗi app nằm một workspace riêng (`thangg05`, `chirio2tien`, `hung-ai-labs`).
 Đã gom về một mối để deploy và CI/CD chỉ cần đúng một token.
+
+### CI/CD
+
+`.github/workflows/` **không deploy Modal** — cả ba workflow (`ci.yml`, `deploy-render.yml`,
+`deploy-vps.yml`) chỉ dựng image và đẩy sang Render/VPS. Deploy Modal vẫn là thao tác tay:
+
+```bash
+modal profile activate concainit452005
+modal deploy deploy/modal_query_rewriter.py
+modal deploy src/modal/templateparser_v5.py
+modal deploy src/modal/risk_assessor_v23.py
+.venv/bin/python scripts/smoke_modal_all.py --profile concainit452005
+```
+
+Cái mà CI/CD **có** đụng tới là *runtime*: backend chạy trên Render/VPS gọi sang Modal bằng
+`MODAL_TOKEN_ID` / `MODAL_TOKEN_SECRET` + `MODAL_ENVIRONMENT=main` lấy từ `.env` của server
+(xem `.env.example`). Hai biến đó **phải thuộc workspace `concainit452005`** — nếu là token
+workspace khác thì `Cls.from_name` báo "không tìm thấy app", nghe như app chưa deploy chứ
+không nghe như sai xác thực.

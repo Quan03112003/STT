@@ -101,14 +101,32 @@ def main() -> int:
         r = lop().rewrite.remote("vậy còn cái đó thì sao?", "user: AGENT TEAM dùng model gì?")
         return f"sha={str(h.get('adapter_sha256'))[:12]}… → {str(r.get('query'))[:70]!r}"
 
-    # 4. Embedding — encode thật, kiểm số chiều
+    # 4. Risk Assessor V2.3 — health + chấm một lô thật
+    def risk():
+        lop = cls("p034-risk-assessor-v23", "RiskAssessorV23")
+        h = lop().health.remote()
+        r = lop().assess.remote(
+            [
+                {"id": "S0", "text_raw": "bên mình đang phai tiu con mô đen đấy",
+                 "prev_raw": "", "next_raw": "", "confidence": 0.42},
+                {"id": "S1", "text_raw": "cảm ơn các đồng chí đã tham dự",
+                 "prev_raw": "", "next_raw": "", "confidence": 0.95},
+            ]
+        )
+        assert h.get("ok"), h
+        assert len(r) == 2 and {x["id"] for x in r} == {"S0", "S1"}, r
+        # Không khẳng định đoạn nào vượt ngưỡng: 0,29 đọc từ artifact, không chốt trong smoke.
+        ps = ", ".join(f"{x['id']}={x['need_curator_prob']:.3f}" for x in r)
+        return f"nguon={h.get('artifact_source')} max_len={h.get('train_max_len')} P(need_curator): {ps}"
+
+    # 5. Embedding — encode thật, kiểm số chiều
     def embed():
         lop = cls("p034-embed", "VietnameseEmbedder")
         v = lop().encode.remote(["Nhóm chốt dùng DeepSeek cho P-034"])
         assert len(v) == 1 and len(v[0]) > 0, v
         return f"{len(v)} vector × {len(v[0])} chiều"
 
-    # 5. LibreOffice — chuyển docx thật sang PDF
+    # 6. LibreOffice — chuyển docx thật sang PDF
     def libre():
         if not DOCX.is_file():
             raise FileNotFoundError(f"không có {DOCX}")
@@ -117,7 +135,7 @@ def main() -> int:
         assert pdf[:4] == b"%PDF", f"không phải PDF: {pdf[:16]!r}"
         return f"{len(pdf):,} bytes PDF hợp lệ"
 
-    # 6. PhoWhisper — transcribe audio thật
+    # 7. PhoWhisper — transcribe audio thật
     def stt():
         if not AUDIO.is_file():
             raise FileNotFoundError(f"không có {AUDIO}")
@@ -132,6 +150,7 @@ def main() -> int:
     chay("p034-curator-qwen (L4) — health + curate", curator, chi_chay)
     chay("p034-templateparser-v5 (T4) — health + predict", tpv5, chi_chay)
     chay("p034-query-rewriter (T4) — health + rewrite", qr, chi_chay)
+    chay("p034-risk-assessor-v23 (L4) — health + assess", risk, chi_chay)
     chay("p034-embed — encode", embed, chi_chay)
     chay("p034-libreoffice — docx→pdf", libre, chi_chay)
     if not args.skip_stt:
