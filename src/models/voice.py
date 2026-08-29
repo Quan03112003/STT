@@ -169,6 +169,33 @@ class TuTrongDoan(BaseModel):
     )
 
 
+class CuratorSpan(BaseModel):
+    """Một mảnh hiển thị của đoạn, kèm xuất xứ RAW ↔ CLEANED.
+
+    Đây là thứ cho phép UI tô VÀNG đúng chữ Curator đã sửa thay vì tô cả đoạn, mà vẫn
+    bấm-nghe được đúng khúc audio gốc.
+    """
+
+    text: str = Field(description="Chữ hiển thị (bản đã làm sạch).")
+    raw_text: str | None = Field(
+        default=None,
+        description="Nguyên văn PhoWhisper của mảnh này; None = bề mặt không đổi.",
+    )
+    status: str = Field(description='"unchanged" hoặc "curator_corrected".')
+    start_ms: int | None = Field(
+        default=None,
+        description=(
+            "Hợp mốc thời gian của các TỪ THÔ mà mảnh này thay thế. "
+            "Không khôi phục được mốc từng từ thì rơi về mốc cả đoạn."
+        ),
+    )
+    end_ms: int | None = None
+    p: float | None = Field(
+        default=None,
+        description="Xác suất thấp nhất trong các từ thô của mảnh — để giữ logic tô ĐỎ.",
+    )
+
+
 class TranscriptSegmentItem(BaseModel):
     """Một đoạn transcript có mốc thời gian, để FE tua đúng chỗ trong audio gốc."""
 
@@ -218,6 +245,31 @@ class TranscriptSegmentItem(BaseModel):
         description=(
             "True = confidence dưới ngưỡng, nên xác nhận/sửa trước khi tóm tắt. "
             "Chỉ CHẶN thật (409) khi AudioJobResponse.for_contract=True."
+        ),
+    )
+    text_raw: str | None = Field(
+        default=None,
+        description="Nguyên văn PhoWhisper. None = bản ghi cũ không còn giữ bản thô.",
+    )
+    text_cleaned_by: str | None = Field(
+        default=None,
+        description=(
+            'Ai viết bản sạch: "curator" (AI) | "human" (người dùng sửa tay) | '
+            "None (chưa có bản sạch, hoặc bản ghi cũ không rõ tác giả)."
+        ),
+    )
+    curator_called: bool = Field(
+        default=False,
+        description=(
+            "True = AI Curator đã đổi nội dung đoạn này (provenance = curator). "
+            "Bản người dùng sửa tay KHÔNG bật cờ này."
+        ),
+    )
+    curator_spans: list[CuratorSpan] | None = Field(
+        default=None,
+        description=(
+            "Xuất xứ từng chữ khi có bản sạch. None = job cũ / chưa qua Curator → FE giữ "
+            "nguyên đường hiển thị cũ (tô đỏ theo `words`)."
         ),
     )
 

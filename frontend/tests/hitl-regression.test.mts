@@ -259,3 +259,12 @@ test("contract-mode toggle and blocking copy are gone from the audio panel", asy
     "VoiceAiPanel còn rẽ nhánh theo job.for_contract — tài liệu từ mẫu lại bị khoá sau một chế độ",
   );
 });
+
+
+test("cửa sổ nghe lại nới hai đầu và kẹp trong file", async () => {
+  const { reviewAudioWindow } = await import("../lib/hitlUi.ts");
+  // Một từ dài ~400ms, phát đúng chừng đó thì nghe như tiếng click.
+  assert.deepEqual(reviewAudioWindow(4_000, 4_500, 10_000), { start_ms: 2_500, end_ms: 6_000 });
+  assert.deepEqual(reviewAudioWindow(200, 500, 10_000), { start_ms: 0, end_ms: 2_000 });
+  assert.deepEqual(reviewAudioWindow(9_400, 9_800, 10_000), { start_ms: 7_900, end_ms: 10_000 });
+});

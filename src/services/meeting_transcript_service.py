@@ -9,6 +9,7 @@ from pathlib import Path
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from src.config import get_settings
 from src.core.exceptions import BadRequestError, ForbiddenError
 from src.core.logging import get_logger
 from src.db.models import Meeting, MeetingParticipant, TranscriptSegment, User
@@ -22,6 +23,8 @@ from src.models.meeting import (
 )
 from src.models.operation import OperationSourceType, OperationStatus, OperationType
 from src.services import meeting_service, operation_service
+from src.services.curator_diff import build_correction_spans, is_curator_authored
+from src.services.risk_assessor_router import prewarm_risk_assessor
 
 logger = get_logger(__name__)
 
@@ -75,6 +78,8 @@ def _build_speakers(db: Session, meeting: Meeting) -> list[MeetingTranscriptSpea
                 speaker_user_id=user.id,
                 speaker_label=_speaker_label(meeting, user),
                 is_host=meeting.host_id == user.id,
+                display_name=(user.full_name or user.email or "").strip(),
+                avatar_url=user.avatar_url,
             )
         )
     return speakers
@@ -140,6 +145,27 @@ def _group_blocks(
                 text_cleaned=row.text_cleaned or "",
                 speaker_label=label,
                 speaker_user_id=speaker_uid,
+                confidence=row.confidence,
+                needs_review=row.needs_review,
+                words=row.words,
+                text_cleaned_by=row.text_cleaned_by,
+                # DÙNG CHUNG hàm căn với màn file MP3 (`voice_service.get_transcript`) —
+                # hai màn duyệt phải cho ra cùng một tập span cho cùng một đoạn, nếu không
+                # "vàng" lại có hai nghĩa khác nhau tuỳ người dùng đang đứng ở màn nào.
+                curator_called=is_curator_authored(row.text_raw, row.text_cleaned, row.text_cleaned_by),
+                curator_spans=(
+                    build_correction_spans(
+                        row.text_raw or "",
+                        row.text_cleaned,
+                        row.words,
+                        segment_start_ms=row.start_ms,
+                        segment_end_ms=row.end_ms,
+                    )
+                    if is_curator_authored(
+                        row.text_raw, row.text_cleaned, row.text_cleaned_by
+                    )
+                    else None
+                ),
             )
         )
 
@@ -195,6 +221,14 @@ def get_meeting_transcript(db: Session, user: User, meeting_id: uuid.UUID) -> Me
         speakers=speakers,
         blocks=blocks,
         active_operation=active_operation,
+        # Ngưỡng tô đỏ do backend quyết định, FE không tự đoán — giống `voice` trả
+        # `confidence_threshold`, để hai màn duyệt không lệch ngưỡng.
+        confidence_threshold=get_settings().stt_confidence_threshold,
+        # Nguồn audio cho bấm-nghe. None khi cuộc họp chưa có bản ghi -> FE tắt nút nghe
+        # thay vì trỏ vào một URL 404.
+        recording_url=(
+            f"/api/v1/meetings/{meeting.id}/recording" if meeting.recording_object_key else None
+        ),
     )
 
 
@@ -530,6 +564,10 @@ def run_retranscribe_meeting_job(
     db = SessionLocal()
     try:
         operation_service.mark_running(run_id)
+        # Cùng lý do như nhánh file MP3 (`audio_pipeline_service._transcribe`): tới dòng này
+        # là lượt nhận dạng lại đã THỰC SỰ chạy, nên chắc chắn sẽ cần Risk Assessor. Hâm nền,
+        # một lần cho mỗi run_id, không bao giờ ném lỗi ra ngoài.
+        prewarm_risk_assessor(str(run_id))
         user = db.get(User, user_id)
         if user is None:
             raise BadRequestError("Không tìm thấy người dùng")

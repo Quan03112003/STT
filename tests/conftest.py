@@ -15,6 +15,30 @@ from src.services import agent_telemetry_service
 
 
 @pytest.fixture(autouse=True)
+def tat_risk_router(monkeypatch):
+    """Ghim `CURATOR_RISK_ROUTER_ENABLED=false` cho MỌI test — cùng lý do như fixture dưới.
+
+    Nguy hiểm hơn cờ rewriter một bậc: bật router ở `.env` (đúng việc phải làm khi test tay
+    trên máy) khiến `curate_segments` gọi THẬT lên Modal GPU trong lúc chạy pytest. Hậu quả
+    đo được: 6 test định tuyến đỏ vì nhận xác suất thật thay vì luật confidence mà chúng
+    đang kiểm — và mỗi lần chạy suite là một lần đốt GPU trả tiền.
+
+    Test nào CẦN router thì tự bật lại (xem `tests/test_agents/test_risk_router_curator.py`),
+    và luôn stub ở ranh giới Modal chứ không gọi ra ngoài.
+    """
+    monkeypatch.setenv("CURATOR_RISK_ROUTER_ENABLED", "false")
+    get_settings.cache_clear()
+    from src.services import risk_assessor_router
+
+    risk_assessor_router.reset_cache()
+    risk_assessor_router.reset_prewarm_state()
+    yield
+    get_settings.cache_clear()
+    risk_assessor_router.reset_cache()
+    risk_assessor_router.reset_prewarm_state()
+
+
+@pytest.fixture(autouse=True)
 def tat_doi_chieu_rewriter(monkeypatch):
     """Ghim `QUERY_REWRITER_COMPARE=false` cho MỌI test.
 

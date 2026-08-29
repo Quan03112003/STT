@@ -1,6 +1,6 @@
 /** Khớp với DTO trong `src/models/meeting.py`. */
 
-import type { OperationState } from "@/types/voice";
+import type { CuratorSpan, OperationState, TuTrongDoan } from "@/types/voice";
 
 export type MeetingParticipant = {
   user_id: string;
@@ -83,8 +83,18 @@ export type MeetingTranscriptSpeaker = {
   speaker_user_id: string;
   speaker_label: string;
   is_host: boolean;
+  /** Tên trần (không có tiền tố vai trò như "Host - "). */
+  display_name: string;
+  avatar_url: string | null;
 };
 
+/**
+ * Một đoạn transcript họp.
+ *
+ * Các trường màu/âm thanh cố ý TRÙNG TÊN với `TranscriptSegmentItem` của màn file MP3
+ * (`types/voice.ts`), để cả hai màn dùng chung `lib/curatorSpans.ts` và không bao giờ có
+ * hai định nghĩa "chữ vàng nghĩa là gì".
+ */
 export type MeetingTranscriptSegment = {
   id: string;
   start_ms: number;
@@ -93,6 +103,15 @@ export type MeetingTranscriptSegment = {
   text_cleaned: string;
   speaker_label: string | null;
   speaker_user_id: string | null;
+  /** Độ tin cậy ÂM HỌC của PhoWhisper (0..1); null = không đo được. */
+  confidence?: number | null;
+  needs_review?: boolean;
+  words?: TuTrongDoan[] | null;
+  /** "curator" | "human" | null (chưa có bản sạch / bản ghi cũ không rõ tác giả). */
+  text_cleaned_by?: string | null;
+  /** True = AI Curator đã đổi nội dung đoạn này (KHÔNG bật cho bản người dùng sửa tay). */
+  curator_called?: boolean;
+  curator_spans?: CuratorSpan[] | null;
 };
 
 export type MeetingTranscriptBlock = {
@@ -113,6 +132,10 @@ export type MeetingTranscript = {
   speakers: MeetingTranscriptSpeaker[];
   blocks: MeetingTranscriptBlock[];
   active_operation?: OperationState | null;
+  /** Ngưỡng tô đỏ backend đang áp dụng; thiếu thì FE lùi về NGUONG_TIN_CAY_MAC_DINH. */
+  confidence_threshold?: number;
+  /** Nguồn audio để bấm-nghe; null = cuộc họp chưa có bản ghi. */
+  recording_url?: string | null;
 };
 
 export type OfflineLiveTranscript = {

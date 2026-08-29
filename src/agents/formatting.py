@@ -52,6 +52,22 @@ class Segment:
     # sai trên màn HITL. None = không đo được (job cũ, hoặc nhánh fallback).
     words: list[dict] | None = None
 
+    # ---- Xuất xứ định tuyến Curator (Risk Assessor V2.3 -> DeepSeek) ----
+    # Chỉ sống trong RAM khi pipeline chạy; KHÔNG có cột DB tương ứng (xem STEP 10 —
+    # không tự tạo migration). UI dựng lại màu vàng từ `text_raw`/`text_cleaned` +
+    # `words` bằng `services/curator_diff.py`, nên không cần persist mấy trường này.
+    #
+    # `need_curator_probability` — P(Need-Curator) của head `need_curator`, KHÔNG phải
+    # confidence PhoWhisper. None = router tắt hoặc không chấm được đoạn này.
+    need_curator_probability: float | None = None
+    # Tác giả bản sạch ĐANG CÓ lúc nạp vào pipeline: "curator" | "human" | None.
+    # "human" là tín hiệu DỪNG cho Curator — xem `curate_segments`.
+    text_cleaned_by: str | None = None
+    curator_called: bool = False
+    curator_provider: str | None = None
+    # "not_routed" | "cleaned" | "raw_fallback"
+    curator_status: str = "not_routed"
+
     @property
     def text(self) -> str:
         """Bản tốt nhất hiện có: đã làm sạch thì dùng, chưa thì dùng bản thô."""
@@ -252,6 +268,7 @@ def _segment(it: dict, block_id: str, index: int | None = None) -> Segment:
             float(it["confidence"]) if it.get("confidence") is not None else None
         ),
         words=it.get("words") or None,
+        text_cleaned_by=it.get("text_cleaned_by") or None,
     )
 
 
@@ -383,6 +400,7 @@ def to_meeting_format(
                 "speaker_user_id": it.get("speaker_user_id"),
                 "confidence": it.get("confidence"),
                 "words": it.get("words"),
+                "text_cleaned_by": it.get("text_cleaned_by"),
             }
         )
 

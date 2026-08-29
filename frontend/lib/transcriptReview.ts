@@ -1,4 +1,5 @@
 import type { MeetingTranscript } from "@/types/meeting";
+import type { CuratorSpan } from "@/types/voice";
 import { chamTungTu } from "./hitlUi.ts";
 
 export type TranscriptReviewWord = {
@@ -22,6 +23,11 @@ export type TranscriptReviewRow = {
   confidence: number | null;
   needs_review: boolean;
   words: TranscriptReviewWord[] | null;
+  /** Bản hiển thị (đã làm sạch nếu có) — khác `text_raw` khi Curator/người dùng đã sửa. */
+  text_display: string;
+  /** "curator" | "human" | null. Xem `curatorSpans.buildChuHienThi`. */
+  text_cleaned_by: string | null;
+  curator_spans: CuratorSpan[] | null;
 };
 
 export type TranscriptWarning = {
@@ -110,6 +116,9 @@ export function prepareTranscriptReviewRows(transcript: MeetingTranscript): Tran
         confidence: segment.confidence ?? null,
         needs_review: segment.needs_review ?? false,
         words: segment.words?.map((word) => ({ ...word })) ?? null,
+        text_display: (segment.text_cleaned || segment.text_raw) ?? "",
+        text_cleaned_by: segment.text_cleaned_by ?? null,
+        curator_spans: segment.curator_spans ?? null,
       };
     });
 }

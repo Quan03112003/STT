@@ -34,6 +34,7 @@ from src.config import get_settings
 from src.services.agent_telemetry_service import invoke_agent_llm
 from src.services.llm import get_structured_llm
 from src.services.punctuation import load_glossary
+from src.services.risk_assessor_router import load_risk_router_config, score_segments
 
 logger = logging.getLogger(__name__)
 
@@ -587,13 +588,51 @@ async def curate_segments(
     router = load_router_config()
     allowed = _allowed_terms()
 
+    # ROUTER SẢN XUẤT — Risk Assessor V2.3, ngưỡng 0.29 đọc từ artifact đã đóng băng.
+    # Chấm MỘT LƯỢT trên toàn transcript (không theo lô) vì đầu vào lúc train có ngữ cảnh
+    # đoạn liền trước/liền sau, mà ranh giới lô là chuyện của Curator chứ không phải của
+    # router. Router tắt / lỗi suy luận -> `risk_probs` rỗng -> rơi về ĐÚNG hành vi cũ.
+    risk = load_risk_router_config()
+    risk_probs = await score_segments(segments) if risk.enabled else {}
+    for s in segments:
+        s.need_curator_probability = risk_probs.get(s.id)
+
+    # BẢN SỬA CỦA NGƯỜI THẮNG MỌI THỨ — và bản đã chốt thì không làm lại.
+    #
+    # `text_cleaned` đã có giá trị nghĩa là đoạn này đã được chốt: hoặc người dùng tự sửa tay
+    # (`text_cleaned_by="human"`, ghi ở `voice_service.update_transcript`), hoặc Curator chạy
+    # lần trước, hoặc dòng lịch sử không rõ tác giả. Cả ba đều KHÔNG được gọi DeepSeek đè lên:
+    #   - "human" — đè lên là XOÁ bản sửa tay của người dùng, và còn trả tiền LLM để làm thế;
+    #   - "curator"/None — làm lại chỉ tốn tiền cho cùng một đầu vào, không tạo dữ liệu mới.
+    #
+    # Tách riêng `nguoi_sua` để log/kiểm tra được: đây là bất biến quan trọng nhất của bước
+    # này, và nó phải hỏng THÀNH TIẾNG chứ không im lặng.
+    nguoi_sua = {s.id for s in segments if s.text_cleaned_by == "human"}
+    da_chot = {s.id for s in segments if (s.text_cleaned or "").strip()}
+    if nguoi_sua:
+        logger.info("Curator bỏ qua %d đoạn người dùng đã sửa tay", len(nguoi_sua))
+
+    def _targets(lot: list[Segment]) -> set[str]:
+        # Router cũ (theo confidence) TẮT = hành vi gốc: mọi đoạn đều được thử. Đoạn không
+        # được chọn vẫn nằm trong prompt để làm ngữ cảnh nhưng KHÔNG bao giờ được ghi đè
+        # (guard nhận `target_ids`).
+        goc = route_targets(lot, router) if router.enabled else {s.id for s in lot}
+        cu = goc - da_chot
+        if not risk.enabled or not risk_probs:
+            return cu
+        # Đoạn nào Risk Assessor không chấm được thì dùng quyết định cũ cho ĐÚNG đoạn đó —
+        # không im lặng bỏ nó về RAW chỉ vì thiếu một xác suất.
+        return {
+            s.id
+            for s in lot
+            if s.id not in da_chot
+            and (risk.routes(risk_probs[s.id]) if s.id in risk_probs else s.id in cu)
+        }
+
     async def run(lot: list[Segment]) -> tuple[CuratorVariant | None, list[CuratorVariant], set[str]]:
-        # Router TẮT = hành vi cũ: mọi đoạn đều được thử. Router BẬT = chỉ đoạn confidence
-        # thấp mới được thử; đoạn tự tin vẫn nằm trong prompt để làm ngữ cảnh nhưng KHÔNG
-        # bao giờ được ghi đè (guard nhận `target_ids`).
-        targets = route_targets(lot, router) if router.enabled else {s.id for s in lot}
+        targets = _targets(lot)
         if not targets:
-            return None, [], targets  # cả lô tự tin -> khỏi tốn một lượt gọi model
+            return None, [], targets  # cả lô dưới ngưỡng -> khỏi tốn một lượt gọi model
         async with sem:
             chon, variants = await _curate_batch(lot)
         return chon, variants, targets
@@ -603,10 +642,15 @@ async def curate_segments(
     committed: dict[str, str] = {}
     guard_log: list[str] = []
     routed_total = 0
+    routed_ids: set[str] = set()
+    backend_loi = 0
     for lot, (chon, variants, targets) in zip(lots, results, strict=True):
         routed_total += len(targets)
+        routed_ids |= targets
         if chon is None:
             continue
+        if not chon.ok:
+            backend_loi += len(targets)
         raw_by_id = {s.id: s.text_raw for s in lot}
         verdict = guard_batch(
             raw_by_id, [s.id for s in lot], list(chon.ordered), allowed, target_ids=targets
@@ -631,8 +675,25 @@ async def curate_segments(
         nguon,
     )
 
+    provider = get_settings().curator_backend
     for s in segments:
+        if s.id in da_chot:
+            # Giữ nguyên bản đã chốt (người dùng sửa tay, hoặc Curator lần trước).
+            s.curator_called = False
+            s.curator_provider = None
+            s.curator_status = "preserved"
+            continue
         s.text_cleaned = committed.get(s.id, s.text_raw)  # fallback: giữ nguyên bản thô
+        s.curator_called = s.id in routed_ids
+        s.curator_provider = provider if s.curator_called else None
+        if not s.curator_called:
+            s.curator_status = "not_routed"
+        else:
+            s.curator_status = "cleaned" if s.id in committed else "raw_fallback"
+        # Chỉ nhận tác giả khi THẬT SỰ đổi được chữ. Đoạn rơi về text_raw không có chỉnh sửa
+        # nào của AI trong đó — gắn nhãn "curator" vào là dựng ra một sửa đổi không tồn tại.
+        if s.id in committed and (s.text_cleaned or "").strip() != (s.text_raw or "").strip():
+            s.text_cleaned_by = "curator"
 
     n_raw = sum(1 for s in segments if s.id not in committed)
     if n_raw:
@@ -643,7 +704,47 @@ async def curate_segments(
     if guard_log:
         logger.info("Curator guard từ chối: %s", guard_log[:20])
 
+    _ghi_log_dinh_tuyen(segments, risk, risk_probs, routed_ids, backend_loi, nguon)
     return segments
+
+
+def _ghi_log_dinh_tuyen(
+    segments: list[Segment],
+    risk,
+    risk_probs: dict[str, float],
+    routed_ids: set[str],
+    backend_loi: int,
+    nguon: dict | None,
+) -> None:
+    """Một dòng số liệu gộp cho mỗi job — KHÔNG in transcript.
+
+    Đủ để tính tỷ lệ gọi DeepSeek và mức giảm gọi so với "gọi hết"; không cần hệ thống
+    telemetry ngoài.
+    """
+    doi = sum(
+        1
+        for s in segments
+        if s.curator_called and (s.text_cleaned or "").strip() != (s.text_raw or "").strip()
+    )
+    goi = len(routed_ids)
+    logger.info(
+        "curator_routing source=%s/%s segments_total=%d router_scored=%d router_enabled=%s "
+        "threshold=%s deepseek_called=%d deepseek_skipped=%d deepseek_failed=%d "
+        "segments_changed=%d segments_unchanged=%d call_rate=%.3f call_reduction=%.3f",
+        (nguon or {}).get("source_type", "?"),
+        (nguon or {}).get("source_id", "?"),
+        len(segments),
+        len(risk_probs),
+        risk.enabled,
+        risk.threshold,
+        goi,
+        len(segments) - goi,
+        backend_loi,
+        doi,
+        goi - doi,
+        (goi / len(segments)) if segments else 0.0,
+        (1 - goi / len(segments)) if segments else 0.0,
+    )
 
 
 def curate_segments_sync(

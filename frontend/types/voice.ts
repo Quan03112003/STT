@@ -80,6 +80,21 @@ export type TuTrongDoan = {
   p: number | null;
 };
 
+/** Một mảnh hiển thị kèm xuất xứ RAW ↔ CLEANED — nguồn của màu VÀNG. */
+export type CuratorSpan = {
+  /** Chữ hiển thị (bản đã làm sạch). */
+  text: string;
+  /** Nguyên văn PhoWhisper; null = bề mặt không đổi. */
+  raw_text: string | null;
+  status: "unchanged" | "curator_corrected";
+  /** Hợp mốc của các TỪ THÔ mà mảnh này thay thế; null = lùi về mốc cả đoạn. */
+  start_ms: number | null;
+  end_ms: number | null;
+  /** Xác suất thấp nhất trong các từ thô — giữ nguyên logic tô ĐỎ. */
+  p: number | null;
+};
+
+
 export interface TranscriptSegmentItem {
   id: string;
   start_ms: number;
@@ -102,6 +117,16 @@ export interface TranscriptSegmentItem {
   needs_review: boolean;
   /** Từng từ kèm xác suất; thiếu = job cũ → lùi về tô cả đoạn. */
   words?: TuTrongDoan[] | null;
+
+  /** Nguyên văn PhoWhisper (chưa qua Curator). */
+  text_raw?: string | null;
+  /** True = Curator đã đổi nội dung đoạn này. */
+  curator_called?: boolean;
+  /**
+   * Xuất xứ từng chữ khi đã có bản sạch. Thiếu/null = job cũ hoặc chưa qua Curator →
+   * FE giữ nguyên đường hiển thị cũ (tô đỏ theo `words`).
+   */
+  curator_spans?: CuratorSpan[] | null;
 }
 
 

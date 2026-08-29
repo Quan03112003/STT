@@ -6,7 +6,13 @@ Thêm model mới → nhớ khai báo ở đây.
 
 from src.db.models.agent_telemetry import AgentInvocation
 from src.db.models.ai_memory import Citation, Fact, SummaryItem, UserProfile
-from src.db.models.audio import AudioHighlight, AudioJob, TranscriptSegment
+from src.db.models.audio import (
+    TEXT_CLEANED_BY_CURATOR,
+    TEXT_CLEANED_BY_HUMAN,
+    AudioHighlight,
+    AudioJob,
+    TranscriptSegment,
+)
 from src.db.models.chat import Conversation, ConversationMember, Message, MessageSummary
 from src.db.models.contract import (
     ContractTemplate,
@@ -33,6 +39,8 @@ __all__ = [
     # Tóm tắt MP3
     "AudioJob",
     "TranscriptSegment",
+    "TEXT_CLEANED_BY_CURATOR",
+    "TEXT_CLEANED_BY_HUMAN",
     "AudioHighlight",
     "SummaryItem",
     # Bộ nhớ AI (trích dẫn + RAG)

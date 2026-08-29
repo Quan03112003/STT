@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from src.agents.formatting import Segment
 from src.agents.nodes.curator import curate_segments_sync
-from src.db.models import Meeting, TranscriptSegment
+from src.db.models import TEXT_CLEANED_BY_CURATOR, Meeting, TranscriptSegment
 from src.db.session import SessionLocal
 from src.services import meeting_stream_service
 from src.services.meeting_end_transcription_service import transcribe_ended_meeting
@@ -42,6 +42,10 @@ def _curate_meeting_transcript(meeting_id: uuid.UUID) -> None:
                 end_ms=row.end_ms,
                 text_raw=row.text_raw,
                 speaker_label=row.speaker_label,
+                # Router Risk Assessor nhận confidence làm đầu vào (đúng như lúc train),
+                # còn `words` giữ mốc thời gian từng từ để UI tô/nghe đúng chỗ.
+                confidence=row.confidence,
+                words=row.words,
             )
             for code, row in row_by_code.items()
         ]
@@ -58,7 +62,13 @@ def _curate_meeting_transcript(meeting_id: uuid.UUID) -> None:
 
         for segment in segments:
             row = row_by_code[segment.id]
+            if segment.curator_status == "preserved":
+                continue  # bản đã chốt (Curator lần trước / người dùng sửa tay) — không đụng
             row.text_cleaned = (segment.text_cleaned or segment.text_raw or "").strip() or None
+            # Chỉ ghi tác giả "curator" khi Curator THẬT SỰ đổi chữ. Đoạn rơi về text_raw
+            # không có chỉnh sửa nào của AI, gắn nhãn curator vào đó là nói dối UI.
+            if row.text_cleaned and row.text_cleaned != (row.text_raw or "").strip():
+                row.text_cleaned_by = TEXT_CLEANED_BY_CURATOR
         db.commit()
         logger.info("Curator nền hoàn tất meeting=%s segments=%d", meeting_id, len(rows))
 

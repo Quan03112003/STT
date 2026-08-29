@@ -3846,6 +3846,119 @@
   outline-offset:1px;
 }
 
+/* Nhãn đếm chữ Curator đã sửa — cùng khuôn với `.tx-tung-tu-nhan` (đỏ), khác màu. */
+.tx-tung-tu-nhan-sua{
+  margin-left:.3rem;
+  background:#b8860b;
+}
+
+/* Chữ Curator ĐÃ sửa từ bản PhoWhisper thô. Cùng cấu trúc `<button>` như `.tx-tu-te` để
+   bấm-nghe và bàn phím hoạt động y hệt; khác màu và khác kiểu gạch chân (nét đứt thay vì
+   sóng) để người mù màu vẫn tách được "đã sửa" với "cần kiểm". */
+.tx-tu-sua{
+  margin:0 .12rem 0 0;
+  padding:0 .12rem;
+  border:0;
+  border-radius:3px;
+  background:#fde68a;
+  color:#4a3609;
+  font:inherit;
+  font-weight:700;
+  cursor:pointer;
+  text-decoration:underline dashed rgba(74,54,9,.55);
+  text-underline-offset:2px;
+}
+
+.tx-tu-sua:hover{
+  background:#f7d154;
+}
+
+.tx-tu-sua:focus-visible{
+  outline:2px solid #8a6a1f;
+  outline-offset:1px;
+}
+
+/* ---------------------------------------------------------------------------
+   Màn duyệt transcript CUỘC HỌP.
+
+   Dùng LẠI `.tx-tu-te` (đỏ) và `.tx-tu-sua` (vàng) ở trên, không định nghĩa màu riêng:
+   hai màn duyệt (họp và file MP3) phải tô cùng một nghĩa, và cách chắc chắn nhất là
+   dùng chung đúng một bộ class.
+   --------------------------------------------------------------------------- */
+.transcript-review-list{
+  list-style:none;
+  margin:0;
+  padding:0;
+  display:grid;
+  gap:.75rem;
+}
+
+.transcript-review-card{
+  display:grid;
+  grid-template-columns:auto 1fr;
+  gap:.65rem;
+  padding:.8rem .9rem;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:14px;
+}
+
+.transcript-review-card.is-review{
+  border-color:#f0d6a8;
+  background:#fffdf7;
+}
+
+.transcript-review-meta{
+  display:flex;
+  align-items:center;
+  gap:.5rem;
+  margin-bottom:.35rem;
+  font-size:.72rem;
+  color:var(--muted);
+}
+
+.transcript-review-who{
+  font-weight:700;
+  color:var(--text);
+}
+
+/* Tiếng Việt có nhiều từ ghép dài và transcript hay có URL/mã; không có
+   `overflow-wrap:anywhere` thì một token dài kéo giãn cả thẻ và vỡ layout trên mobile.
+   `overflow-y:hidden` vì chiều cao đã tự giãn theo số dòng — thanh cuộn lồng trong từng
+   ô là thứ không ai cuộn được bằng ngón tay. */
+.transcript-review-textarea{
+  width:100%;
+  min-height:2.6rem;
+  padding:.5rem .6rem;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:#fff;
+  color:var(--text);
+  font:inherit;
+  font-size:.82rem;
+  line-height:1.6;
+  resize:vertical;
+  overflow-y:hidden;
+  overflow-wrap:anywhere;
+  word-break:break-word;
+}
+
+.transcript-review-textarea:focus{
+  border-color:#a99cff;
+  box-shadow:0 0 0 3px #eeeaff;
+  outline:none;
+}
+
+@media(max-width:640px){
+  .transcript-review-card{
+    grid-template-columns:1fr;
+  }
+
+  .transcript-review-card .tx-play{
+    justify-self:start;
+  }
+}
+
 .tx-review-hint{
   display:flex;
   align-items:flex-start;

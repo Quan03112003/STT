@@ -56,6 +56,7 @@ from src.agents.meeting_graph import run_meeting_pipeline
 from src.config import get_settings
 from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType, FactSourceType, FactType
 from src.db.models import (
+    TEXT_CLEANED_BY_CURATOR,
     AudioHighlight,
     AudioJob,
     Citation,
@@ -68,6 +69,7 @@ from src.db.session import SessionLocal
 from src.services import job_progress, operation_service
 from src.services.agent_telemetry_service import agent_user_context
 from src.services.confidence_scorer import ConfidenceScorer
+from src.services.risk_assessor_router import prewarm_risk_assessor
 from src.services.storage_service import StorageError, get_storage_service
 from src.services.transcription import transcribe_audio
 
@@ -176,6 +178,13 @@ def transcribe_job(job_id: uuid.UUID, run_id: uuid.UUID | None = None) -> None:
 def _transcribe(db: Session, job: AudioJob, run_id: uuid.UUID | None = None) -> None:
     if run_id is not None:
         operation_service.check_active(run_id)
+
+    # Hâm Risk Assessor NGAY TẠI ĐÂY và không sớm hơn. Đây là thân job RQ — tới dòng này thì
+    # lượt nhận dạng đã thực sự bắt đầu chạy, nên chắc chắn vài phút nữa sẽ cần chấm rủi ro.
+    # Job xếp hàng rồi bị huỷ trước khi chạy sẽ KHÔNG bao giờ tới đây, tức không đốt GPU.
+    # Chạy nền, song song với PhoWhisper + diarization bên dưới, nên ~30s nạp model 3B nằm
+    # ngoài đường chờ của người dùng. Một lần cho mỗi run_id (xem `prewarm_risk_assessor`).
+    prewarm_risk_assessor(str(run_id or job.id))
     # Retranscription deletes old segments, but the confirmed Person profiles are long-lived.
     # Carry their IDs across this brief delete/recreate window so the new diarization labels can
     # be suggested against the same people instead of losing the only ownership anchor.
@@ -563,6 +572,9 @@ def _ghi_text_cleaned(db: Session, tr: Transcript, id_theo_ma: dict[str, uuid.UU
         if row is None:
             continue
         row.text_cleaned = sach
+        # Ghi rõ TÁC GIẢ. Thiếu dòng này thì bản sạch của Curator và bản người dùng tự gõ
+        # trông y hệt nhau ở tầng dưới, và UI sẽ tô vàng cả hai thành "Curator sửa".
+        row.text_cleaned_by = TEXT_CLEANED_BY_CURATOR
         so_ghi += 1
     db.flush()
     logger.info("Ghi text_cleaned | %d/%d đoạn được Curator sửa", so_ghi, len(tr.segments))
@@ -583,13 +595,24 @@ def _transcript_tu_db(db: Session, job: AudioJob) -> tuple[Transcript, dict[str,
 
     # to_meeting_format() nhận giây (đầu ra thô của STT); ms → s → ms là phép làm tròn
     # thuận nghịch nên không lệch, và tái dùng đúng logic chia block của giai đoạn 1.
+    # `text_raw` và `text_cleaned` đi RIÊNG, không gộp thành một trường "text".
+    # Gộp lại (hành vi cũ) gây ba hậu quả: (1) chạy tóm tắt lại là đưa bản ĐÃ SẠCH vào
+    # Curator như thể nó là bản thô — làm sạch chồng làm sạch; (2) Risk Assessor được
+    # chấm trên đầu vào không phải PhoWhisper RAW, tức lệch phân bố đã train; (3) không
+    # còn căn được RAW ↔ CLEANED để biết chữ nào Curator đã sửa.
+    # `confidence`/`words` cũng phải đi kèm: router lấy confidence làm đầu vào, còn
+    # `words` là nguồn duy nhất của mốc thời gian từng từ khi tô màu.
     items = [
         {
-            "text": r.text_cleaned or r.text_raw or "",
+            "text": r.text_raw or "",
+            "text_cleaned": r.text_cleaned or "",
             "start": r.start_ms / 1000,
             "duration": (r.end_ms - r.start_ms) / 1000,
             "speaker_label": r.speaker_label,
             "speaker_user_id": str(r.speaker_user_id) if r.speaker_user_id else None,
+            "confidence": r.confidence,
+            "words": r.words,
+            "text_cleaned_by": r.text_cleaned_by,
         }
         for r in rows
     ]

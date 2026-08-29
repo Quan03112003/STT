@@ -6,6 +6,7 @@ from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field
 
 from src.models.operation import OperationStateResponse
+from src.models.voice import CuratorSpan, TuTrongDoan
 
 
 class CreateMeetingRequest(BaseModel):
@@ -167,9 +168,19 @@ class MeetingTranscriptSpeaker(BaseModel):
     speaker_user_id: uuid.UUID
     speaker_label: str
     is_host: bool
+    # `speaker_label` là nhãn có tiền tố vai trò ("Host - Nguyễn Xuân Hùng"); màn duyệt cần
+    # tên trần và ảnh để hiện avatar giống mọi chỗ khác trong app.
+    display_name: str = ""
+    avatar_url: str | None = None
 
 
 class MeetingTranscriptSegmentOut(BaseModel):
+    """Một đoạn transcript họp — CÙNG ngữ nghĩa hiển thị với `voice.TranscriptSegmentItem`.
+
+    Hai màn duyệt (họp và file MP3) phải tô màu theo đúng một định nghĩa; mọi trường dưới
+    đây tồn tại để màn họp không phải tự nghĩ ra luật màu thứ hai.
+    """
+
     id: str = Field(..., description="Mã hiển thị theo thứ tự thời gian, vd S1")
     start_ms: int
     end_ms: int
@@ -177,6 +188,26 @@ class MeetingTranscriptSegmentOut(BaseModel):
     text_cleaned: str = ""
     speaker_label: str | None = None
     speaker_user_id: uuid.UUID | None = None
+    confidence: float | None = Field(
+        default=None,
+        description="Độ tin cậy ÂM HỌC của PhoWhisper (0..1). None = không đo được.",
+    )
+    needs_review: bool = False
+    words: list[TuTrongDoan] | None = Field(
+        default=None,
+        description="Từng từ kèm xác suất âm học + mốc thời gian; None = bản ghi cũ.",
+    )
+    text_cleaned_by: str | None = Field(
+        default=None,
+        description='"curator" | "human" | None (chưa có bản sạch / không rõ tác giả).',
+    )
+    curator_called: bool = Field(
+        default=False, description="True = AI Curator đã đổi nội dung đoạn này."
+    )
+    curator_spans: list[CuratorSpan] | None = Field(
+        default=None,
+        description="Xuất xứ từng chữ; chỉ có khi tác giả bản sạch là Curator.",
+    )
 
 
 class MeetingTranscriptBlock(BaseModel):
@@ -199,3 +230,11 @@ class MeetingTranscriptResponse(BaseModel):
     speakers: list[MeetingTranscriptSpeaker] = Field(default_factory=list)
     blocks: list[MeetingTranscriptBlock] = Field(default_factory=list)
     active_operation: OperationStateResponse | None = None
+    confidence_threshold: float = Field(
+        default=0.55,
+        description="Ngưỡng tô đỏ backend đang áp dụng — FE không tự đoán ngưỡng.",
+    )
+    recording_url: str | None = Field(
+        default=None,
+        description="Nguồn audio để bấm-nghe; None = cuộc họp chưa có bản ghi.",
+    )

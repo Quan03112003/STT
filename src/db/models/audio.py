@@ -157,6 +157,12 @@ class AudioJob(CreatedAtMixin, Base):
     )
 
 
+# Giá trị hợp lệ của `TranscriptSegment.text_cleaned_by`. Để hằng số ở đây, cạnh cột, thay
+# vì rải chuỗi "curator"/"human" khắp service — gõ sai một chữ là mất màu vàng trong im lặng.
+TEXT_CLEANED_BY_CURATOR = "curator"
+TEXT_CLEANED_BY_HUMAN = "human"
+
+
 class TranscriptSegment(Base):
     """Transcript của từng đoạn ~10–15 phút (chia nhỏ để giảm tải RAM / chạy song song)."""
 
@@ -190,6 +196,15 @@ class TranscriptSegment(Base):
     text_raw: Mapped[str | None] = mapped_column(Text, nullable=True)  # PhoWhisper trả về
     # sau bước LLM hậu xử lý (sửa lỗi giọng địa phương)
     text_cleaned: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # AI hay NGƯỜI viết ra `text_cleaned`? Hai đường ghi vào CÙNG một cột (Curator ở
+    # `agents/nodes/curator.py`, người dùng ở `voice_service.update_transcript`), nên nếu
+    # không có cột này thì "text_raw != text_cleaned" là bằng chứng DUY NHẤT còn lại — và
+    # nó nói dối: bản người dùng tự gõ cũng khác text_raw, và UI sẽ tô vàng nó thành
+    # "Curator sửa". Màu VÀNG phải có nghĩa CHÍNH XÁC là "AI Curator đã đổi chữ này".
+    #
+    # NULL = chưa có bản sạch, HOẶC dòng cũ tạo trước cột này (không suy đoán ngược được —
+    # xem migration). NULL thì KHÔNG tô vàng: thà mất một nhãn còn hơn gán sai tác giả.
+    text_cleaned_by: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     # ---- Nhãn người nói ----
     # Tóm tắt từ file MP3 (module 5.1): luôn NULL — 1 luồng audio trộn sẵn, không tách được ai nói.

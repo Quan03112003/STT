@@ -237,3 +237,127 @@ def test_sua_noi_dung_van_hoat_dong_binh_thuong(db_session):
     )
 
     assert resp.segments[0].text == "nội dung đã sửa"
+
+
+# ---------------------------------------------------------------------------
+# Xuất xứ Curator trên API transcript (RAW + span màu vàng)
+# ---------------------------------------------------------------------------
+
+
+def _segment_curator(db, job: AudioJob) -> TranscriptSegment:
+    seg = TranscriptSegment(
+        job_id=job.id,
+        start_ms=0,
+        end_ms=13000,
+        text_raw="em đang dùng me mô ri cho ai dần",
+        text_cleaned="em đang dùng memory cho agent",
+        text_cleaned_by="curator",
+        confidence=0.22,
+        words=[
+            {"text": "em", "start_ms": 100, "end_ms": 200, "p": 0.95},
+            {"text": "đang", "start_ms": 200, "end_ms": 300, "p": 0.93},
+            {"text": "dùng", "start_ms": 300, "end_ms": 400, "p": 0.91},
+            {"text": "me", "start_ms": 12100, "end_ms": 12250, "p": 0.31},
+            {"text": "mô", "start_ms": 12250, "end_ms": 12420, "p": 0.22},
+            {"text": "ri", "start_ms": 12420, "end_ms": 12680, "p": 0.44},
+            {"text": "cho", "start_ms": 12700, "end_ms": 12800, "p": 0.90},
+            {"text": "ai", "start_ms": 12800, "end_ms": 12900, "p": 0.30},
+            {"text": "dần", "start_ms": 12900, "end_ms": 13000, "p": 0.33},
+        ],
+    )
+    db.add(seg)
+    db.flush()
+    return seg
+
+
+def test_transcript_tra_ve_xuat_xu_curator_tung_chu(db_session):
+    """UI cần biết CHỮ NÀO Curator sửa, không phải 'cả đoạn có thay đổi'."""
+    user = _user(db_session, "span@example.com")
+    job = _job(db_session, user)
+    _segment_curator(db_session, job)
+    db_session.commit()
+
+    response = voice_service.get_transcript(db_session, user.id, job.id)
+    seg = response.segments[0]
+
+    assert seg.text == "em đang dùng memory cho agent"
+    assert seg.text_raw == "em đang dùng me mô ri cho ai dần", "bản thô KHÔNG bị ghi đè"
+    assert seg.curator_called is True
+    assert seg.text_cleaned_by == "curator"
+    sua = [s for s in seg.curator_spans if s.status == "curator_corrected"]
+    assert [s.text for s in sua] == ["memory", "agent"]
+    assert sua[0].raw_text == "me mô ri"
+    assert (sua[0].start_ms, sua[0].end_ms) == (12100, 12680), "hợp mốc của 'me mô ri'"
+
+
+def test_transcript_cu_khong_co_ban_sach_van_hien_thi_nhu_truoc(db_session):
+    """Job cũ: không `text_cleaned` -> không span, FE giữ nguyên đường tô đỏ theo `words`."""
+    user = _user(db_session, "cu@example.com")
+    job = _job(db_session, user)
+    seg = _segment(db_session, job, None)
+    seg.words = [{"text": "nội", "start_ms": 0, "end_ms": 500, "p": 0.2}]
+    db_session.commit()
+
+    response = voice_service.get_transcript(db_session, user.id, job.id)
+
+    assert response.segments[0].curator_spans is None
+    assert response.segments[0].curator_called is False
+    assert response.segments[0].words, "vẫn còn dữ liệu từng từ để tô đỏ"
+
+
+def test_ban_nguoi_dung_sua_khong_bi_trinh_bay_thanh_curator_sua(db_session):
+    """Người dùng gõ chữ khác bản thô — KHÔNG được tô vàng như thể AI sửa."""
+    user = _user(db_session, "human-span@example.com")
+    job = _job(db_session, user)
+    seg = _segment_curator(db_session, job)
+    seg.text_cleaned = "em đang dùng bộ nhớ cho tác tử"
+    seg.text_cleaned_by = "human"
+    db_session.commit()
+
+    response = voice_service.get_transcript(db_session, user.id, job.id)
+    item = response.segments[0]
+
+    assert item.text == "em đang dùng bộ nhớ cho tác tử", "vẫn hiển thị bản người dùng"
+    assert item.curator_spans is None, "không có span vàng cho chữ người dùng tự gõ"
+    assert item.curator_called is False
+    assert item.text_cleaned_by == "human"
+
+
+def test_dong_lich_su_khong_ro_tac_gia_thi_khong_doan_la_curator(db_session):
+    """`text_cleaned_by IS NULL` (trước khi có cột) -> hiển thị bình thường, KHÔNG vàng."""
+    user = _user(db_session, "legacy-span@example.com")
+    job = _job(db_session, user)
+    seg = _segment_curator(db_session, job)
+    seg.text_cleaned_by = None
+    db_session.commit()
+
+    item = voice_service.get_transcript(db_session, user.id, job.id).segments[0]
+
+    assert item.text == "em đang dùng memory cho agent", "text cũ vẫn hiện đủ"
+    assert item.curator_spans is None
+    assert item.curator_called is False
+
+
+def test_luu_sua_tay_ghi_tac_gia_la_human(db_session):
+    """Đường ghi của NGƯỜI phải đóng dấu provenance, nếu không lượt sau sẽ tô vàng nhầm."""
+    from src.models.voice import SegmentTextEdit, TranscriptEditRequest
+
+    user = _user(db_session, "human-write@example.com")
+    job = _job(db_session, user)
+    seg = _segment_curator(db_session, job)
+    db_session.commit()
+
+    voice_service.update_transcript(
+        db_session,
+        user.id,
+        job.id,
+        TranscriptEditRequest(
+            segments=[SegmentTextEdit(id=seg.id, text="em đang dùng bộ nhớ cho tác tử")],
+            speaker_names={},
+        ),
+    )
+
+    db_session.refresh(seg)
+    assert seg.text_cleaned == "em đang dùng bộ nhớ cho tác tử"
+    assert seg.text_cleaned_by == "human", "Curator không được nhận công của người dùng"
+    assert seg.text_raw == "em đang dùng me mô ri cho ai dần", "bản thô bất khả xâm phạm"

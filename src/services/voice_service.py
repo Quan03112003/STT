@@ -20,6 +20,7 @@ from src.core.exceptions import (
 from src.core.logging import get_logger
 from src.db.enums import AudioJobStatus, CitationSourceType, ClaimType
 from src.db.models import (
+    TEXT_CLEANED_BY_HUMAN,
     AudioHighlight,
     AudioJob,
     Citation,
@@ -44,6 +45,7 @@ from src.models.voice import (
 from src.models.operation import OperationSourceType
 from src.queue import get_redis
 from src.services import job_progress
+from src.services.curator_diff import build_correction_spans, is_curator_authored
 from src.services.job_status_service import doi_chieu_voi_rq
 from src.services.storage_service import (
     StorageError,
@@ -366,6 +368,11 @@ def list_jobs(
     ]
 
 
+def _do_curator_viet(row: TranscriptSegment) -> bool:
+    """Xem `curator_diff.is_curator_authored` — định nghĩa dùng chung với màn họp."""
+    return is_curator_authored(row.text_raw, row.text_cleaned, row.text_cleaned_by)
+
+
 def get_transcript(
     db: Session,
     user_id: uuid.UUID,
@@ -426,6 +433,27 @@ def get_transcript(
             confidence=row.confidence,
             needs_review=row.needs_review,
             words=row.words,
+            text_raw=row.text_raw,
+            # Căn RAW ↔ CLEANED TẠI LÚC ĐỌC, không lưu thêm cột: phép căn là tất định và
+            # mọi đầu vào (`text_raw`, `text_cleaned`, `words`) đều đã có sẵn trong DB.
+            # Nhờ vậy không cần migration, và bản ghi cũ (thiếu `text_cleaned`) tự nhận
+            # `curator_spans=None` rồi rơi về đúng cách hiển thị cũ.
+            # VÀNG = "AI Curator đổi chữ này", KHÔNG phải "cleaned khác raw". Bản người
+            # dùng tự gõ cũng khác raw; provenance là thứ duy nhất tách được hai ca đó.
+            # NULL (dòng lịch sử, không rõ tác giả) -> không tô vàng, chỉ hiển thị bình thường.
+            curator_called=_do_curator_viet(row),
+            text_cleaned_by=row.text_cleaned_by,
+            curator_spans=(
+                build_correction_spans(
+                    row.text_raw or "",
+                    row.text_cleaned,
+                    row.words,
+                    segment_start_ms=row.start_ms,
+                    segment_end_ms=row.end_ms,
+                )
+                if _do_curator_viet(row)
+                else None
+            ),
         )
         for row in rows
     ]
@@ -625,7 +653,14 @@ def update_transcript(
             db.execute(
                 update(TranscriptSegment)
                 .where(TranscriptSegment.id == s.id)
-                .values(text_cleaned=noi_dung or None, needs_review=False)
+                .values(
+                    text_cleaned=noi_dung or None,
+                    # NGƯỜI viết dòng này, không phải Curator. Đây là thứ chặn UI tô vàng
+                    # chữ người dùng vừa gõ rồi chú thích "Đã được Curator sửa từ ...", và
+                    # cũng là thứ chặn Curator chạy đè lên bản sửa tay ở lượt sau.
+                    text_cleaned_by=TEXT_CLEANED_BY_HUMAN if noi_dung else None,
+                    needs_review=False,
+                )
             )
 
     speaker_assignments = (

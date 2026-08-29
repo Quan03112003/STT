@@ -129,3 +129,24 @@ export function demTuTe(daCham: ReadonlyArray<TuDaCham>): number {
   for (const t of daCham) if (t.te) n += 1;
   return n;
 }
+
+
+/**
+ * Khoảng audio để nghe lại MỘT chữ.
+ *
+ * Một từ chỉ dài vài trăm ms — phát đúng chừng đó thì nghe như tiếng click, không đủ để
+ * người duyệt phán đoán. Nới thêm `DEM_NGHE_LAI_MS` mỗi bên để có ngữ cảnh, rồi kẹp vào
+ * [0, tổng thời lượng] để không tua ra ngoài file.
+ */
+export const DEM_NGHE_LAI_MS = 1_500;
+
+export function reviewAudioWindow(
+  wordStartMs: number,
+  wordEndMs: number,
+  durationMs: number,
+): { start_ms: number; end_ms: number } {
+  return {
+    start_ms: Math.max(0, wordStartMs - DEM_NGHE_LAI_MS),
+    end_ms: Math.min(durationMs, wordEndMs + DEM_NGHE_LAI_MS),
+  };
+}

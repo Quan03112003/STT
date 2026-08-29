@@ -251,6 +251,19 @@ class Settings(BaseSettings):
         "Finetune/curator_finetune/runs/curator_router_benchmark_v1/confidence_threshold.json"
     )
 
+    # Risk Assessor V2.3 router (services/risk_assessor_router.py). ĐÂY LÀ ROUTER SẢN XUẤT
+    # theo benchmark đã đóng băng: đầu vào là text_raw + ngữ cảnh trước/sau + confidence
+    # PhoWhisper, đầu ra là P(Need-Curator). `>= threshold` mới gọi DeepSeek Curator.
+    # 0.29 KHÔNG phải confidence của PhoWhisper — nó là xác suất của head `need_curator`.
+    # MẶC ĐỊNH TẮT: bật lên đòi hỏi model V2.3 đã có đường suy luận thật (xem
+    # `src/modal/risk_assessor_v23.py`). Tắt = giữ nguyên hành vi production hiện tại.
+    curator_risk_router_enabled: bool = False
+    # NGUỒN SỰ THẬT DUY NHẤT của ngưỡng — artifact benchmark đã đóng băng, không hằng số rời.
+    curator_risk_router_threshold_path: str = "V23_FINAL_RESULT/frozen_threshold.json"
+    modal_risk_assessor_app_name: str = "p034-risk-assessor-v23"
+    modal_risk_assessor_class_name: str = "RiskAssessorV23"
+    risk_assessor_modal_timeout_sec: float = Field(default=120.0, gt=0, le=600)
+
     # Database
     database_url: str = "sqlite:///./data/app.db"
     # Cloudflare R2
