@@ -1,0 +1,73 @@
+{
+  "benchmark_touched_during_calibration": false,
+  "calibration_dataset": {
+    "blocks": 12,
+    "name": "Government DEV (curator_government_v2_train/dev_canonical.jsonl)",
+    "prior_use": "NOT VIRGIN - this split was the model-selection set for the Government LR probes. It has never been used to tune a confidence threshold, and the frozen Government benchmark remains untouched, but T is chosen on data checkpoint-22 was already graded against.",
+    "segments": 88,
+    "sha256": "b68e7b3707f5c1cb0e19f4df9cfb72f798eae83e42cd4dfb7e498ffd3c3f630e",
+    "sources": [
+      "gov_002_qh6_open_2023",
+      "gov_011_party_state_inaugural_2024"
+    ]
+  },
+  "calibration_metrics": {
+    "cer": 0.0523,
+    "major": 0,
+    "minor": 0,
+    "segment_exact_match_rate": 0.5341,
+    "severe": 0,
+    "unsupported_clauses": 0,
+    "unsupported_entities": 0,
+    "unsupported_numbers_or_codes": 0,
+    "wer": 0.0613
+  },
+  "candidates_sha256": "bf57feaa1fc07e066123f01786e2409febb59f8640852690cbe0c3b6b0e1634c",
+  "confidence_metric": "min(word.probability) over the segment's PhoWhisper words",
+  "confidence_metric_limitation": "PRODUCTION confidence is min(word probability) over a DIARIZATION TURN. The value calibrated here is min(word probability) over a GOLD SEGMENT/WINDOW, recomputed from the stored word probabilities of the same PhoWhisper run. The formula is preserved but the segmentation is not, so T is a GOVERNMENT RECONSTRUCTED-CONFIDENCE THRESHOLD and MUST NOT yet be claimed to be a universally transferable production threshold.",
+  "eligible_thresholds": [
+    0.2626,
+    0.3388
+  ],
+  "first_unsafe_cause": "gov_002_qh6_open_2023_B10/S73 - unsupported_entity_insertion ('Kính thưa Quốc hội' never spoken); the same failure the Government LR probe audit found.",
+  "first_unsafe_threshold": 0.4381,
+  "frozen_at": "2026-08-28T09:16:38.931325+00:00",
+  "gain_over_raw_is_within_noise": {
+    "block_bootstrap_10000_mean_delta_wer": -0.00069,
+    "block_bootstrap_95pct_ci": [
+      -0.00246,
+      0.00063
+    ],
+    "delta_wer": -0.0007,
+    "interpretation": "The improvement is 2 word edits out of 3082 and the bootstrap CI spans zero. Applying the tie-break rule literally ('if effectively tied, choose the lower routing rate') would select ROUTE_NONE. T=0.3388 is frozen instead so the final benchmark can still measure the routed architecture, but routing is only justified if it clears a real margin on the held-out benchmark.",
+    "p_routed_better_than_raw": 0.723,
+    "reference_words": 3082,
+    "word_edits_raw": 191,
+    "word_edits_routed": 189
+  },
+  "gold_modified": false,
+  "guard_accepted": 8,
+  "guard_reject_reasons": {
+    "excessive_deletion": 1
+  },
+  "guard_rejected": 1,
+  "guard_sha256": "473bcb2113d921543fdbd3a58f5aa373d2546d9141faa0f81c765384dd030215",
+  "guard_version": "curator_guard with numeral-conversion fix (spoken->digit no longer flagged)",
+  "raw_baseline_metrics": {
+    "cer": 0.0525,
+    "major": 0,
+    "minor": 0,
+    "segment_exact_match_rate": 0.5341,
+    "severe": 0,
+    "unsupported_clauses": 0,
+    "unsupported_entities": 0,
+    "unsupported_numbers_or_codes": 0,
+    "wer": 0.062
+  },
+  "recalibrated_after_guard_fix": true,
+  "routed_at_threshold": 9,
+  "routed_pct_at_threshold": 10.23,
+  "selection_rule": "hard gate: final severe regressions == 0 AND structural violations == 0; among eligible thresholds, lowest DEV WER. Eligible set {ROUTE_NONE, 0.2626, 0.3388}: severe becomes 1 at T>=0.4381.",
+  "threshold": 0.3388,
+  "verdict": "ROUTE"
+}

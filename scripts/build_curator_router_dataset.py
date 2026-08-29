@@ -21,8 +21,8 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
-FALLBACK = REPO / "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22"
-GOV = REPO / "Finetune/curator_finetune/data/curator_government_v2_train"
+FALLBACK = REPO / "Finetune/_archive/curator/model/curator_stage1_it85_checkpoint22"
+GOV = REPO / "Finetune/_shared/corpus/curator_government_v2_train"
 EXPECTED_FALLBACK_SHA = "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8"
 FORBIDDEN_SHA = {
     "9efed74e8376493bf48eb53cba2d376ffa0528c955e9f46cfae31f43ef402574": "Repair V1",
@@ -59,7 +59,7 @@ def main() -> int:
     ap.add_argument("--split", choices=sorted(SPLITS), required=True)
     a = ap.parse_args()
     spec = SPLITS[a.split]
-    pkg = REPO / f"Finetune/kaggle_curator_router_{a.split}_input"
+    pkg = REPO / f"Finetune/_shared/kaggle_packages/curator_router_{a.split}_input"
 
     src_adapter = FALLBACK / "adapter_model.safetensors"
     actual = sha(src_adapter)

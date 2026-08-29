@@ -1,7 +1,7 @@
 """Embed `facts.content` — model tiếng Việt 1024 chiều.
 
 DeepSeek không có API embedding nên self-host. `EMBEDDING_BACKEND=modal` gọi app
-`p034-embed` trên workspace hung-ai-labs (environment main). Thiếu model / Modal lỗi
+`p034-embed` trên workspace concainit452005 (environment main). Thiếu model / Modal lỗi
 → RAG chạy full-text (`embedding` NULL). Không được làm hỏng pipeline tóm tắt.
 """
 
@@ -120,7 +120,7 @@ def _embed_modal(texts: list[str]) -> list[list[float]]:
         raise ModalEmbedError(
             f"Không tìm thấy app '{settings.modal_embed_app_name}' "
             f"(env={settings.modal_environment}) trên Modal. "
-            "Đăng nhập workspace hung-ai-labs rồi: modal deploy modal_embed.py"
+            "Đăng nhập workspace concainit452005 rồi: modal deploy modal_embed.py"
         ) from exc
     vecs = lop().encode.remote(texts)
     if not isinstance(vecs, list) or (vecs and len(vecs[0]) != EMBEDDING_DIM):

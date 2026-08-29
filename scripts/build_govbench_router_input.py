@@ -10,10 +10,10 @@ import ast, hashlib, json, shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-BENCH = ROOT / "Finetune/kaggle_curator_government_v2_upload/government_benchmark_v1.jsonl"
-CANON = ROOT / "Finetune/kaggle_curator_router_final_input/data/canonical_with_confidence.jsonl"
-DS = ROOT / "Finetune/curator_finetune/runs/curator_router_benchmark_v1/system_1_deepseek_outputs.jsonl"
-PKG = ROOT / "Finetune/kaggle_risk_assessor_govbench_input"
+BENCH = ROOT / "Finetune/RiskAssessor/datasets/eval/government_benchmark_v1.jsonl"
+CANON = ROOT / "Finetune/RiskAssessor/datasets/router_calibration/final_canonical_with_confidence.jsonl"
+DS = ROOT / "Finetune/_archive/curator/runs/curator_router_benchmark_v1/system_1_deepseek_outputs.jsonl"
+PKG = ROOT / "Finetune/_shared/kaggle_packages/risk_assessor_govbench_input"
 
 
 def lit(v):

@@ -1,0 +1,438 @@
+{
+  "component": "TemplateParser",
+  "contract_version": "templateparser_v5_contract_v1",
+  "model_version": "TemplateParser Qwen V5 / checkpoint-77",
+  "model_artifact": {
+    "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+    "adapter_type": "LoRA",
+    "sha256_adapter_model": "d18ebf311f6b7f25fb0cbef40bba85dbdfef11318dedd30a8c1fbc7acb728c4f",
+    "sha256_adapter_config": "12dadb18a47397f2170ff34b973b882fb6d2ac9e68584c0855035d802500eb7f",
+    "production_status": "CANARY",
+    "selected_checkpoint": 77,
+    "selection_note": "Selected by DEV before final Golden evaluation",
+    "local_path": "Finetune/TemplateParser/model/",
+    "training_hyperparameters_recovered": {
+      "source": "Finetune/TemplateParser/history/{trainer_state.json,training_args.bin}",
+      "global_step": 77,
+      "max_steps": 77,
+      "num_train_epochs": 1,
+      "per_device_train_batch_size": 1,
+      "gradient_accumulation_steps": 8,
+      "learning_rate": 2e-05,
+      "seed": 42,
+      "output_dir": "/kaggle/working/qwen_v5_checkpoints",
+      "implied_training_examples": "77 optimizer steps x 8 = 609-616 examples",
+      "implication": "The V5 dataset in the prep workspace has 367 TRAIN rows (497 merged fingerprints in total). It cannot have produced 77 steps at batch 1 x accum 8. checkpoint-77 was therefore trained on a different, larger corpus that is not present in either workspace."
+    }
+  },
+  "deployment": {
+    "platform": "Modal",
+    "app": "p034-templateparser-v5",
+    "class": "TemplateParserV5",
+    "gpu": "T4",
+    "health": {
+      "ok": true,
+      "app": "p034-templateparser-v5",
+      "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+      "adapter": "checkpoint-77",
+      "micro_batch_size": 8
+    },
+    "decoding": "greedy (do_sample=False), max_new_tokens=256",
+    "backend_env": "TEMPLATE_PARSER_BACKEND=qwen_v5, TEMPLATE_PARSER_FALLBACK_DEEPSEEK=false",
+    "modified_by_this_evaluation": false
+  },
+  "canonical_contract": {
+    "file": "label_contract.json",
+    "field_key": "36 Vietnamese snake_case keys from V5_FIELD_REGISTRY.csv (35 KNOWN35 + 1 OPENWORLD)",
+    "field_type": [
+      "text",
+      "date",
+      "currency",
+      "number"
+    ],
+    "person_role": [
+      "ABSENT_PARTICIPANT",
+      "DOCUMENT_AUTHOR",
+      "INVESTOR_REPRESENTATIVE",
+      "MEETING_CHAIR",
+      "MEETING_ORGANIZER",
+      "MEETING_PARTICIPANT",
+      "MINUTES_RECORDER",
+      "NONE",
+      "PARTY_A_REPRESENTATIVE",
+      "PARTY_B_REPRESENTATIVE",
+      "REPRESENTATIVE",
+      "UNKNOWN"
+    ],
+    "alias_tables_proven": 4,
+    "alias_tables_proven_detail": "person_role only, from production ROLE_ALIASES",
+    "field_key_aliases_created": 0,
+    "field_key_aliases_reason": "The GOLDEN field_key vocabulary is already canonical: every non-empty gold_field_key in TRAIN, DEV and GOLDEN is a member of V5_FIELD_REGISTRY, with zero out-of-registry values. There was never a Golden-side taxonomy to repair. The divergence is entirely on the model side."
+  },
+  "benchmark": {
+    "name": "templateparser_benchmark_v1.jsonl (canonicalised GOLDEN split)",
+    "derived_from": "/Users/hunggoodboy/Documents/qwen_v5_prep_v3_web_augmented/TemplateParser_Golden_V5_FINAL.csv",
+    "original_preserved_unmodified": true,
+    "rows": 34,
+    "gold_positive": 33,
+    "gold_negative": 1,
+    "status": "DEVELOPMENT_ONLY",
+    "status_reason": "The benchmark is internally sound — labels are canonical, no fingerprint / model_input / filename / template-family leakage against TRAIN or DEV, and MODEL_MANIFEST records that checkpoint-77 was selected on DEV, so GOLDEN was not consumed for model selection. It is nevertheless not a defensible FINAL benchmark: (a) n=34 with exactly ONE negative row, so specificity is unmeasurable; (b) 22/34 rows are SOURCE_DERIVED_RECONSTRUCTION rather than real documents; (c) coverage is 19 of 36 canonical keys at roughly one row per key, so per-class numbers carry no statistical weight; (d) the corpus that actually trained checkpoint-77 is unidentified, so leakage against the deployed model cannot be excluded on any axis. It is valid for what it was used for here: measuring contract conformance and schema reliability.",
+    "previously_consumed_for_model_selection": false,
+    "human_reviewed": "partially — V5_FIELD_OWNERSHIP_AUDIT.csv and WEB_AUGMENT_PRODUCTION_VERIFICATION.csv record label review; no second-annotator agreement figure exists"
+  },
+  "metrics": {
+    "total_rows": 34,
+    "schema_valid_rows": 33,
+    "schema_valid_rate": 0.9705882352941176,
+    "is_placeholder": {
+      "tp": 29,
+      "fp": 1,
+      "fn": 4,
+      "tn": 0,
+      "accuracy": 0.8529411764705882,
+      "precision": 0.9666666666666667,
+      "recall": 0.8787878787878788,
+      "f1": 0.9206349206349207,
+      "note": "a schema-invalid row counts as a non-detection, never as a free pass"
+    },
+    "field_key": {
+      "scored_rows": 33,
+      "exact_accuracy": 0.0,
+      "in_canonical_vocabulary_rate": 0.0,
+      "macro_f1": null,
+      "macro_f1_reason": "undefined: the model emitted 0 labels inside the canonical field_key space, so every canonical class has precision 0/0",
+      "per_class": {
+        "chu_tri": {
+          "support": 3,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "chuc_vu": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "dia_diem": {
+          "support": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "don_vi": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "muc_dich_chuong_trinh": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ngay_hop": {
+          "support": 4,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ngay_thang": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "nguoi_lap_bien_ban": {
+          "support": 4,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "noi_dung_thao_luan": {
+          "support": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "so_bien_ban": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "so_luong": {
+          "support": 4,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "so_phieu_khong_tan_thanh": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ten_cong_ty": {
+          "support": 2,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ten_du_an": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "ten_hoi_dong": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "thanh_vien_tham_du": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "thanh_vien_vang_mat": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "trich_yeu": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "y_kien_thanh_vien": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "predicted_vocabulary": [
+        "case_number",
+        "company_name",
+        "date",
+        "document_number",
+        "incident_location",
+        "location",
+        "meeting_attendee_count",
+        "meeting_attendees",
+        "meeting_date",
+        "meeting_minutes_attendance",
+        "meeting_minutes_attendee",
+        "meeting_president_name",
+        "meeting_purpose",
+        "meeting_topic",
+        "number_of_participants",
+        "person_name",
+        "person_statement",
+        "project_manager",
+        "project_name",
+        "shareholder_representative",
+        "total_selected_households"
+      ]
+    },
+    "field_type": {
+      "scored_rows": 33,
+      "exact_accuracy": 0.8787878787878788,
+      "per_class": {
+        "date": {
+          "support": 5,
+          "correct": 4,
+          "accuracy": 0.8
+        },
+        "number": {
+          "support": 5,
+          "correct": 3,
+          "accuracy": 0.6
+        },
+        "text": {
+          "support": 23,
+          "correct": 22,
+          "accuracy": 0.9565217391304348
+        }
+      },
+      "predicted_distribution": {
+        "text": 24,
+        "date": 5,
+        "null": 1,
+        "number": 3
+      }
+    },
+    "person_role": {
+      "scored_rows": 9,
+      "scored_definition": "gold person_role not in {NONE, UNKNOWN, empty}",
+      "exact_accuracy": 0.0,
+      "in_canonical_vocabulary_rate": 0.3333333333333333,
+      "per_class": {
+        "DOCUMENT_AUTHOR": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "MEETING_CHAIR": {
+          "support": 3,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "MINUTES_RECORDER": {
+          "support": 3,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "PARTY_A_REPRESENTATIVE": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        },
+        "PARTY_B_REPRESENTATIVE": {
+          "support": 1,
+          "correct": 0,
+          "accuracy": 0.0
+        }
+      },
+      "predicted_vocabulary": [
+        "ATTENDEE",
+        "MEETING_ATTENDEE",
+        "MEETING_PRESIDENT",
+        "NONE",
+        "PRESIDENT",
+        "SHAREHOLDER"
+      ]
+    },
+    "fully_correct_row_rate": 0.0,
+    "fully_correct_rows": 0,
+    "fully_correct_definition": "schema_valid AND every applicable field (is_placeholder, and where applicable field_key, field_type, person_role) exactly correct under contract v1",
+    "n_gold_positive": 33,
+    "n_gold_negative": 1
+  },
+  "schema_validity": {
+    "schema_valid_rows": 33,
+    "schema_valid_rate": 0.9705882352941176,
+    "violations": [
+      {
+        "count": 1,
+        "type": "invalid_field_type",
+        "emitted": "field_type='date_time'",
+        "allowed": [
+          "text",
+          "date",
+          "currency",
+          "number"
+        ],
+        "sample_id": "6552867552bbd8b64eea71c3aef461ba666e3a03",
+        "file": "WEB01_LAICHAU_ND59_COMMUNITY.docx"
+      }
+    ],
+    "separation_note": "Schema validity is tracked independently of semantic correctness. date_time is NOT mapped to date: contract v1 lists it as unresolved so the production reliability defect stays visible."
+  },
+  "production_batch_behaviour": {
+    "mode": "single RPC with all rows, exactly as production calls it",
+    "succeeded": false,
+    "returned": 0,
+    "error": "TemplateParser V5 Modal failed: invalid V5 JSON at candidate[12]: '{\"is_placeholder\":true,\"field_key\":\"meeting_time\",\"semantic_group\":\"temporal_information\",\"field_type\":\"date_time\",\"person_role\":null,\"party_role\":null}'",
+    "rows_lost_to_batch_failure": 34
+  },
+  "error_reason_histogram": {
+    "missed_placeholder": 3,
+    "out_of_contract_field_key": 33,
+    "wrong_field_type": 4,
+    "wrong_person_role": 3,
+    "out_of_contract_person_role": 6,
+    "schema_violation:invalid_json": 1,
+    "false_placeholder": 1
+  },
+  "leakage_check": {
+    "axes_checked": [
+      "fingerprint",
+      "model_input",
+      "original_filename",
+      "template_family",
+      "normalized context_before",
+      "normalized previous_line"
+    ],
+    "GOLDEN_vs_TRAIN": {
+      "fingerprint": 0,
+      "model_input": 0,
+      "original_filename": 0,
+      "family": 0,
+      "normalized_context_before": 12,
+      "normalized_previous_line": 8
+    },
+    "GOLDEN_vs_DEV": {
+      "fingerprint": 0,
+      "model_input": 0,
+      "original_filename": 0,
+      "family": 0
+    },
+    "TRAIN_vs_DEV": {
+      "fingerprint": 0,
+      "model_input": 0,
+      "original_filename": 0,
+      "family": 0
+    },
+    "verdict": "no instance-level leakage on any hard axis",
+    "soft_overlap_note": "The 12 context_before and 8 previous_line collisions are generic Vietnamese form boilerplate ('V/v:', 'Số:', 'Hôm nay, ngày', 'Chủ trì: Ông (bà)') shared by independent documents. They are lexical idioms, not repeated samples: not one full model_input or fingerprint is shared.",
+    "caveat": "This covers only the TRAIN/DEV splits sitting beside this GOLDEN file. Leakage against the corpus that actually trained checkpoint-77 could NOT be verified because that corpus is not identified anywhere in either workspace.",
+    "split_disjointness": "GOLDEN, TRAIN and DEV share no template family"
+  },
+  "data_lock": {
+    "file": "QWEN_V5_DATA_LOCK.json",
+    "status": "NOT_FROZEN__DATA_GATE_FAILED",
+    "ready_for_v5_training": false,
+    "training_launched": false,
+    "failed_gates": [
+      "negative supervision effectively absent: 5 negatives / 497 rows (1.01%), ALL a single letterhead-underscore pattern from 3 documents",
+      "DOT/ELLIPSIS negatives = 0, yet that is the shape the production scanner emits most (4535 of 5455 hits in the local corpus)",
+      "DEV carries 2 negatives -> negative rejection is only measurable at 0/50/100%; the V4 failure mode cannot be evaluated",
+      "GOLDEN is 22/34 SOURCE_DERIVED_RECONSTRUCTION -> reconstructions dominate the promotion set",
+      "GOLDEN covers 18/35 Known35 at median 1 row/field",
+      "DEV covers 20/35 Known35 at median 2 rows/field",
+      "open-world key overlap = 2 across every split pair (Phase 8 disjointness not met)"
+    ],
+    "passed_gates": [
+      "100% model inputs production-scanner-derived",
+      "0 unresolved label conflicts",
+      "0 fingerprint/model_input/filename/family leakage",
+      "35/35 Known35 represented in TRAIN",
+      "role output schema valid"
+    ],
+    "impact_classification": {
+      "label_correctness": "NOT AFFECTED — '0 unresolved label conflicts' and 'role output schema valid' are passed gates",
+      "leakage": "NOT AFFECTED — '0 fingerprint/model_input/filename/family leakage' is a passed gate, independently reconfirmed here",
+      "provenance": "AFFECTED — 22/34 GOLDEN rows are reconstructions, 0 raw externally downloaded DOCX",
+      "distribution": "AFFECTED — negatives are 5/497 (1.01%) and all one letterhead-underscore shape; DOT/ELLIPSIS negatives = 0 although that is the shape production emits most (4535/5455 local hits); GOLDEN covers 18/35 Known35 at median 1 row/field",
+      "sample_count": "AFFECTED — 34 GOLDEN rows, 1 negative",
+      "training_readiness_only": false
+    },
+    "reading": "The gate failures are about negative supervision, class coverage and provenance, not about wrong labels or leakage. The 34 GOLDEN rows are not 'unusable'; they are too small and too skewed to certify a final accuracy number, and their provenance is reconstruction-heavy. Note also training_launched=false: this dataset never trained a model, which is consistent with the recovered checkpoint-77 hyperparameters."
+  },
+  "why_gold_and_model_diverged": {
+    "conclusion": "D + C — GOLDEN belongs to the V5 task definition; the deployed checkpoint does not implement it.",
+    "detail": "GOLDEN was never mis-mapped (option A is false: it is already canonical) and the training data was never remapped later (option B is false: TRAIN, DEV and GOLDEN are label-identical, all inside V5_FIELD_REGISTRY). The divergence is that checkpoint-77 was trained before/outside this dataset — its recovered step count implies ~610 training examples against the V5 set's 367 TRAIN rows, and QWEN_V5_DATA_LOCK.json records training_launched=false. The deployed prompt in src/modal/templateparser_v5.py also enumerates no vocabulary at all, so the checkpoint is free to emit an open English label space, which it does."
+  },
+  "evaluation_config": {
+    "mode": "inference only against the already-deployed Modal app",
+    "client": "src.services.modal_templateparser_v5.predict_candidates (unmodified)",
+    "input_fields": [
+      "raw",
+      "context_before",
+      "previous_line",
+      "context_after"
+    ],
+    "passes": [
+      "isolated: one candidate per RPC (scored)",
+      "production batch: all 34 in one RPC (reported, never scored)"
+    ],
+    "contract_builder": "scripts/build_templateparser_label_contract.py",
+    "eval_script": "scripts/eval_templateparser_v5_contract_v1.py",
+    "retrained": false,
+    "redeployed": false,
+    "production_modified": false
+  },
+  "sha256": {
+    "TemplateParser_Golden_V5_FINAL.csv (ORIGINAL, unmodified)": "55ab1c198a51adcb9bb0ea42274ac2aeb7212565ba7f4b565d87d36c81e67f24",
+    "V5_FIELD_REGISTRY.csv": "be01868cbfe6a5b6181567c5e4246b688b492bdff634c72a9686253d8ffce108",
+    "QWEN_V5_DATA_LOCK.json": "80e249737f7d816cebe49756b668a145cbda23e6f0fd0dc2683af53eca6ffc00",
+    "templateparser_benchmark_v1.jsonl": "7b502f20ef9f17d6a146a6bc3b1533a5b190a411891bd706f17949b7a42d7609",
+    "label_contract.json": "8eeb14697a2c084209af5eb4e0a80807eb3584655713532a6603b50c90b448c9",
+    "predictions.jsonl": "3ac4f571efb32420c9263510d19bd9b51e4be5c93cf087d3bdf30ef0d6430591",
+    "errors.jsonl": "0da011783e383b97524c06c02508bf2d6bc604b178086d1203cbda2114e1565b",
+    "scripts/build_templateparser_label_contract.py": "97aba9bde4bb0a088a4689da98fb296943d4a57721caf9562dc70607e349f6b8",
+    "scripts/eval_templateparser_v5_contract_v1.py": "b44cc48c3387b5180a01c427ca3670673bc5ca28086dafa4bc49f117afa528f4",
+    "adapter_model.safetensors (checkpoint-77, local)": "d18ebf311f6b7f25fb0cbef40bba85dbdfef11318dedd30a8c1fbc7acb728c4f",
+    "adapter_config.json (checkpoint-77, local)": "12dadb18a47397f2170ff34b973b882fb6d2ac9e68584c0855035d802500eb7f"
+  },
+  "created_at": "2026-08-29T04:52:25.367731+00:00"
+}

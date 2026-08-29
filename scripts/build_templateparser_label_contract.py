@@ -23,7 +23,7 @@ from pathlib import Path
 
 PREP = Path("/Users/hunggoodboy/Documents/qwen_v5_prep_v3_web_augmented")
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "FINAL_AI_EVIDENCE/TemplateParser_FINAL_RESULT"
+OUT = ROOT / "Finetune/TemplateParser/benchmarks/golden_v1"
 
 REGISTRY = PREP / "V5_FIELD_REGISTRY.csv"
 GOLD = PREP / "TemplateParser_Golden_V5_FINAL.csv"

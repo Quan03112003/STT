@@ -1,0 +1,80 @@
+# GOVERNMENT_LR_PROBE_3E5
+
+Decision: REJECT_KEEP_FALLBACK
+Selected model: curator_stage1_it85_checkpoint22
+
+# DATASET
+
+government: 44 examples, 18018 tokens (84.7706%)
+public: 17 examples, 1065 tokens (5.0106%)
+workshop: 10 examples, 2172 tokens (10.2188%)
+Total train examples: 71
+Max serialized tokens: 1860  p95: 1446  >2048: 0  target truncations: 0
+
+# TRAINING
+
+Base: Qwen/Qwen2.5-7B-Instruct
+Starting adapter SHA: 808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8
+New adapter SHA: fe0d08806bec9737699cf8e1cf8b62823e1555b887fd33c6cfbf2a07ec5104da
+Steps: 10  lr: 3e-05  epochs: 1  seed: 42
+Loss: 0.2160 -> 0.2222 (min 0.1632)
+Runtime: 6.5 min   Peak VRAM: 4.08 GB
+
+# GOVERNMENT DEV (primary iteration signal)
+
+FALLBACK  WER 0.0574  CER 0.0504  structure 1.0000
+NEW       WER 0.0655  CER 0.0570  structure 1.0000
+RAW       WER 0.0620
+Delta WER +0.0081
+DEV severe hallucinations: 6
+
+# GOVERNMENT BENCHMARK
+
+NOT EVALUATED - the frozen benchmark is never run during an LR probe. No benchmark prediction was generated.
+
+# LEGACY IT
+
+FALLBACK  WER 0.1088  CER 0.0811
+NEW       WER 0.1172  CER 0.0896
+Samples improved/unchanged/regressed: {'improved': 2, 'regressed': 8, 'unchanged': 5}
+
+# PUBLIC
+
+FALLBACK  WER 0.0937  CER 0.0679
+NEW       WER 0.0968  CER 0.0697
+
+# HARD GATES
+
+model_only_structural_100pct: true
+severe_hallucinations_zero: false
+unsupported_entity_insertions_zero: false
+unsupported_number_or_code_insertions_zero: false
+unsupported_clause_insertions_zero: true
+json_recoverable_100pct: true
+
+# HALLUCINATION (dev, model-only)
+
+severe_hallucinations: 6
+unsupported_entity_insertions: 6
+unsupported_number_or_code_insertions: 8
+unsupported_clause_insertions: 0
+
+# WHY
+
+Hard gate(s) failed: ['severe_hallucinations_zero', 'unsupported_entity_insertions_zero', 'unsupported_number_or_code_insertions_zero']. A hallucination or a structural break is never excused by a better average WER.
+Government PRIMARY WER 0.0574 -> 0.0655; CER 0.0504 -> 0.0570
+IT WER 0.1088 -> 0.1172; Public WER 0.0937 -> 0.0968
+Model-only structural correctness (dev): 1.0000
+Selection set: dev. Frozen Government benchmark was measured for the record but did NOT influence this decision (spec S9/S15).
+
+# SAFETY
+
+Repair V1 used: false
+Second LoRA created: false
+Adapter merged into base: false
+Government benchmark in train: false
+Government dev in train: false
+Frozen benchmark modified: false
+Secrets persisted: false
+
+GOVERNMENT_LR_PROBE_3E5_DECISION = REJECT_KEEP_FALLBACK

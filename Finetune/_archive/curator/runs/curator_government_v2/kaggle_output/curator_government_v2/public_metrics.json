@@ -1,0 +1,370 @@
+{
+  "delta": {
+    "CER": {
+      "absolute": -0.0007220216606498298,
+      "fallback": 0.06787003610108304,
+      "new": 0.06714801444043321,
+      "relative": -0.010638297872340576
+    },
+    "WER": {
+      "absolute": 0.0,
+      "fallback": 0.09365079365079365,
+      "new": 0.09365079365079365,
+      "relative": 0.0
+    }
+  },
+  "eval_set": "fixed public subset of the IT85 held-out ids (never trained on)",
+  "fallback": {
+    "CER": 0.06787003610108304,
+    "WER": 0.09365079365079365,
+    "count": 20,
+    "raw_CER": 0.1292418772563177,
+    "raw_WER": 0.16666666666666666,
+    "recoverable_json_rate": 1.0,
+    "segment_count_match_rate": 1.0,
+    "segment_id_match_rate": 1.0,
+    "segment_order_match_rate": 1.0,
+    "strict_json_rate": 1.0,
+    "structural_correct_rate": 1.0
+  },
+  "new": {
+    "CER": 0.06714801444043321,
+    "WER": 0.09365079365079365,
+    "count": 20,
+    "raw_CER": 0.1292418772563177,
+    "raw_WER": 0.16666666666666666,
+    "recoverable_json_rate": 1.0,
+    "segment_count_match_rate": 1.0,
+    "segment_id_match_rate": 1.0,
+    "segment_order_match_rate": 1.0,
+    "strict_json_rate": 1.0,
+    "structural_correct_rate": 1.0
+  },
+  "per_sample": {
+    "fallback": {
+      "fleurs_000035": {
+        "cer": 0.11450381679389313,
+        "raw_wer": 0.13793103448275862,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.13793103448275862
+      },
+      "fleurs_000217": {
+        "cer": 0.11538461538461539,
+        "raw_wer": 0.3,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.15
+      },
+      "fleurs_000440": {
+        "cer": 0.13392857142857142,
+        "raw_wer": 0.44,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.2
+      },
+      "fleurs_000466": {
+        "cer": 0.08294930875576037,
+        "raw_wer": 0.13725490196078433,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.11764705882352941
+      },
+      "fleurs_000470": {
+        "cer": 0.03355704697986577,
+        "raw_wer": 0.125,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0625
+      },
+      "fleurs_000480": {
+        "cer": 0.0,
+        "raw_wer": 0.17142857142857143,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_000554": {
+        "cer": 0.026845637583892617,
+        "raw_wer": 0.0,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.029411764705882353
+      },
+      "fleurs_000572": {
+        "cer": 0.14130434782608695,
+        "raw_wer": 0.18181818181818182,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.18181818181818182
+      },
+      "fleurs_000611": {
+        "cer": 0.0,
+        "raw_wer": 0.23076923076923078,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_000670": {
+        "cer": 0.020618556701030927,
+        "raw_wer": 0.13636363636363635,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.045454545454545456
+      },
+      "fleurs_000808": {
+        "cer": 0.014925373134328358,
+        "raw_wer": 0.3870967741935484,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.03225806451612903
+      },
+      "fleurs_000931": {
+        "cer": 0.003952569169960474,
+        "raw_wer": 0.10344827586206896,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.017241379310344827
+      },
+      "fleurs_000959": {
+        "cer": 0.0,
+        "raw_wer": 0.0,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_000986": {
+        "cer": 0.21153846153846154,
+        "raw_wer": 0.2727272727272727,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.2727272727272727
+      },
+      "fleurs_000989": {
+        "cer": 0.1388888888888889,
+        "raw_wer": 0.2608695652173913,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.2608695652173913
+      },
+      "fleurs_001076": {
+        "cer": 0.03468208092485549,
+        "raw_wer": 0.075,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.075
+      },
+      "fleurs_001081": {
+        "cer": 0.3069306930693069,
+        "raw_wer": 0.375,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.375
+      },
+      "fleurs_001082": {
+        "cer": 0.0,
+        "raw_wer": 0.1590909090909091,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_001328": {
+        "cer": 0.0,
+        "raw_wer": 0.027777777777777776,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_001491": {
+        "cer": 0.25,
+        "raw_wer": 0.058823529411764705,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.23529411764705882
+      }
+    },
+    "new": {
+      "fleurs_000035": {
+        "cer": 0.0,
+        "raw_wer": 0.13793103448275862,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_000217": {
+        "cer": 0.11538461538461539,
+        "raw_wer": 0.3,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.15
+      },
+      "fleurs_000440": {
+        "cer": 0.13392857142857142,
+        "raw_wer": 0.44,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.2
+      },
+      "fleurs_000466": {
+        "cer": 0.0967741935483871,
+        "raw_wer": 0.13725490196078433,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.13725490196078433
+      },
+      "fleurs_000470": {
+        "cer": 0.03355704697986577,
+        "raw_wer": 0.125,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0625
+      },
+      "fleurs_000480": {
+        "cer": 0.0,
+        "raw_wer": 0.17142857142857143,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_000554": {
+        "cer": 0.026845637583892617,
+        "raw_wer": 0.0,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.029411764705882353
+      },
+      "fleurs_000572": {
+        "cer": 0.14130434782608695,
+        "raw_wer": 0.18181818181818182,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.18181818181818182
+      },
+      "fleurs_000611": {
+        "cer": 0.0,
+        "raw_wer": 0.23076923076923078,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_000670": {
+        "cer": 0.020618556701030927,
+        "raw_wer": 0.13636363636363635,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.045454545454545456
+      },
+      "fleurs_000808": {
+        "cer": 0.014925373134328358,
+        "raw_wer": 0.3870967741935484,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.03225806451612903
+      },
+      "fleurs_000931": {
+        "cer": 0.003952569169960474,
+        "raw_wer": 0.10344827586206896,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.017241379310344827
+      },
+      "fleurs_000959": {
+        "cer": 0.0,
+        "raw_wer": 0.0,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_000986": {
+        "cer": 0.21153846153846154,
+        "raw_wer": 0.2727272727272727,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.2727272727272727
+      },
+      "fleurs_000989": {
+        "cer": 0.1388888888888889,
+        "raw_wer": 0.2608695652173913,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.2608695652173913
+      },
+      "fleurs_001076": {
+        "cer": 0.03468208092485549,
+        "raw_wer": 0.075,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.075
+      },
+      "fleurs_001081": {
+        "cer": 0.3069306930693069,
+        "raw_wer": 0.375,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.375
+      },
+      "fleurs_001082": {
+        "cer": 0.0,
+        "raw_wer": 0.1590909090909091,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_001328": {
+        "cer": 0.0,
+        "raw_wer": 0.027777777777777776,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "fleurs_001491": {
+        "cer": 0.3888888888888889,
+        "raw_wer": 0.058823529411764705,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.4117647058823529
+      }
+    }
+  },
+  "samples": 20
+}

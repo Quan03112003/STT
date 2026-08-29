@@ -21,7 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-GOV = REPO_ROOT / "Finetune/curator_finetune/data/government_v1"
+GOV = REPO_ROOT / "Finetune/_shared/corpus/government_v1"
 DEFAULT_INPUT = GOV / "audio_selected_manifest.jsonl"
 DEFAULT_OUTPUT = GOV / "phowhisper_output/government_raw_v1.jsonl"
 

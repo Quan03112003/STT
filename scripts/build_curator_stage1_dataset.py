@@ -8,7 +8,7 @@ from pathlib import Path
 from copy import deepcopy
 from transformers import AutoTokenizer
 
-ROOT=Path(__file__).resolve().parents[1]; W=ROOT/'Finetune/curator_finetune/data/workshop_final_v1'; P=ROOT/'Finetune/curator_finetune/data/public_v1'; O=ROOT/'Finetune/curator_finetune/data/curator_train_v1'; SEED=42; MODEL='Qwen/Qwen2.5-7B-Instruct'
+ROOT=Path(__file__).resolve().parents[1]; W=ROOT/'Finetune/_shared/corpus/workshop_final_v1'; P=ROOT/'Finetune/_shared/corpus/public_v1'; O=ROOT/'Finetune/_shared/corpus/curator_train_v1'; SEED=42; MODEL='Qwen/Qwen2.5-7B-Instruct'
 SYSTEM='Bạn là chuyên gia sửa transcript ASR tiếng Việt. Sửa lỗi nhận dạng, thuật ngữ kỹ thuật, dấu câu và viết hoa dựa trên ngữ cảnh. Giữ nguyên ý, từ đệm và lặp lại thực sự được nói. Không tóm tắt, không diễn giải, không thêm hoặc bớt nội dung. Không gộp/tách đoạn và phải giữ nguyên segment ID. Trả về JSON duy nhất dạng {"segments":[{"id":"S1","text":"..."}]}.'
 def read(p): return [json.loads(x) for x in p.read_text(encoding='utf-8').splitlines() if x.strip()]
 def write(p,x): p.parent.mkdir(parents=True,exist_ok=True); p.write_text(''.join(json.dumps(r,ensure_ascii=False,sort_keys=True)+'\n' for r in x),encoding='utf-8')

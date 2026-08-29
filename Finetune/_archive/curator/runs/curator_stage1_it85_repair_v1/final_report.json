@@ -1,0 +1,108 @@
+{
+  "artifacts": {
+    "fallback_directory": "/kaggle/input/datasets/khiemkk/curator-stage1-it85-repair-v1",
+    "model_selection_file": "/kaggle/working/curator_stage1_it85_repair_v1/model_selection.json",
+    "repair_adapter": "/kaggle/working/curator_stage1_it85_repair_v1/adapter",
+    "repair_run_directory": "/kaggle/working/curator_stage1_it85_repair_v1"
+  },
+  "delta": {
+    "it_improved": 9,
+    "it_regressed": 3,
+    "it_unchanged": 3,
+    "it_wer": -0.018292682926829285,
+    "public_wer": 0.011111111111111127,
+    "tech_term_recovery": 0.06451612903225806,
+    "workshop_wer": -0.01684665226781859
+  },
+  "fallback": {
+    "actual_adapter_path": "/kaggle/input/datasets/khiemkk/curator-stage1-it85-repair-v1",
+    "id_preservation": 0.9444444444444444,
+    "it_cer": 0.10903495273686524,
+    "it_wer": 0.2049718574108818,
+    "major_regressions": 0,
+    "minor_regressions": 1,
+    "public_cer": 0.07995735607675906,
+    "public_wer": 0.12857142857142856,
+    "recoverable_json": 1.0,
+    "segment_count_preservation": 0.9444444444444444,
+    "severe_regressions": 1,
+    "sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "strict_json": 1.0,
+    "tech_term_recovery": 0.06451612903225806,
+    "workshop_cer": 0.10669647393557566,
+    "workshop_wer": 0.19870410367170627
+  },
+  "final_line": "REPAIR REJECTED — KEEP FALLBACK CHECKPOINT-22",
+  "git_safety": {
+    "git_status_summary": "No Git operations occur inside Kaggle; local preflight verified private paths ignored.",
+    "previously_tracked_private_files_untracked": true,
+    "private_artifact_paths_ignored": true
+  },
+  "lock_status": {
+    "blocking_conditions": [
+      "selected_workshop_wer_le_raw",
+      "model_only_workshop_id_preservation_100",
+      "model_only_workshop_segment_count_100",
+      "severe_content_regressions_zero",
+      "it_wer_better_than_fallback",
+      "tech_term_recovery_better_than_fallback"
+    ],
+    "locked_stage1": false
+  },
+  "model_selection": {
+    "selected_model": "FALLBACK",
+    "why": [
+      "failed: severe_content_regression_zero",
+      "failed: model_only_workshop_id_preservation_100",
+      "failed: model_only_workshop_segment_count_100",
+      "failed: model_only_workshop_order_100"
+    ]
+  },
+  "repair_data": {
+    "hard_technical_pct": 60.06071239591166,
+    "manual_review_leakage": 0,
+    "max_serialized_tokens": 1925,
+    "over_2048": 0,
+    "prompt_truncation": 0,
+    "public_pct": 8.004010360096917,
+    "rejected_leakage": 0,
+    "structural_pct": 23.903417160999247,
+    "target_truncation": 0,
+    "total_exposures": 160,
+    "train_dev_overlap": 0,
+    "unique_original_examples": 160,
+    "workshop_light_pct": 8.031860082992175
+  },
+  "repair_quality": {
+    "guarded_id_preservation": 1.0,
+    "id_preservation": 0.8888888888888888,
+    "it_cer": 0.09771378324906572,
+    "it_wer": 0.18667917448405252,
+    "major_regressions": 0,
+    "minor_regressions": 1,
+    "order_preservation": 0.8888888888888888,
+    "overcorrection_count": 15,
+    "public_cer": 0.08777540867093106,
+    "public_wer": 0.13968253968253969,
+    "recoverable_json": 1.0,
+    "segment_count_preservation": 0.8888888888888888,
+    "severe_regressions": 2,
+    "strict_json": 1.0,
+    "tech_term_recovery": 0.12903225806451613,
+    "workshop_cer": 0.09694136774718017,
+    "workshop_wer": 0.18185745140388768
+  },
+  "train_config": {
+    "final_loss": 0.3438858091831207,
+    "initial_loss": 0.3031364381313324,
+    "learning_rate": 3e-05,
+    "min_loss": 0.23781736195087433,
+    "nan_inf": 0,
+    "one_lora_only": true,
+    "oom": 0,
+    "peak_vram_gb": 6.21793270111084,
+    "runtime_seconds": 358.0608780384064,
+    "starting_adapter": "/kaggle/input/datasets/khiemkk/curator-stage1-it85-repair-v1",
+    "steps": 10
+  }
+}

@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from technical_term_roles import compatible  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "Finetune/curator_finetune/data"
+DATA = ROOT / "Finetune/_shared/corpus"
 SRC = DATA / "technical_asr_synthetic_v1"
 EXPECT_SHA = "7d6db3b14fc1af60bca1f91fe1a05c645e5c67310674a5c1b8fbd0f7c2b5a7f5"
 

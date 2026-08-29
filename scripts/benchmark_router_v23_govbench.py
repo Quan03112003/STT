@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from router_eval_core import rate  # noqa: E402
 
-OUT = ROOT / "Finetune/curator_finetune/benchmarks/router_v23"
-ROWS = ROOT / "Finetune/kaggle_risk_assessor_govbench_input/data/gov_benchmark_77.jsonl"
+OUT = ROOT / "Finetune/RiskAssessor/benchmarks/router_v23"
+ROWS = ROOT / "Finetune/RiskAssessor/datasets/eval/gov_benchmark_77.jsonl"
 PROBS = OUT / "govbench_need_curator_probs.jsonl"
 SEVERE = 0.20
 

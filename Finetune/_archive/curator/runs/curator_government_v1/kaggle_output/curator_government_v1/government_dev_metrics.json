@@ -1,0 +1,243 @@
+{
+  "delta": {
+    "CER": {
+      "absolute": 0.001479289940828403,
+      "fallback": 0.0503698224852071,
+      "new": 0.0518491124260355,
+      "relative": 0.029368575624082245
+    },
+    "WER": {
+      "absolute": 0.0012978585334198559,
+      "fallback": 0.05743024010382868,
+      "new": 0.05872809863724854,
+      "relative": 0.02259887005649715
+    }
+  },
+  "examples": 12,
+  "fallback": {
+    "CER": 0.0503698224852071,
+    "WER": 0.05743024010382868,
+    "count": 12,
+    "raw_CER": 0.05251479289940828,
+    "raw_WER": 0.06197274497079818,
+    "recoverable_json_rate": 1.0,
+    "segment_count_match_rate": 1.0,
+    "segment_id_match_rate": 1.0,
+    "segment_order_match_rate": 1.0,
+    "strict_json_rate": 1.0,
+    "structural_correct_rate": 1.0
+  },
+  "new": {
+    "CER": 0.0518491124260355,
+    "WER": 0.05872809863724854,
+    "count": 12,
+    "raw_CER": 0.05251479289940828,
+    "raw_WER": 0.06197274497079818,
+    "recoverable_json_rate": 1.0,
+    "segment_count_match_rate": 0.9166666666666666,
+    "segment_id_match_rate": 0.9166666666666666,
+    "segment_order_match_rate": 0.9166666666666666,
+    "strict_json_rate": 1.0,
+    "structural_correct_rate": 0.9166666666666666
+  },
+  "per_sample": {
+    "fallback": {
+      "government_gov_002_qh6_open_2023_B10_S73_S80": {
+        "cer": 0.09024663677130045,
+        "raw_wer": 0.10473815461346633,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.10224438902743142
+      },
+      "government_gov_002_qh6_open_2023_B11_S81_S84": {
+        "cer": 0.041044776119402986,
+        "raw_wer": 0.06451612903225806,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.04838709677419355
+      },
+      "government_gov_002_qh6_open_2023_B1_S1_S8": {
+        "cer": 0.02654867256637168,
+        "raw_wer": 0.019867549668874173,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.026490066225165563
+      },
+      "government_gov_002_qh6_open_2023_B2_S9_S16": {
+        "cer": 0.06157270029673591,
+        "raw_wer": 0.06578947368421052,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.06578947368421052
+      },
+      "government_gov_002_qh6_open_2023_B3_S17_S24": {
+        "cer": 0.02478134110787172,
+        "raw_wer": 0.07926829268292683,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.03048780487804878
+      },
+      "government_gov_002_qh6_open_2023_B4_S25_S32": {
+        "cer": 0.013824884792626729,
+        "raw_wer": 0.0297029702970297,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.019801980198019802
+      },
+      "government_gov_002_qh6_open_2023_B5_S33_S40": {
+        "cer": 0.010714285714285714,
+        "raw_wer": 0.03125,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.03125
+      },
+      "government_gov_002_qh6_open_2023_B6_S41_S48": {
+        "cer": 0.0383618455158113,
+        "raw_wer": 0.058165548098434,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0447427293064877
+      },
+      "government_gov_002_qh6_open_2023_B7_S49_S56": {
+        "cer": 0.016556291390728478,
+        "raw_wer": 0.014388489208633094,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.02158273381294964
+      },
+      "government_gov_002_qh6_open_2023_B8_S57_S64": {
+        "cer": 0.05061867266591676,
+        "raw_wer": 0.05741626794258373,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.05263157894736842
+      },
+      "government_gov_002_qh6_open_2023_B9_S65_S72": {
+        "cer": 0.0976303317535545,
+        "raw_wer": 0.10580912863070539,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.10580912863070539
+      },
+      "government_gov_011_party_state_inaugural_2024_B1_S1_S4": {
+        "cer": 0.018725099601593624,
+        "raw_wer": 0.023297491039426525,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.026881720430107527
+      }
+    },
+    "new": {
+      "government_gov_002_qh6_open_2023_B10_S73_S80": {
+        "cer": 0.08576233183856502,
+        "raw_wer": 0.10473815461346633,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.09725685785536159
+      },
+      "government_gov_002_qh6_open_2023_B11_S81_S84": {
+        "cer": 0.041044776119402986,
+        "raw_wer": 0.06451612903225806,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.04838709677419355
+      },
+      "government_gov_002_qh6_open_2023_B1_S1_S8": {
+        "cer": 0.02654867256637168,
+        "raw_wer": 0.019867549668874173,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.026490066225165563
+      },
+      "government_gov_002_qh6_open_2023_B2_S9_S16": {
+        "cer": 0.06157270029673591,
+        "raw_wer": 0.06578947368421052,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.06578947368421052
+      },
+      "government_gov_002_qh6_open_2023_B3_S17_S24": {
+        "cer": 0.03935860058309038,
+        "raw_wer": 0.07926829268292683,
+        "segment_count_match": false,
+        "segment_id_match": false,
+        "segment_order_match": false,
+        "wer": 0.04878048780487805
+      },
+      "government_gov_002_qh6_open_2023_B4_S25_S32": {
+        "cer": 0.02304147465437788,
+        "raw_wer": 0.0297029702970297,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0297029702970297
+      },
+      "government_gov_002_qh6_open_2023_B5_S33_S40": {
+        "cer": 0.010714285714285714,
+        "raw_wer": 0.03125,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.03125
+      },
+      "government_gov_002_qh6_open_2023_B6_S41_S48": {
+        "cer": 0.0383618455158113,
+        "raw_wer": 0.058165548098434,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0447427293064877
+      },
+      "government_gov_002_qh6_open_2023_B7_S49_S56": {
+        "cer": 0.016556291390728478,
+        "raw_wer": 0.014388489208633094,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.02158273381294964
+      },
+      "government_gov_002_qh6_open_2023_B8_S57_S64": {
+        "cer": 0.05061867266591676,
+        "raw_wer": 0.05741626794258373,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.05263157894736842
+      },
+      "government_gov_002_qh6_open_2023_B9_S65_S72": {
+        "cer": 0.104739336492891,
+        "raw_wer": 0.10580912863070539,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.10995850622406639
+      },
+      "government_gov_011_party_state_inaugural_2024_B1_S1_S4": {
+        "cer": 0.018326693227091632,
+        "raw_wer": 0.023297491039426525,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.026881720430107527
+      }
+    }
+  },
+  "role": "PRIMARY iteration signal (spec S5); never trained on, never benchmark-derived",
+  "source_pairs": 88
+}

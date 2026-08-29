@@ -43,28 +43,20 @@ data/
 *.safetensors
 *.whl
 
-# Curator private training/evaluation artifacts (keep source scripts trackable)
-/Curator-Final/
-/Finetune/Curator-Final/
-/curator_finetune/data/
-/curator_finetune/runs/
-/curator_finetune/checkpoints/
-/curator_finetune/artifacts/
-/Finetune/curator_finetune/data/
-/Finetune/curator_finetune/runs/
-/Finetune/curator_finetune/checkpoints/
-/Finetune/curator_finetune/artifacts/
-/Finetune/curator_finetune/kaggle_*/dataset/
-/Finetune/curator_finetune/kaggle_*/upload_minimal/
-/Finetune/curator_finetune/kaggle_*/input/
-/Finetune/curator_finetune/kaggle_*/output/
+# Finetune/ — bo cuc: xem Finetune/MODEL_REGISTRY.md
+#
+# Kho du lieu tho (audio chinh phu + FLEURS + nhan trung gian): hang GB, khong bao gio
+# vao Git. Day la NGUON de dung lai benchmark, khong phai thu can phien ban hoa.
+/Finetune/_shared/corpus/
+# Goi van chuyen Kaggle: script tu dung lai duoc, khong bao gio commit.
+/Finetune/_shared/kaggle_packages/
+# `heads.pt` cua Risk Assessor KHONG bi ignore va do la co y: 132 KB, va no chinh la thu
+# quyet dinh P(Need-Curator) — nguong 0.29 dong bang TREN bo trong so nay.
+# Trang thai train chi dung de train tiep, khong tham gia suy luan.
 **/checkpoint-*/
 optimizer.pt
 scheduler.pt
-
-# TemplateParser V5: weights/checkpoints stay in Modal/local storage, never normal Git.
-/Finetune/templateparser_v5/artifacts/*
-/Finetune/templateparser_v5/training_artifacts/*
+rng_state.pth
 
 # Diarization / ONNX models (download via scripts) — anchored: bare "models/" also matched
 # src/db/models/ and src/models/ anywhere in the tree, silently untracking real source files

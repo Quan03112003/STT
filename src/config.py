@@ -91,7 +91,7 @@ class Settings(BaseSettings):
     stt_backend: Literal["local", "modal"] = "local"
     modal_app_name: str = "p034-stt-gpu"
     modal_class_name: str = "PhoWhisperGPU"
-    # Environment trên dashboard: https://modal.com/apps/hung-ai-labs/main
+    # Environment trên dashboard: https://modal.com/apps/concainit452005/main
     modal_environment: str = "main"
 
     # Chuyển `.docx` -> PDF cho tab "Bản in" ở màn duyệt biên bản:
@@ -248,7 +248,7 @@ class Settings(BaseSettings):
     # không phải hằng số rải rác trong code. Thiếu file / hỏng file => rơi về RAW (không bao
     # giờ rơi về "gửi hết sang Qwen"), xem `curator_router.load_router_config`.
     curator_router_config_path: str = (
-        "Finetune/curator_finetune/runs/curator_router_benchmark_v1/confidence_threshold.json"
+        "Finetune/_archive/curator/runs/curator_router_benchmark_v1/confidence_threshold.json"
     )
 
     # Risk Assessor V2.3 router (services/risk_assessor_router.py). ĐÂY LÀ ROUTER SẢN XUẤT
@@ -259,7 +259,7 @@ class Settings(BaseSettings):
     # `src/modal/risk_assessor_v23.py`). Tắt = giữ nguyên hành vi production hiện tại.
     curator_risk_router_enabled: bool = False
     # NGUỒN SỰ THẬT DUY NHẤT của ngưỡng — artifact benchmark đã đóng băng, không hằng số rời.
-    curator_risk_router_threshold_path: str = "V23_FINAL_RESULT/frozen_threshold.json"
+    curator_risk_router_threshold_path: str = "Finetune/RiskAssessor/configs/frozen_threshold.json"
     modal_risk_assessor_app_name: str = "p034-risk-assessor-v23"
     modal_risk_assessor_class_name: str = "RiskAssessorV23"
     risk_assessor_modal_timeout_sec: float = Field(default=120.0, gt=0, le=600)

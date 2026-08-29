@@ -49,7 +49,7 @@ from vi_number_speech import UNITS, say_decimal, say_digits, say_int  # noqa: E4
 
 from src.services.vi_numerals import numeralize  # noqa: E402
 
-OUT = ROOT / "Finetune/curator_finetune/data/risk_number_synthetic_v1"
+OUT = ROOT / "Finetune/_shared/corpus/risk_number_synthetic_v1"
 
 MONTHS = list(range(1, 13))
 FILLERS = ["à", "ừ", "thì", "là", "cái", "mà", "đó", "nha", "ạ"]

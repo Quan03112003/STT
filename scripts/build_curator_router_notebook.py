@@ -260,11 +260,11 @@ print('\nDONE - generation only, nothing trained, nothing deployed.', flush=True
 nb = {"cells": CELLS, "metadata": {"kernelspec": {"display_name": "Python 3",
       "language": "python", "name": "python3"}, "language_info": {"name": "python"}},
       "nbformat": 4, "nbformat_minor": 5}
-out_nb = REPO / f"Finetune/curator_finetune/notebooks/{EXPERIMENT}_t4.ipynb"
+out_nb = REPO / f"Finetune/_archive/curator/tooling/notebooks/{EXPERIMENT}_t4.ipynb"
 out_nb.parent.mkdir(parents=True, exist_ok=True)
 out_nb.write_text(json.dumps(nb, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
-kdir = REPO / f"Finetune/curator_finetune/kaggle_{EXPERIMENT}/kernel"
+kdir = REPO / f"Finetune/_archive/curator/kaggle_kernels/{EXPERIMENT}"
 kdir.mkdir(parents=True, exist_ok=True)
 (kdir / out_nb.name).write_text(out_nb.read_text(encoding="utf-8"), encoding="utf-8")
 (kdir / "kernel-metadata.json").write_text(json.dumps({

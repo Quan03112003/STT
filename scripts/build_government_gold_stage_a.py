@@ -13,7 +13,7 @@ from align_government_gold_stage_a import (  # noqa: E402
     align_event, decide, looks_like_caption, normalize, risk_flags,
 )
 
-GOV = REPO_ROOT / "Finetune/curator_finetune/data/government_v1"
+GOV = REPO_ROOT / "Finetune/_shared/corpus/government_v1"
 OUT = GOV / "gold_stage_a"
 
 

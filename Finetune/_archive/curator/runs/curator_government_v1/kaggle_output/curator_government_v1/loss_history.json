@@ -1,0 +1,42 @@
+[
+  {
+    "gpu_allocated_gb": 2.3954968452453613,
+    "gpu_reserved_gb": 3.806640625,
+    "grad_norm": 0.23010016977787018,
+    "learning_rate": 0.0,
+    "loss": 0.2545344829559326,
+    "step": 1
+  },
+  {
+    "gpu_allocated_gb": 2.3954896926879883,
+    "gpu_reserved_gb": 4.58984375,
+    "grad_norm": 0.19208219647407532,
+    "learning_rate": 1e-05,
+    "loss": 0.28239375352859497,
+    "step": 2
+  },
+  {
+    "gpu_allocated_gb": 2.395575523376465,
+    "gpu_reserved_gb": 5.64453125,
+    "grad_norm": 0.13498497009277344,
+    "learning_rate": 1e-05,
+    "loss": 0.1729949712753296,
+    "step": 3
+  },
+  {
+    "gpu_allocated_gb": 2.395475387573242,
+    "gpu_reserved_gb": 5.64453125,
+    "grad_norm": 0.23045876622200012,
+    "learning_rate": 1e-05,
+    "loss": 0.29191046953201294,
+    "step": 4
+  },
+  {
+    "gpu_allocated_gb": 2.395453929901123,
+    "gpu_reserved_gb": 5.646484375,
+    "grad_norm": 0.17845436930656433,
+    "learning_rate": 1e-05,
+    "loss": 0.23644082248210907,
+    "step": 5
+  }
+]

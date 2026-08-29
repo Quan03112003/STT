@@ -16,9 +16,9 @@ from pathlib import Path
 from collections import Counter
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "Finetune/curator_finetune/benchmarks/router_v23"
-DEV = ROOT / "Finetune/curator_finetune/data/risk_assessor_v2_3/dev.jsonl"
-P23 = ROOT / "Finetune/curator_finetune/kaggle_risk_assessor/output_v23/dev_need_curator_probs.jsonl"
+OUT = ROOT / "Finetune/RiskAssessor/benchmarks/router_v23"
+DEV = ROOT / "Finetune/_shared/corpus/risk_assessor_v2_3/dev.jsonl"
+P23 = ROOT / "Finetune/RiskAssessor/model/dev_need_curator_probs.jsonl"
 P21 = Path("/private/tmp/claude-501/-Users-hunggoodboy-Documents-P-034-P-034/"
            "b422b722-df55-49ce-8654-777a3565a851/scratchpad/v21_out/dev_need_curator_probs.jsonl")
 SEVERE = 0.20  # absolute WER worsening that counts as a severe regression

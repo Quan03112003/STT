@@ -19,7 +19,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-GOV = REPO_ROOT / "Finetune/curator_finetune/data/government_v1"
+GOV = REPO_ROOT / "Finetune/_shared/corpus/government_v1"
 OUT = GOV / "gold_stage_a"
 
 # ---------------------------------------------------------------- normalization

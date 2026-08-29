@@ -1,0 +1,39 @@
+{
+  "dev_used_for_training": false,
+  "external_model_calls": false,
+  "gold_labels_regenerated": false,
+  "repair_length_report": {
+    "count_over_2048": 0,
+    "mask_failures": 0,
+    "max_serialized_tokens": 1925,
+    "prompt_truncation": 0,
+    "target_truncation": 0
+  },
+  "repair_mining_report": {
+    "repeat_distribution": {
+      "1": 160
+    },
+    "selected_row_counts": {
+      "A_HARD_WORKSHOP_TECHNICAL": 62,
+      "B_STRUCTURAL_MULTI_SEGMENT": 28,
+      "C_WORKSHOP_IDENTITY_LIGHT": 29,
+      "D_PUBLIC_REGULARIZER": 41
+    },
+    "selected_supervised_assistant_tokens": {
+      "A_HARD_WORKSHOP_TECHNICAL": 21566,
+      "B_STRUCTURAL_MULTI_SEGMENT": 8583,
+      "C_WORKSHOP_IDENTITY_LIGHT": 2884,
+      "D_PUBLIC_REGULARIZER": 2874
+    },
+    "selected_supervised_token_percentages": {
+      "A_HARD_WORKSHOP_TECHNICAL": 60.06071239591166,
+      "B_STRUCTURAL_MULTI_SEGMENT": 23.903417160999247,
+      "C_WORKSHOP_IDENTITY_LIGHT": 8.031860082992175,
+      "D_PUBLIC_REGULARIZER": 8.004010360096917
+    },
+    "total_exposures": 160,
+    "unique_original_examples": 160
+  },
+  "repair_train_sft_sha256": "9f1b231dd80187026b4db408a72cc4eedb27b04c10fa0609a2bed3fa25d0122e",
+  "source_dataset": "curator_train_v2_it85"
+}

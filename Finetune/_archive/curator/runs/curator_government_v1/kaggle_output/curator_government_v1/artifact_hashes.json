@@ -1,0 +1,23 @@
+{
+  "adapter/adapter_config.json": "00b744d07a3c42ede85d010cbba938a855e929b7b780bcbb0aae342192eb798a",
+  "adapter/adapter_model.safetensors": "16e1cd989f8383d93e0503b5ada11904d176bd14b87d8dcceb4a0ab89545747b",
+  "content_regressions.jsonl": "8b7f0f6f42f011af496b09276bb375ae666b8dd788107e361554299b261b217a",
+  "fallback_adapter/adapter_model.safetensors": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "fallback_metrics.json": "66f6b3c335cbdc291bdb6aa06cb46b2363151efcaa8904d6ba85e675a510d050",
+  "government_dev_metrics.json": "2734c520d6b80f79f0b81f820ebe2199225a72dac3a9f2b42a34bc158eac32c2",
+  "government_metrics.json": "f226b68c2e5cf6a37063f898f9188faf534780a46769f7eed5500b22c2e87fee",
+  "hallucination_metrics.json": "298c942cb0216bbdc6399ca742d4b8ba5f89fae512c446a166ccbdbe7846e956",
+  "input/dataset_hashes.json": "d8ad37c5d9e528a387c8f569ddacbb0a674a2b863afa7b77b86349dee2943610",
+  "input/dev_government.jsonl": "a9ca79198cfd2902b0fb3c68358e0c180c39d9e315c74513d75ebc4d66010c5c",
+  "input/government_benchmark_v1.jsonl": "2972642b31a7128e385d821ee85a23210c69b81736b33bafb0b5ccbbbc4d2e49",
+  "input/source_provenance.json": "29d286b48128d86df8aa3d831bbc068f5e52ec731737cb181b4c97a13a2698db",
+  "input/train_sft.jsonl": "378984db2afec69faf7c258b0195e0441ef3433ec7d51d507796021bab303f88",
+  "input/training_mix_manifest.json": "e4c3c299cb8ff47f482ab300e7edb2759264348afe684577d1becb263aa4f06f",
+  "it_metrics.json": "a69045b6bc3869d97084e8753ca39102e91b7c3dd3109fccb029145712b32757",
+  "loss_history.json": "87ac831a37f2a4481563430b39019ab7aeb4529a0b15feece70e25519b42ea05",
+  "model_selection.json": "a4be43cc9b9a9579cc0ed459ba2b720ee51f85b1adfffdd37c49d3fdea1dc3bc",
+  "public_metrics.json": "4e9682d47fbb109f251902e3d313a4a265e22c34cd814700f64f161f1a53b463",
+  "qualitative_examples.json": "2d19132dc7b26d4b455553cf0893b076d237f722d33a8865dc3796ee3d19933c",
+  "structural_metrics.json": "ec2f7f09557e568d16a16a41be5786fb850164817f7d62dd590f602e4400bec8",
+  "training_config.json": "15bdcfea5ce695291390a1d9706da009aa142bf082d1de2f42a5d598738b0338"
+}

@@ -1,0 +1,33 @@
+{
+  "model": "TemplateParser Qwen V5",
+  "role": "Doc mau Word, quyet dinh o nao la cho trong can dien va no thuoc truong nao",
+  "status": "ACTIVE",
+  "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+  "selected_version": "checkpoint-77",
+  "finetune_method": "LoRA (chi tiet trong history/trainer_state.json + history/training_args.bin)",
+  "artifacts": {
+    "adapter_model.safetensors": "d18ebf311f6b7f25fb0cbef40bba85dbdfef11318dedd30a8c1fbc7acb728c4f",
+    "adapter_config.json": "12dadb18a47397f2170ff34b973b882fb6d2ac9e68584c0855035d802500eb7f"
+  },
+  "frozen_config": "khong co nguong: model tra ve nhan roi rac, khong co diem tin cay (benchmarks/golden_v1/frozen_threshold.json)",
+  "golden_dataset": {
+    "path": "Finetune/TemplateParser/benchmarks/golden_v1/templateparser_benchmark_v1.jsonl",
+    "rows": 34,
+    "sha256": "7b502f20ef9f17d6a146a6bc3b1533a5b190a411891bd706f17949b7a42d7609",
+    "status": "DEVELOPMENT_ONLY — n=34, dung 1 hang am, khong do duoc do dac hieu"
+  },
+  "label_contract": "Finetune/TemplateParser/benchmarks/golden_v1/label_contract.json",
+  "benchmark": "Finetune/TemplateParser/benchmarks/golden_v1/templateparser_result.json",
+  "deployment": {
+    "platform": "Modal",
+    "workspace": "concainit452005",
+    "environment": "main",
+    "app": "p034-templateparser-v5",
+    "class": "TemplateParserV5",
+    "gpu": "T4",
+    "weights_location": "Modal Volume p034-templateparser-models:/templateparser_v5"
+  },
+  "production_caller": "src/services/modal_templateparser_v5.py; cong tac TEMPLATE_PARSER_BACKEND",
+  "redeploy": "modal profile activate concainit452005 && .venv/bin/python scripts/upload_templateparser_v5_modal.py && modal deploy src/modal/templateparser_v5.py",
+  "known_defect": "Benchmark cuoi ghi nhan field_key exact accuracy = 0.0 (33/34 hang tra ve nhan ngoai hop dong) va loi ca lo khi goi kieu production. Xem README.md muc CANH BAO."
+}

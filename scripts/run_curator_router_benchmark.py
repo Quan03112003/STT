@@ -27,7 +27,7 @@ for p in (str(ROOT), str(ROOT / "scripts")):
 import curator_router_sim as S  # noqa: E402
 import router_eval_core as E  # noqa: E402
 
-OUT = ROOT / "Finetune/curator_finetune/runs/curator_router_benchmark_v1"
+OUT = ROOT / "Finetune/_archive/curator/runs/curator_router_benchmark_v1"
 
 
 def sha(p: Path) -> str:
@@ -166,7 +166,7 @@ def main() -> int:
             "name": "Government Benchmark V1 (frozen)",
             "blocks": len(blocks), "segments": sum(len(b["segments"]) for b in blocks),
             "sources": sorted({b["source_id"] for b in blocks}),
-            "sha256": sha(ROOT / "Finetune/curator_finetune/data/government_v1/benchmark_v1/government_benchmark_v1.jsonl"),
+            "sha256": sha(ROOT / "Finetune/_shared/corpus/government_v1/benchmark_v1/government_benchmark_v1.jsonl"),
         },
         "model_plus_guard": {k: strip_audit(v) for k, v in scored.items()},
         "model_only": {k: strip_audit(v) for k, v in scored_mo.items()},

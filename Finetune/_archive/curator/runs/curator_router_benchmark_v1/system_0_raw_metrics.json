@@ -1,0 +1,35 @@
+{
+  "by_severity": {},
+  "cer": 0.0658,
+  "major": 0,
+  "minor": 0,
+  "router": {
+    "batch_structure_failures": 0,
+    "blocks": 16,
+    "candidates": 0,
+    "final_cleaned": 0,
+    "final_raw": 77,
+    "guard_accepted": 0,
+    "guard_reject_rate": 0.0,
+    "guard_rejected": 0,
+    "reject_reasons": {},
+    "routed": 0,
+    "routed_pct": 0.0,
+    "segments": 77
+  },
+  "segment_exact_match_rate": 0.2727,
+  "severe": 0,
+  "structure": {
+    "all_three": 1.0,
+    "segment_count_match": 1.0,
+    "segment_id_match": 1.0,
+    "segment_order_match": 1.0
+  },
+  "unsupported_clauses": 0,
+  "unsupported_entities": 0,
+  "unsupported_numbers_or_codes": 0,
+  "vs_raw": {
+    "unchanged": 77
+  },
+  "wer": 0.0888
+}

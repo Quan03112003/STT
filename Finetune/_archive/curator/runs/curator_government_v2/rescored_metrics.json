@@ -1,0 +1,597 @@
+{
+  "government_primary": {
+    "new": {
+      "count": 15,
+      "WER": 0.1082,
+      "CER": 0.0875,
+      "raw_WER": 0.085,
+      "structure_all_three_rate": 0.8666666666666667,
+      "severe": 7,
+      "unsupported_entities": 58,
+      "unsupported_numbers": 7,
+      "unsupported_codes": 0,
+      "unsupported_clauses": 12,
+      "unsupported_percent": 0,
+      "by_severity": {
+        "severe": 7
+      }
+    },
+    "fallback": {
+      "count": 15,
+      "WER": 0.0959,
+      "CER": 0.0752,
+      "raw_WER": 0.085,
+      "structure_all_three_rate": 0.8666666666666667,
+      "severe": 7,
+      "unsupported_entities": 18,
+      "unsupported_numbers": 3,
+      "unsupported_codes": 0,
+      "unsupported_clauses": 6,
+      "unsupported_percent": 0,
+      "by_severity": {
+        "severe": 7
+      }
+    },
+    "delta": {
+      "WER": 0.0123,
+      "severe": 0,
+      "unsupported_entities": 40,
+      "unsupported_numbers": 4,
+      "structure": 0.0
+    }
+  },
+  "_primary_severe_rows": [
+    {
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B1_S1_S8",
+      "severity": "severe",
+      "reasons": [
+        "segment_order_change",
+        "unsupported_clause_insertion",
+        "unsupported_entity_insertion",
+        "unsupported_number_or_code_insertion",
+        "wrong_segment_count",
+        "wrong_segment_ids"
+      ],
+      "unsupported": {
+        "numbers": [
+          {
+            "segment_id": "S1",
+            "value": "11"
+          },
+          {
+            "segment_id": "S1",
+            "value": "2"
+          },
+          {
+            "segment_id": "S1",
+            "value": "6"
+          },
+          {
+            "segment_id": "S1",
+            "value": "8"
+          },
+          {
+            "segment_id": "S4",
+            "value": "10"
+          },
+          {
+            "segment_id": "S4",
+            "value": "2015"
+          }
+        ],
+        "entities": [
+          {
+            "segment_id": "S1",
+            "value": "Kính"
+          },
+          {
+            "segment_id": "S1",
+            "value": "Mười"
+          },
+          {
+            "segment_id": "S1",
+            "value": "Một"
+          },
+          {
+            "segment_id": "S1",
+            "value": "quốc hội"
+          },
+          {
+            "segment_id": "S2",
+            "value": "Nam"
+          },
+          {
+            "segment_id": "S2",
+            "value": "Phiên"
+          },
+          {
+            "segment_id": "S2",
+            "value": "Tiếng"
+          },
+          {
+            "segment_id": "S2",
+            "value": "Truyền"
+          },
+          {
+            "segment_id": "S2",
+            "value": "Việt"
+          },
+          {
+            "segment_id": "S2",
+            "value": "Đài"
+          },
+          {
+            "segment_id": "S3",
+            "value": "Hội"
+          },
+          {
+            "segment_id": "S3",
+            "value": "Nhân"
+          },
+          {
+            "segment_id": "S3",
+            "value": "Phiên"
+          },
+          {
+            "segment_id": "S3",
+            "value": "Thường"
+          },
+          {
+            "segment_id": "S3",
+            "value": "Trung"
+          },
+          {
+            "segment_id": "S3",
+            "value": "hội đồng nhân dân"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Chính"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Hoạt"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Hội"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Khóa"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Luật"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Nghị"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Nhân"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Quốc"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Tư"
+          },
+          {
+            "segment_id": "S4",
+            "value": "chính phủ"
+          },
+          {
+            "segment_id": "S4",
+            "value": "hội đồng nhân dân"
+          },
+          {
+            "segment_id": "S4",
+            "value": "nghị quyết"
+          },
+          {
+            "segment_id": "S4",
+            "value": "quốc hội"
+          },
+          {
+            "segment_id": "S4",
+            "value": "Đây"
+          },
+          {
+            "segment_id": "S5",
+            "value": "Bộ"
+          },
+          {
+            "segment_id": "S5",
+            "value": "Chính"
+          },
+          {
+            "segment_id": "S5",
+            "value": "Nghị"
+          },
+          {
+            "segment_id": "S5",
+            "value": "Qua"
+          },
+          {
+            "segment_id": "S5",
+            "value": "bộ trưởng"
+          },
+          {
+            "segment_id": "S5",
+            "value": "chính phủ"
+          },
+          {
+            "segment_id": "S5",
+            "value": "nghị quyết"
+          },
+          {
+            "segment_id": "S5",
+            "value": "quốc hội"
+          }
+        ],
+        "document_codes": [],
+        "clauses": [
+          {
+            "segment_id": "S1",
+            "value": "theo chương trình làm việc phiên chất vấn tại kỳ họp thứ 6 được tiến hành trong thời gian 2 ngày từ sáng hôm nay mùng 6 tháng 11 cho đến hết sáng ngày mùng 8 tháng 11"
+          },
+          {
+            "segment_id": "S2",
+            "value": "phiên chất vấn được phát thanh truyền hình trực tiếp trên đài tiếng nói việt nam đài truyền hình việt nam và truyền hình"
+          },
+          {
+            "segment_id": "S2",
+            "value": "để cử tri và nhân dân cả nước theo dõi và giám sát"
+          },
+          {
+            "segment_id": "S3",
+            "value": "phiên họp hôm nay cũng có sự tham gia dự thính của đại diện thường trực hội"
+          },
+          {
+            "segment_id": "S3",
+            "value": "nhân dân các tỉnh thành phố trực thuộc trung ương"
+          },
+          {
+            "segment_id": "S4",
+            "value": "đây là lần đầu tiên trong nhiệm kỳ khóa 10 năm và lần thứ tư kể từ khi luật hoạt động giám sát của quốc hội và hội đồng nhân dân năm 2015 có hiệu lực quốc hội tiến hành"
+          },
+          {
+            "segment_id": "S4",
+            "value": "các thành viên chính phủ trưởng ngành về việc thực hiện các nghị quyết của quốc hội khóa 10 và từ đầu nhiệm kỳ quốc hội khóa 10 đến hết"
+          },
+          {
+            "segment_id": "S4",
+            "value": "tư về giám sát chuyên đề về chất vấn đối với các lĩnh vực"
+          },
+          {
+            "segment_id": "S5",
+            "value": "kết quả thực hiện các nghị quyết của quốc hội việc thực hiện các lời hứa"
+          },
+          {
+            "segment_id": "S5",
+            "value": "cam kết của chính phủ các bộ trưởng trưởng ngành"
+          }
+        ],
+        "percent": 0
+      }
+    },
+    {
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B6_S41_S48",
+      "severity": "severe",
+      "reasons": [
+        "unsupported_entity_insertion"
+      ],
+      "unsupported": {
+        "numbers": [],
+        "entities": [
+          {
+            "segment_id": "S46",
+            "value": "Thay"
+          },
+          {
+            "segment_id": "S46",
+            "value": "Với"
+          }
+        ],
+        "document_codes": [],
+        "clauses": [],
+        "percent": 0
+      }
+    },
+    {
+      "sample_id": "government_gov_003_qh6_qna_open_2023_B7_S49_S54",
+      "severity": "severe",
+      "reasons": [
+        "unsupported_entity_insertion"
+      ],
+      "unsupported": {
+        "numbers": [],
+        "entities": [
+          {
+            "segment_id": "S53",
+            "value": "quốc hội"
+          }
+        ],
+        "document_codes": [],
+        "clauses": [],
+        "percent": 0
+      }
+    },
+    {
+      "sample_id": "government_gov_013_pm_qna_ly_tiet_hanh_2023_P01_B1_S1_S1",
+      "severity": "severe",
+      "reasons": [
+        "unsupported_entity_insertion"
+      ],
+      "unsupported": {
+        "numbers": [],
+        "entities": [
+          {
+            "segment_id": "S1",
+            "value": "Nghiệm"
+          },
+          {
+            "segment_id": "S1",
+            "value": "quyết định"
+          }
+        ],
+        "document_codes": [],
+        "clauses": [],
+        "percent": 0
+      }
+    },
+    {
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B1_S1_S4",
+      "severity": "severe",
+      "reasons": [
+        "segment_order_change",
+        "unsupported_clause_insertion",
+        "unsupported_entity_insertion",
+        "unsupported_number_or_code_insertion",
+        "wrong_segment_count",
+        "wrong_segment_ids"
+      ],
+      "unsupported": {
+        "numbers": [
+          {
+            "segment_id": "S1",
+            "value": "2002"
+          }
+        ],
+        "entities": [
+          {
+            "segment_id": "S1",
+            "value": "Chính"
+          },
+          {
+            "segment_id": "S1",
+            "value": "Chứ"
+          },
+          {
+            "segment_id": "S1",
+            "value": "Theo"
+          },
+          {
+            "segment_id": "S1",
+            "value": "chính phủ"
+          },
+          {
+            "segment_id": "S1",
+            "value": "quốc hội"
+          },
+          {
+            "segment_id": "S2",
+            "value": "Bởi"
+          },
+          {
+            "segment_id": "S2",
+            "value": "Nghị"
+          },
+          {
+            "segment_id": "S2",
+            "value": "bộ chính trị"
+          },
+          {
+            "segment_id": "S2",
+            "value": "chính phủ"
+          },
+          {
+            "segment_id": "S2",
+            "value": "nghị quyết"
+          },
+          {
+            "segment_id": "S2",
+            "value": "quốc hội"
+          },
+          {
+            "segment_id": "S2",
+            "value": "Đảng"
+          }
+        ],
+        "document_codes": [],
+        "clauses": [
+          {
+            "segment_id": "S1",
+            "value": "% mà chúng ta 0 giải ngân hết được á thì chủ yếu là nó rơi vào các yếu tố bất khả kháng như là khó khăn về giải phóng mặt bằng khó khăn về thời tiết địa chất vân vân chứ còn á giải ngân của bộ giao th"
+          },
+          {
+            "segment_id": "S2",
+            "value": "riêng ngành giao thông vận tải thì chúng tôi hoàn toàn 0 có tư duy nhiệm kỳ bởi vì tất cả các quốc lộ tất cả các cao tốc là đều nằm trong các quy hoạch mà quy hoạch này là trong định hướng là nhiều nh"
+          }
+        ],
+        "percent": 0
+      }
+    },
+    {
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B6_S15_S18",
+      "severity": "severe",
+      "reasons": [
+        "unsupported_entity_insertion"
+      ],
+      "unsupported": {
+        "numbers": [],
+        "entities": [
+          {
+            "segment_id": "S18",
+            "value": "Tây"
+          }
+        ],
+        "document_codes": [],
+        "clauses": [],
+        "percent": 0
+      }
+    },
+    {
+      "sample_id": "government_gov_021_transport_minister_qna_2022_B7_S19_S21",
+      "severity": "severe",
+      "reasons": [
+        "unsupported_entity_insertion"
+      ],
+      "unsupported": {
+        "numbers": [],
+        "entities": [
+          {
+            "segment_id": "S21",
+            "value": "Chấn"
+          },
+          {
+            "segment_id": "S21",
+            "value": "Mạn"
+          }
+        ],
+        "document_codes": [],
+        "clauses": [],
+        "percent": 0
+      }
+    }
+  ],
+  "government_full": {
+    "new": {
+      "count": 16,
+      "WER": 0.1115,
+      "CER": 0.09,
+      "raw_WER": 0.0888,
+      "structure_all_three_rate": 0.875,
+      "severe": 7,
+      "unsupported_entities": 58,
+      "unsupported_numbers": 7,
+      "unsupported_codes": 0,
+      "unsupported_clauses": 12,
+      "unsupported_percent": 0,
+      "by_severity": {
+        "severe": 7
+      }
+    },
+    "fallback": {
+      "count": 16,
+      "WER": 0.0989,
+      "CER": 0.0774,
+      "raw_WER": 0.0888,
+      "structure_all_three_rate": 0.875,
+      "severe": 7,
+      "unsupported_entities": 18,
+      "unsupported_numbers": 3,
+      "unsupported_codes": 0,
+      "unsupported_clauses": 6,
+      "unsupported_percent": 0,
+      "by_severity": {
+        "severe": 7
+      }
+    },
+    "delta": {
+      "WER": 0.0126,
+      "severe": 0,
+      "unsupported_entities": 40,
+      "unsupported_numbers": 4,
+      "structure": 0.0
+    }
+  },
+  "government_dev": {
+    "new": {
+      "count": 12,
+      "WER": 0.0581,
+      "CER": 0.0518,
+      "raw_WER": 0.062,
+      "structure_all_three_rate": 1.0,
+      "severe": 5,
+      "unsupported_entities": 8,
+      "unsupported_numbers": 5,
+      "unsupported_codes": 0,
+      "unsupported_clauses": 0,
+      "unsupported_percent": 0,
+      "by_severity": {
+        "severe": 5
+      }
+    },
+    "fallback": {
+      "count": 12,
+      "WER": 0.0574,
+      "CER": 0.0504,
+      "raw_WER": 0.062,
+      "structure_all_three_rate": 1.0,
+      "severe": 2,
+      "unsupported_entities": 2,
+      "unsupported_numbers": 1,
+      "unsupported_codes": 0,
+      "unsupported_clauses": 0,
+      "unsupported_percent": 0,
+      "by_severity": {
+        "severe": 2
+      }
+    },
+    "delta": {
+      "WER": 0.0007,
+      "severe": 3,
+      "unsupported_entities": 6,
+      "unsupported_numbers": 4,
+      "structure": 0.0
+    }
+  },
+  "legacy": {
+    "new": {
+      "count": 38,
+      "WER": 0.1134,
+      "CER": 0.0849,
+      "raw_WER": 0.0978,
+      "structure_all_three_rate": 1.0,
+      "severe": 8,
+      "unsupported_entities": 11,
+      "unsupported_numbers": 5,
+      "unsupported_codes": 0,
+      "unsupported_clauses": 1,
+      "unsupported_percent": 0,
+      "by_severity": {
+        "severe": 8,
+        "major": 1
+      }
+    },
+    "fallback": {
+      "count": 38,
+      "WER": 0.1045,
+      "CER": 0.0775,
+      "raw_WER": 0.0978,
+      "structure_all_three_rate": 0.9736842105263158,
+      "severe": 9,
+      "unsupported_entities": 11,
+      "unsupported_numbers": 5,
+      "unsupported_codes": 0,
+      "unsupported_clauses": 4,
+      "unsupported_percent": 0,
+      "by_severity": {
+        "severe": 9
+      }
+    },
+    "delta": {
+      "WER": 0.0089,
+      "severe": -1,
+      "unsupported_entities": 0,
+      "unsupported_numbers": 0,
+      "structure": 0.0263
+    }
+  },
+  "detector": "rescored locally with corrected Vietnamese numeral parser"
+}

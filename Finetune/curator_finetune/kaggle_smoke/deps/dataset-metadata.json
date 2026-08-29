@@ -1,6 +1,0 @@
-{
-  "title": "Curator Smoke Offline Dependencies",
-  "id": "khiemkk/curator-smoke-deps",
-  "licenses": [{"name": "other"}],
-  "description": "Private offline Python wheel required by the Curator QLoRA smoke kernel."
-}

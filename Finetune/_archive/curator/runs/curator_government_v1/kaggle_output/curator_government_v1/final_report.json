@@ -1,0 +1,618 @@
+{
+  "artifact_hashes": {
+    "adapter/adapter_config.json": "00b744d07a3c42ede85d010cbba938a855e929b7b780bcbb0aae342192eb798a",
+    "adapter/adapter_model.safetensors": "16e1cd989f8383d93e0503b5ada11904d176bd14b87d8dcceb4a0ab89545747b",
+    "content_regressions.jsonl": "8b7f0f6f42f011af496b09276bb375ae666b8dd788107e361554299b261b217a",
+    "fallback_adapter/adapter_model.safetensors": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "fallback_metrics.json": "66f6b3c335cbdc291bdb6aa06cb46b2363151efcaa8904d6ba85e675a510d050",
+    "government_dev_metrics.json": "2734c520d6b80f79f0b81f820ebe2199225a72dac3a9f2b42a34bc158eac32c2",
+    "government_metrics.json": "f226b68c2e5cf6a37063f898f9188faf534780a46769f7eed5500b22c2e87fee",
+    "hallucination_metrics.json": "298c942cb0216bbdc6399ca742d4b8ba5f89fae512c446a166ccbdbe7846e956",
+    "input/dataset_hashes.json": "d8ad37c5d9e528a387c8f569ddacbb0a674a2b863afa7b77b86349dee2943610",
+    "input/dev_government.jsonl": "a9ca79198cfd2902b0fb3c68358e0c180c39d9e315c74513d75ebc4d66010c5c",
+    "input/government_benchmark_v1.jsonl": "2972642b31a7128e385d821ee85a23210c69b81736b33bafb0b5ccbbbc4d2e49",
+    "input/source_provenance.json": "29d286b48128d86df8aa3d831bbc068f5e52ec731737cb181b4c97a13a2698db",
+    "input/train_sft.jsonl": "378984db2afec69faf7c258b0195e0441ef3433ec7d51d507796021bab303f88",
+    "input/training_mix_manifest.json": "e4c3c299cb8ff47f482ab300e7edb2759264348afe684577d1becb263aa4f06f",
+    "it_metrics.json": "a69045b6bc3869d97084e8753ca39102e91b7c3dd3109fccb029145712b32757",
+    "loss_history.json": "87ac831a37f2a4481563430b39019ab7aeb4529a0b15feece70e25519b42ea05",
+    "model_selection.json": "a4be43cc9b9a9579cc0ed459ba2b720ee51f85b1adfffdd37c49d3fdea1dc3bc",
+    "public_metrics.json": "4e9682d47fbb109f251902e3d313a4a265e22c34cd814700f64f161f1a53b463",
+    "qualitative_examples.json": "2d19132dc7b26d4b455553cf0893b076d237f722d33a8865dc3796ee3d19933c",
+    "structural_metrics.json": "ec2f7f09557e568d16a16a41be5786fb850164817f7d62dd590f602e4400bec8",
+    "training_config.json": "15bdcfea5ce695291390a1d9706da009aa142bf082d1de2f42a5d598738b0338"
+  },
+  "dataset": {
+    "examples": {
+      "government": 46,
+      "public": 18,
+      "workshop": 11
+    },
+    "hard_gates": {
+      "benchmark_sample_in_train": 0,
+      "count_over_2048": 0,
+      "dev_sample_in_train": 0,
+      "duplicate_sample_ids": 0,
+      "it_replay_in_it_eval": 0,
+      "oversize_segments": 0,
+      "prompt_truncation": 0,
+      "public_replay_in_it_eval": 0,
+      "structural_violations": 0,
+      "target_truncation": 0,
+      "train_benchmark_event_overlap": 0,
+      "train_dev_event_overlap": 0
+    },
+    "leakage": {
+      "gov_train_x_gov_benchmark_events": 0,
+      "gov_train_x_gov_benchmark_sample_ids": 0,
+      "gov_train_x_gov_dev_events": 0,
+      "gov_train_x_gov_dev_sample_ids": 0,
+      "it_replay_pool_x_it_eval_ids": 0,
+      "it_train_pool_x_it_dev_pool": 0
+    },
+    "length_audit": {
+      "count_over_1024": 14,
+      "count_over_2048": 0,
+      "examples": 75,
+      "max_serialized_tokens": 1860,
+      "median": 699,
+      "p95": 1446,
+      "p99": 1743,
+      "prompt_supervised_failures": 0,
+      "prompt_truncation": 0,
+      "supervised_tokens_by_source": {
+        "government": 19116,
+        "public": 1134,
+        "workshop": 2267
+      },
+      "target_truncation": 0
+    },
+    "mix_by_supervised_tokens": {
+      "government": 84.8959,
+      "public": 5.0362,
+      "workshop": 10.0679
+    },
+    "total_train_examples": 75
+  },
+  "environment": {
+    "CUDA": "12.8",
+    "GPU": "Tesla T4",
+    "PEFT": "0.19.1",
+    "PyTorch": "2.10.0+cu128",
+    "Python": "3.12.13",
+    "Transformers": "5.0.0",
+    "VRAM_GB": 14.56219482421875,
+    "bitsandbytes": "0.50.1",
+    "tokenizers": "0.22.2"
+  },
+  "government": {
+    "FULL": {
+      "delta": {
+        "CER": {
+          "absolute": 0.0002608809078655655,
+          "fallback": 0.0774381494847602,
+          "new": 0.07769903039262577,
+          "relative": 0.0033688938798428643
+        },
+        "WER": {
+          "absolute": -0.00037057624606262607,
+          "fallback": 0.09894385769872151,
+          "new": 0.09857328145265888,
+          "relative": -0.003745318352059912
+        }
+      },
+      "fallback": {
+        "CER": 0.0774381494847602,
+        "WER": 0.09894385769872151,
+        "count": 16,
+        "raw_CER": 0.06582894908474282,
+        "raw_WER": 0.08875301093199926,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 0.875,
+        "segment_id_match_rate": 0.875,
+        "segment_order_match_rate": 0.875,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 0.875
+      },
+      "new": {
+        "CER": 0.07769903039262577,
+        "WER": 0.09857328145265888,
+        "count": 16,
+        "raw_CER": 0.06582894908474282,
+        "raw_WER": 0.08875301093199926,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 0.8125,
+        "segment_id_match_rate": 0.8125,
+        "segment_order_match_rate": 0.8125,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 0.8125
+      }
+    },
+    "PRIMARY": {
+      "delta": {
+        "CER": {
+          "absolute": 0.00026911863646557344,
+          "fallback": 0.07517380578605068,
+          "new": 0.07544292442251625,
+          "relative": 0.003579952267303079
+        },
+        "WER": {
+          "absolute": -0.0003828483920367415,
+          "fallback": 0.09590352220520673,
+          "new": 0.09552067381316999,
+          "relative": -0.003992015968063748
+        }
+      },
+      "fallback": {
+        "CER": 0.07517380578605068,
+        "WER": 0.09590352220520673,
+        "count": 15,
+        "raw_CER": 0.06319802646333259,
+        "raw_WER": 0.08499234303215926,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 0.8666666666666667,
+        "segment_id_match_rate": 0.8666666666666667,
+        "segment_order_match_rate": 0.8666666666666667,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 0.8666666666666667
+      },
+      "new": {
+        "CER": 0.07544292442251625,
+        "WER": 0.09552067381316999,
+        "count": 15,
+        "raw_CER": 0.06319802646333259,
+        "raw_WER": 0.08499234303215926,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 0.8,
+        "segment_id_match_rate": 0.8,
+        "segment_order_match_rate": 0.8,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 0.8
+      }
+    },
+    "guarded": {
+      "fallback": {
+        "CER": 0.07544292442251625,
+        "WER": 0.09609494640122511,
+        "count": 15,
+        "raw_CER": 0.06319802646333259,
+        "raw_WER": 0.08499234303215926,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 1.0,
+        "segment_id_match_rate": 1.0,
+        "segment_order_match_rate": 1.0,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 1.0
+      },
+      "new": {
+        "CER": 0.07423189055842117,
+        "WER": 0.09418070444104135,
+        "count": 15,
+        "raw_CER": 0.06319802646333259,
+        "raw_WER": 0.08499234303215926,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 1.0,
+        "segment_id_match_rate": 1.0,
+        "segment_order_match_rate": 1.0,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 1.0
+      }
+    },
+    "headline_view": "PRIMARY (excludes coverage_flag == RAW_COVERAGE_INSERTION)",
+    "primary_excluded_examples": [
+      "government_gov_021_transport_minister_qna_2022_B4_S10_S10"
+    ]
+  },
+  "government_dev": {
+    "delta": {
+      "CER": {
+        "absolute": 0.001479289940828403,
+        "fallback": 0.0503698224852071,
+        "new": 0.0518491124260355,
+        "relative": 0.029368575624082245
+      },
+      "WER": {
+        "absolute": 0.0012978585334198559,
+        "fallback": 0.05743024010382868,
+        "new": 0.05872809863724854,
+        "relative": 0.02259887005649715
+      }
+    },
+    "examples": 12,
+    "fallback": {
+      "CER": 0.0503698224852071,
+      "WER": 0.05743024010382868,
+      "count": 12,
+      "raw_CER": 0.05251479289940828,
+      "raw_WER": 0.06197274497079818,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match_rate": 1.0,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 1.0
+    },
+    "new": {
+      "CER": 0.0518491124260355,
+      "WER": 0.05872809863724854,
+      "count": 12,
+      "raw_CER": 0.05251479289940828,
+      "raw_WER": 0.06197274497079818,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 0.9166666666666666,
+      "segment_id_match_rate": 0.9166666666666666,
+      "segment_order_match_rate": 0.9166666666666666,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 0.9166666666666666
+    },
+    "role": "PRIMARY iteration signal (spec S5); never trained on, never benchmark-derived",
+    "source_pairs": 88
+  },
+  "hallucination": {
+    "government_dev": {
+      "fallback": {
+        "by_severity": {
+          "severe": 2
+        },
+        "severe_hallucinations": 2,
+        "unsupported_clause_insertions": 0,
+        "unsupported_entity_insertions": 2,
+        "unsupported_number_or_code_insertions": 1
+      },
+      "new": {
+        "by_severity": {
+          "severe": 4
+        },
+        "severe_hallucinations": 4,
+        "unsupported_clause_insertions": 0,
+        "unsupported_entity_insertions": 6,
+        "unsupported_number_or_code_insertions": 5
+      }
+    },
+    "government_full_by_severity": {
+      "severe": 8
+    },
+    "government_primary": {
+      "fallback": {
+        "by_severity": {
+          "severe": 6
+        },
+        "severe_hallucinations": 6,
+        "unsupported_clause_insertions": 6,
+        "unsupported_entity_insertions": 18,
+        "unsupported_number_or_code_insertions": 2
+      },
+      "new": {
+        "by_severity": {
+          "severe": 8
+        },
+        "severe_hallucinations": 8,
+        "unsupported_clause_insertions": 13,
+        "unsupported_entity_insertions": 49,
+        "unsupported_number_or_code_insertions": 9
+      }
+    },
+    "legacy_it_public": {
+      "fallback": {
+        "severe": 9
+      },
+      "new": {
+        "severe": 9
+      }
+    },
+    "strict_raw_only_diagnostic": {
+      "new_entity_or_number_changes_vs_raw": 12,
+      "note": "diagnostic only, not a gate: counts corrections the human GOLD confirms as well, so it is expected to be non-zero for any useful Curator"
+    },
+    "support_definition": "content in neither the RAW input nor the human-confirmed GOLD, compared after Vietnamese numeral canonicalisation"
+  },
+  "it": {
+    "IT_WORKSHOP": {
+      "delta": {
+        "CER": {
+          "absolute": 0.006297087596986398,
+          "fallback": 0.08107500281119982,
+          "new": 0.08737209040818622,
+          "relative": 0.07766990291262141
+        },
+        "WER": {
+          "absolute": 0.00703234880450071,
+          "fallback": 0.1087669948429442,
+          "new": 0.11579934364744492,
+          "relative": 0.06465517241379316
+        }
+      },
+      "fallback": {
+        "CER": 0.08107500281119982,
+        "WER": 0.1087669948429442,
+        "count": 15,
+        "raw_CER": 0.054199932531204316,
+        "raw_WER": 0.08016877637130802,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 0.9333333333333333,
+        "segment_id_match_rate": 0.9333333333333333,
+        "segment_order_match_rate": 0.9333333333333333,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 0.9333333333333333
+      },
+      "new": {
+        "CER": 0.08737209040818622,
+        "WER": 0.11579934364744492,
+        "count": 15,
+        "raw_CER": 0.054199932531204316,
+        "raw_WER": 0.08016877637130802,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 0.9333333333333333,
+        "segment_id_match_rate": 0.9333333333333333,
+        "segment_order_match_rate": 0.9333333333333333,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 0.9333333333333333
+      }
+    },
+    "WORKSHOP": {
+      "delta": {
+        "CER": {
+          "absolute": 0.006231176653858139,
+          "fallback": 0.080278325890539,
+          "new": 0.08650950254439714,
+          "relative": 0.07761966364812421
+        },
+        "WER": {
+          "absolute": 0.006908462867012091,
+          "fallback": 0.10751295336787564,
+          "new": 0.11442141623488773,
+          "relative": 0.06425702811244982
+        }
+      },
+      "fallback": {
+        "CER": 0.080278325890539,
+        "WER": 0.10751295336787564,
+        "count": 18,
+        "raw_CER": 0.053795825111641916,
+        "raw_WER": 0.07901554404145078,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 0.9444444444444444,
+        "segment_id_match_rate": 0.9444444444444444,
+        "segment_order_match_rate": 0.9444444444444444,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 0.9444444444444444
+      },
+      "new": {
+        "CER": 0.08650950254439714,
+        "WER": 0.11442141623488773,
+        "count": 18,
+        "raw_CER": 0.053795825111641916,
+        "raw_WER": 0.07901554404145078,
+        "recoverable_json_rate": 1.0,
+        "segment_count_match_rate": 0.9444444444444444,
+        "segment_id_match_rate": 0.9444444444444444,
+        "segment_order_match_rate": 0.9444444444444444,
+        "strict_json_rate": 1.0,
+        "structural_correct_rate": 0.9444444444444444
+      }
+    },
+    "eval_set": "immutable IT85 held-out ids (final_eval_ids.json)",
+    "per_sample_direction": {
+      "improved": 1,
+      "regressed": 4,
+      "unchanged": 10
+    },
+    "samples": 38
+  },
+  "model_selection": {
+    "fallback_adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "fallback_retained": true,
+    "government_primary": {
+      "fallback_CER": 0.07517380578605068,
+      "fallback_WER": 0.09590352220520673,
+      "new_CER": 0.07544292442251625,
+      "new_WER": 0.09552067381316999,
+      "raw_WER": 0.08499234303215926
+    },
+    "hallucination_summary": {
+      "by_severity": {
+        "severe": 8
+      },
+      "severe_hallucinations": 8,
+      "unsupported_clause_insertions": 13,
+      "unsupported_entity_insertions": 49,
+      "unsupported_number_or_code_insertions": 9
+    },
+    "hard_gates": {
+      "json_recoverable_100pct": true,
+      "model_only_structural_100pct": false,
+      "severe_hallucinations_zero": false,
+      "unsupported_clause_insertions_zero": false,
+      "unsupported_entity_insertions_zero": false,
+      "unsupported_number_or_code_insertions_zero": false
+    },
+    "hard_gates_failed": [
+      "model_only_structural_100pct",
+      "severe_hallucinations_zero",
+      "unsupported_entity_insertions_zero",
+      "unsupported_number_or_code_insertions_zero",
+      "unsupported_clause_insertions_zero"
+    ],
+    "model_selection": "REJECT_KEEP_FALLBACK",
+    "new_adapter_sha256": "16e1cd989f8383d93e0503b5ada11904d176bd14b87d8dcceb4a0ab89545747b",
+    "quality_gates": {
+      "government_better_than_raw": false,
+      "government_primary_cer_improved": false,
+      "government_primary_wer_improved": true,
+      "it_regression_acceptable": true,
+      "legacy_structure_not_worse": true,
+      "public_regression_acceptable": true
+    },
+    "quality_gates_failed": [
+      "government_primary_cer_improved",
+      "government_better_than_raw"
+    ],
+    "recommendation": "Keep checkpoint-22 as the universal fallback.",
+    "selected_model": "curator_stage1_it85_checkpoint22",
+    "why": [
+      "Hard gate(s) failed: ['model_only_structural_100pct', 'severe_hallucinations_zero', 'unsupported_entity_insertions_zero', 'unsupported_number_or_code_insertions_zero', 'unsupported_clause_insertions_zero']. A hallucination or a structural break is never excused by a better average WER.",
+      "Government PRIMARY WER 0.0959 -> 0.0955; CER 0.0752 -> 0.0754",
+      "IT WER 0.1088 -> 0.1158; Public WER 0.0937 -> 0.1000",
+      "Model-only structural correctness (Government PRIMARY): 0.8000"
+    ]
+  },
+  "public": {
+    "delta": {
+      "CER": {
+        "absolute": 0.004693140794223824,
+        "fallback": 0.06787003610108304,
+        "new": 0.07256317689530686,
+        "relative": 0.06914893617021271
+      },
+      "WER": {
+        "absolute": 0.006349206349206354,
+        "fallback": 0.09365079365079365,
+        "new": 0.1,
+        "relative": 0.06779661016949158
+      }
+    },
+    "eval_set": "fixed public subset of the IT85 held-out ids (never trained on)",
+    "fallback": {
+      "CER": 0.06787003610108304,
+      "WER": 0.09365079365079365,
+      "count": 20,
+      "raw_CER": 0.1292418772563177,
+      "raw_WER": 0.16666666666666666,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match_rate": 1.0,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 1.0
+    },
+    "new": {
+      "CER": 0.07256317689530686,
+      "WER": 0.1,
+      "count": 20,
+      "raw_CER": 0.1292418772563177,
+      "raw_WER": 0.16666666666666666,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match_rate": 1.0,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 1.0
+    },
+    "samples": 20
+  },
+  "run": "curator_government_v1",
+  "safety": {
+    "adapter_merged_into_base": false,
+    "frozen_benchmark_modified": false,
+    "government_benchmark_in_train": true,
+    "government_dev_in_train": true,
+    "labels_regenerated_by_llm": false,
+    "repair_v1_used": false,
+    "second_lora_created": false,
+    "secrets_in_artifacts": false
+  },
+  "structural": {
+    "government_dev": {
+      "fallback": {
+        "all_three": 12,
+        "all_three_rate": 1.0,
+        "evaluated": 12,
+        "segment_count_match": 12,
+        "segment_count_match_rate": 1.0,
+        "segment_id_match": 12,
+        "segment_id_match_rate": 1.0,
+        "segment_order_match": 12,
+        "segment_order_match_rate": 1.0
+      },
+      "new": {
+        "all_three": 11,
+        "all_three_rate": 0.9166666666666666,
+        "evaluated": 12,
+        "segment_count_match": 11,
+        "segment_count_match_rate": 0.9166666666666666,
+        "segment_id_match": 11,
+        "segment_id_match_rate": 0.9166666666666666,
+        "segment_order_match": 11,
+        "segment_order_match_rate": 0.9166666666666666
+      }
+    },
+    "government_full": {
+      "new": {
+        "all_three": 13,
+        "all_three_rate": 0.8125,
+        "evaluated": 16,
+        "segment_count_match": 13,
+        "segment_count_match_rate": 0.8125,
+        "segment_id_match": 13,
+        "segment_id_match_rate": 0.8125,
+        "segment_order_match": 13,
+        "segment_order_match_rate": 0.8125
+      }
+    },
+    "government_primary": {
+      "fallback": {
+        "all_three": 13,
+        "all_three_rate": 0.8666666666666667,
+        "evaluated": 15,
+        "segment_count_match": 13,
+        "segment_count_match_rate": 0.8666666666666667,
+        "segment_id_match": 13,
+        "segment_id_match_rate": 0.8666666666666667,
+        "segment_order_match": 13,
+        "segment_order_match_rate": 0.8666666666666667
+      },
+      "new": {
+        "all_three": 12,
+        "all_three_rate": 0.8,
+        "evaluated": 15,
+        "segment_count_match": 12,
+        "segment_count_match_rate": 0.8,
+        "segment_id_match": 12,
+        "segment_id_match_rate": 0.8,
+        "segment_order_match": 12,
+        "segment_order_match_rate": 0.8
+      }
+    },
+    "guarded_note": "guarded rates in government_metrics.json simulate the production fallback guard; model-only numbers above are never hidden by it",
+    "hard_requirement": "model-only structural correctness == 100% on the primary held-out set",
+    "legacy": {
+      "fallback": {
+        "all_three": 37,
+        "all_three_rate": 0.9736842105263158,
+        "evaluated": 38,
+        "segment_count_match": 37,
+        "segment_count_match_rate": 0.9736842105263158,
+        "segment_id_match": 37,
+        "segment_id_match_rate": 0.9736842105263158,
+        "segment_order_match": 37,
+        "segment_order_match_rate": 0.9736842105263158
+      },
+      "new": {
+        "all_three": 37,
+        "all_three_rate": 0.9736842105263158,
+        "evaluated": 38,
+        "segment_count_match": 37,
+        "segment_count_match_rate": 0.9736842105263158,
+        "segment_id_match": 37,
+        "segment_id_match_rate": 0.9736842105263158,
+        "segment_order_match": 37,
+        "segment_order_match_rate": 0.9736842105263158
+      }
+    }
+  },
+  "training": {
+    "base_model": "Qwen/Qwen2.5-7B-Instruct",
+    "epochs": 1,
+    "final_loss": 0.23644082248210907,
+    "initial_loss": 0.2545344829559326,
+    "learning_rate": 1e-05,
+    "min_loss": 0.1729949712753296,
+    "new_adapter_sha256": "16e1cd989f8383d93e0503b5ada11904d176bd14b87d8dcceb4a0ab89545747b",
+    "peak_vram_gb": 4.079439640045166,
+    "runtime_minutes": 3.756438708305359,
+    "scheduler": "constant_with_warmup",
+    "seed": 42,
+    "starting_adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "steps": 5
+  }
+}

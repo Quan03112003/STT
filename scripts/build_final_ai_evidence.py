@@ -11,9 +11,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-EV = ROOT / "FINAL_AI_EVIDENCE"
-TP = EV / "TemplateParser_FINAL_RESULT"
-QR = EV / "QueryRewriter_FINAL_RESULT"
+EV = ROOT / "Finetune"
+TP = EV / "TemplateParser/benchmarks/golden_v1"
+QR = EV / "QueryRewriter/benchmarks/stage1_v1"
 PREP = Path("/Users/hunggoodboy/Documents/qwen_v5_prep_v3_web_augmented")
 QRSRC = Path("/Users/hunggoodboy/Documents/FineTune-QueryRewriter")
 GOLD_V2 = QRSRC / "query_rewriter_dataset/golden_retrieval/output_domain_v2"
@@ -48,7 +48,7 @@ def templateparser():
     m = raw["metrics"]
     preds = [json.loads(l) for l in open(TP / "predictions.jsonl", encoding="utf-8")]
     lock = json.loads((PREP / "QWEN_V5_DATA_LOCK.json").read_text(encoding="utf-8"))
-    manifest = json.loads((ROOT / "Finetune/templateparser_v5/MODEL_MANIFEST.json").read_text())
+    manifest = json.loads((ROOT / "Finetune/TemplateParser/model/MODEL_MANIFEST.json").read_text())
 
     gold_keys = {r["gold_field_key"] for r in rows if r["gold_field_key"]}
     pred_keys = {p["pred_field_key"] for p in preds if p["pred_field_key"]}
@@ -70,7 +70,7 @@ def templateparser():
             "sha256_adapter_model": manifest["sha256_adapter_model"],
             "sha256_adapter_config": manifest["sha256_adapter_config"],
             "production_status": manifest["production_status"],
-            "local_path": "Finetune/templateparser_v5/",
+            "local_path": "Finetune/TemplateParser/model/",
         },
         "deployment": {"platform": "Modal", "app": "p034-templateparser-v5",
                        "app_id": "ap-89PGfwkmGzJd0y43kqEfne",
@@ -223,7 +223,7 @@ def queryrewriter():
             "base_model": "Qwen/Qwen2.5-7B-Instruct", "adapter_type": "LoRA r=16 alpha=32",
             "sha256_adapter_model":
                 "7c9d4fb23102ac11c9a9369aa01a37074a4c340a72f9177c820a19c9e697bde0",
-            "local_path": str(QRSRC / "stage1_adapter/adapter"),
+            "local_path": str(ROOT / "Finetune/QueryRewriter/model"),
             "note": ("Stage-2 exists but is ARCHIVED / REJECTED "
                      "(stage2_adapter/ARCHIVED_DO_NOT_DEPLOY.md); it is not deployed."),
         },

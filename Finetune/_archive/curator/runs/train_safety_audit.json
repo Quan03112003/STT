@@ -1,0 +1,727 @@
+{
+  "question": "do the Government training targets contain content absent from their own RAW input?",
+  "support_definition": "RAW only (a training GOLD cannot vouch for itself)",
+  "detector": "Finetune/curator_finetune/notebooks/curator_government_v1_t4.ipynb",
+  "per_split": {
+    "train": {
+      "examples": 46,
+      "examples_with_unsupported_target": 16,
+      "segments_total": 285,
+      "segments_with_unsupported_target": 31,
+      "unsupported_totals": {
+        "entities": 25,
+        "numbers": 20,
+        "document_codes": 0,
+        "clauses": 0,
+        "percent": 1
+      },
+      "affected_example_ids": [
+        "government_gov_001_qh9_open_2025_B1_S1_S8",
+        "government_gov_001_qh9_open_2025_B2_S9_S16",
+        "government_gov_001_qh9_open_2025_B4_S25_S32",
+        "government_gov_001_qh9_open_2025_B5_S33_S39",
+        "government_gov_004_qh6_qna_close_2023_part1_B1_S1_S8",
+        "government_gov_004_qh6_qna_close_2023_part1_B2_S9_S16",
+        "government_gov_004_qh6_qna_close_2023_part2_B1_S1_S8",
+        "government_gov_004_qh6_qna_close_2023_part2_B2_S9_S16",
+        "government_gov_004_qh6_qna_close_2023_part3_B1_S1_S8",
+        "government_gov_004_qh6_qna_close_2023_part3_B2_S9_S16",
+        "government_gov_004_qh6_qna_close_2023_part3_B6_S41_S48",
+        "government_gov_004_qh6_qna_close_2023_part4_B6_S41_S48",
+        "government_gov_004_qh6_qna_close_2023_part4_B7_S49_S50",
+        "government_gov_005_qh7_qna_open_2024_B1_S1_S8",
+        "government_gov_005_qh7_qna_open_2024_B3_S17_S24",
+        "government_gov_005_qh7_qna_open_2024_B4_S25_S32"
+      ]
+    },
+    "dev": {
+      "examples": 12,
+      "examples_with_unsupported_target": 5,
+      "segments_total": 88,
+      "segments_with_unsupported_target": 10,
+      "unsupported_totals": {
+        "entities": 12,
+        "numbers": 5,
+        "document_codes": 0,
+        "clauses": 0,
+        "percent": 0
+      },
+      "affected_example_ids": [
+        "government_gov_002_qh6_open_2023_B10_S73_S80",
+        "government_gov_002_qh6_open_2023_B11_S81_S84",
+        "government_gov_002_qh6_open_2023_B5_S33_S40",
+        "government_gov_002_qh6_open_2023_B6_S41_S48",
+        "government_gov_002_qh6_open_2023_B9_S65_S72"
+      ]
+    }
+  },
+  "findings_by_gold_source": {
+    "official_plus_gemini_audio_verified": 24,
+    "official_alignment_verified": 15,
+    "gemini_audio_verified": 2
+  },
+  "findings_by_severity": {
+    "major": 21,
+    "minor": 20
+  },
+  "total_findings": 41,
+  "findings": [
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B1_S1_S8",
+      "segment_id": "S5",
+      "government_sample_id": "gov_001_qh9_open_2025::u0004",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "XV"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "trong không khí vui mừng của những ngày tháng lịch sử toàn đảng toàn dân toàn quân ta vừa tổ chức thành công các hoạt động kỷ niệm năm mươi năm ngày giải phóng miền nam thống nhất đất nước và hướng tới kỷ niệm một trăm ba mươi lăm năm ngày sinh của chủ tịch hồ chí minh kính yêu hôm nay quốc hội phá mười lăm khai mạc trọng thể kỳ thi. họp thứ chín kỳ họp có ý nghĩa đặc biệt quan trọng đối với nhân dân ta đất nước ta",
+      "GOLD": "Trong không khí vui mừng của những ngày tháng lịch sử, toàn Đảng, toàn dân, toàn quân ta vừa tổ chức rất thành công các hoạt động kỷ niệm 50 năm Ngày Giải phóng miền Nam, thống nhất đất nước và hướng tới kỷ niệm 135 năm Ngày sinh Chủ tịch Hồ Chí Minh kính yêu, hôm nay, Quốc hội khóa XV khai mạc trọng thể Kỳ họp thứ 9, Kỳ họp có ý nghĩa đặc biệt quan trọng đối với Nhân dân ta, đất nước ta."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B2_S9_S16",
+      "segment_id": "S9",
+      "government_sample_id": "gov_001_qh9_open_2025::u0009",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "XV"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "các luật nghị quyết đã thông qua tại kỳ họp bất thường lần thứ chín quốc hội phá mười lăm đã và đang phục vụ hiệu quả cho cuộc cách mạng sắp xếp tinh gọn tổ chức. chức vụ máy của hệ thống chính trị kịp thời tháo gỡ khó khăn vướng mắc về thể chế tạo đột phá để phát triển phát huy mọi nguồn lực kiến tạo không gian phát triển mới cho địa phương và cả nước theo đúng chủ trương của đảng",
+      "GOLD": "Các luật, nghị quyết đã thông qua tại Kỳ họp bất thường lần thứ 9, Quốc hội khóa XV đã và đang phục vụ hiệu quả cho cuộc cách mạng sắp xếp, tinh gọn tổ chức bộ máy của hệ thống chính trị, kịp thời tháo gỡ khó khăn, vướng mắc về thể chế, tạo đột phá để phát triển, phát huy mọi nguồn lực, kiến tạo không gian phát triển mới cho địa phương và cả nước theo đúng chủ trương của Đảng."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B2_S9_S16",
+      "segment_id": "S10",
+      "government_sample_id": "gov_001_qh9_open_2025::u0010",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "Nam"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "các cơ quan trong hệ thống chính trị từ trung ương đến cấp tỉnh huyện xã các cơ quan của đảng quốc hội chính phủ mặt trận tổ quốc việt tòa án nhân dân tối cao viện kiểm sát nhân dân tối cao các ban bộ ngành cơ quan đơn vị địa phương đã quán triệt tinh thần quyết tâm rất cao triển khai rất quyết liệt và đã đạt được những kết quả bước đầu rất quan trọng",
+      "GOLD": "Các cơ quan trong hệ thống chính trị từ Trung ương đến cấp tỉnh, huyện, xã, các cơ quan của Đảng, Quốc hội, Chính phủ, Mặt trận Tổ quốc Việt Nam, Tòa án nhân dân tối cao, Viện Kiểm sát nhân dân tối cao, các Ban, Bộ, ngành, cơ quan, đơn vị, địa phương đã quán triệt tinh thần quyết tâm rất cao, triển khai rất quyết liệt và đã đạt được những kết quả bước đầu rất quan trọng."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B4_S25_S32",
+      "segment_id": "S25",
+      "government_sample_id": "gov_001_qh9_open_2025::u0028",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "3"
+        ],
+        "percent": 1
+      },
+      "severity": "major",
+      "RAW": "điều chỉnh dự toán ngân sách nhà nước năm hai ngàn không trăm hai mươi lăm để bố trí ít nhất. n ngân sách cho phát triển khoa học công nghệ đổi mới sáng tạo chuyển đổi số phấn đấu tăng tám phần trăm năm hai ngàn không trăm hai mươi lăm và hai con số trong các năm tiếp theo",
+      "GOLD": "điều chỉnh dự toán ngân sách nhà nước năm 2025 để bố trí ít nhất 3% ngân sách cho phát triển khoa học công nghệ, đổi mới sáng tạo, chuyển đổi số, phấn đấu tăng trưởng 8% năm 2025 và hai con số trong các năm tiếp theo"
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B4_S25_S32",
+      "segment_id": "S30",
+      "government_sample_id": "gov_001_qh9_open_2025::u0035",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "XV"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "quốc hội sẽ xem xét báo cáo của ủy ban trung ương mặt trận tổ quốc việt nam tổng hợp ý kiến kiến nghị của cử tri và nhân dân gửi đến kỳ họp thứ chín quốc hội phá mười lăm và báo cáo của ủy ban thường vụ quốc hội về kết quả giám sát việc giải quyết kiến nghị của cử tri gửi đến kỳ họp thứ tám quốc hội",
+      "GOLD": "Quốc hội sẽ xem xét Báo cáo của Ủy ban Trung ương Mặt trận Tổ quốc Việt Nam tổng hợp ý kiến, kiến nghị của cử tri và Nhân dân gửi đến Kỳ họp thứ 9, Quốc hội khóa XV và Báo cáo của Ủy ban Thường vụ Quốc hội về kết quả giám sát việc giải quyết kiến nghị của cử tri gửi đến Kỳ họp thứ 8, Quốc hội khóa XV."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B4_S25_S32",
+      "segment_id": "S31",
+      "government_sample_id": "gov_001_qh9_open_2025::u0036",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "1",
+          "5"
+        ],
+        "entities": [
+          "Quốc",
+          "quốc hội"
+        ]
+      },
+      "severity": "major",
+      "RAW": "hội sẽ dành một phẩy năm ngày cho hoạt động chất vấn và trả lời chất vấn tập trung vào những lĩnh vực gắn bó mật thiết với đời sống nhân dân và công tác quản lý nhà nước",
+      "GOLD": "Quốc hội sẽ dành 1,5 ngày cho hoạt động chất vấn và trả lời chất vấn, tập trung vào những lĩnh vực gắn bó mật thiết với đời sống nhân dân và công tác quản lý nhà nước."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B5_S33_S39",
+      "segment_id": "S34",
+      "government_sample_id": "gov_001_qh9_open_2025::u0040",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "entities": [
+          "Với"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "nội dung nêu trên kỳ họp thứ chín là kỳ họp có ý nghĩa lịch sử thực hiện đột phá về thể chế để bước vào một kỷ nguyên của hiện đại quá số quá xanh quá và phát triển bền vững",
+      "GOLD": "Với những nội dung nêu trên, Kỳ họp thứ chín là kỳ họp có ý nghĩa lịch sử, thực hiện đột phá về thể chế để bước vào một kỷ nguyên của hiện đại hóa, số hóa, xanh hóa và phát triển bền vững."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B5_S33_S39",
+      "segment_id": "S36",
+      "government_sample_id": "gov_001_qh9_open_2025::u0042",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "4"
+        ],
+        "entities": [
+          "Lâm"
+        ]
+      },
+      "severity": "major",
+      "RAW": "cùng với các cơ quan tổ chức có liên quan quán triệt thực hiện nghiêm nghị quyết số sáu mươi sáu ngày ba mươi tháng tư năm hai ngàn không trăm hai mươi lăm của bộ chính trị về đổi mới công tác xây dựng và thi hành pháp luật đáp ứng yêu cầu phát triển đất nước trong kỷ nguyên mới và ngày hôm qua đồng chí tổng bí thư tô long đã có bài viết quan trọng nêu cụ thể về việc thực hiện nghị quyết",
+      "GOLD": "cùng với các cơ quan, tổ chức có liên quan quán triệt thực hiện nghiêm Nghị quyết số 66 ngày 30 tháng 4 năm 2025 của Bộ Chính trị về đổi mới công tác xây dựng và thi hành pháp luật, đáp ứng yêu cầu phát triển đất nước trong kỷ nguyên mới. Và ngày hôm qua, đồng chí Tổng Bí thư Tô Lâm đã có bài viết quan trọng, nêu cụ thể về việc thực hiện Nghị quyết 66."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B5_S33_S39",
+      "segment_id": "S37",
+      "government_sample_id": "gov_001_qh9_open_2025::u0043",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "15"
+        ],
+        "entities": [
+          "XV"
+        ]
+      },
+      "severity": "major",
+      "RAW": "với tinh thần đó tôi tuyên bố khai mạc kỳ họp thứ chín quốc hội",
+      "GOLD": "Với tinh thần đó, tôi tuyên bố khai mạc Kỳ họp thứ chín, Quốc hội khóa XV."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_001_qh9_open_2025_B5_S33_S39",
+      "segment_id": "S38",
+      "government_sample_id": "gov_001_qh9_open_2025::u0044",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "MTTQ"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "kính chúc đồng chí tổng bí thư tô lâm các đồng chí lãnh đạo nguyên lãnh đạo đảng nhà nước mặt trận tổ quốc việt nam các vị đại biểu quốc hội các vị khách quý cán bộ chiến sĩ lực lượng vũ trang cử tri và nhân dân cả nước đồng bào ta ở nước ngoài mạnh phẽ hạnh phúc và thành công",
+      "GOLD": "Kính chúc đồng chí Tổng Bí thư Tô Lâm, các đồng chí lãnh đạo, nguyên lãnh đạo Đảng, Nhà nước, MTTQ Việt Nam, các vị đại biểu Quốc hội, các vị khách quý, cán bộ, chiến sĩ lực lượng vũ trang, cử tri và Nhân dân cả nước, đồng bào ta ở nước ngoài mạnh khỏe, hạnh phúc và thành công."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part1_B1_S1_S8",
+      "segment_id": "S1",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0000",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "entities": [
+          "Tổ",
+          "mặt trận tổ quốc"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "kính thưa các đồng chí lãnh đạo đảng nhà nước mặt trận thổ quốc việt nam",
+      "GOLD": "Kính thưa các đồng chí lãnh đạo Đảng, Nhà nước, Mặt trận Tổ quốc Việt Nam,"
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part1_B1_S1_S8",
+      "segment_id": "S5",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0004",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "numbers": [
+          "152"
+        ],
+        "entities": [
+          "Quô"
+        ]
+      },
+      "severity": "major",
+      "RAW": "một trăm năm mươi hai lượt đại biểu quốc hội. đã thực hiện quyền chất vấn trong đó có ba mươi chín đại biểu là tranh luận",
+      "GOLD": "152 lượt đại biểu Quốc hội thực hiện quyền chất vấn, trong đó có 39 lượt đại biểu tranh luận."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part1_B1_S1_S8",
+      "segment_id": "S6",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0006",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "XV"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "đây là lần đầu tiên trong nhiệm kỳ khóa mười lăm. thủ tướng chính phủ và tất cả các phó thủ tướng chính phủ hai mươi mốt bộ trưởng và trưởng ngành đã trực tiếp trả lời chất vấn của các vị đại biểu quốc hội",
+      "GOLD": "Đây là lần đầu tiên trong nhiệm kỳ khóa XV, Thủ tướng, tất cả các Phó Thủ tướng Chính phủ và 21 vị Bộ trưởng, Trưởng ngành đã trực tiếp trả lời chất vấn của các vị đại biểu Quốc hội."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part1_B2_S9_S16",
+      "segment_id": "S11",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0011",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "Quô"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "kính thưa quốc hội",
+      "GOLD": "Kính thưa Quốc hội,"
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part1_B2_S9_S16",
+      "segment_id": "S12",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0012",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "Chi",
+          "Toà"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "qua báo cáo của chính phủ toàn nhân dân tối cao viện kiểm sát nhân dân tối cao kiểm toán nhà nước báo cáo thẩm tra của các cơ quan quốc hội. và diễn biến kết quả phiên chất vấn và trả lời chất vấn cho thấy về cơ bản các nghị quyết của quốc hội đã được các cơ quan triển khai nghiêm túc có trách nhiệm với nhiều giải pháp đồng bộ đã tạo được chuyển biến tích cực và đạt được nhiều kết quả cụ thể ở hầu hết các lĩnh vực nhờ đó đã góp phần quan trọng thực hiện thắng lợi các mục tiêu. chỉ tiêu nhiệm vụ phát triển kinh tế xã hội hàng năm theo nghị quyết của quốc hội",
+      "GOLD": "Qua báo cáo của Chính phủ, Toà án nhân dân tối cao, Viện Kiểm sát nhân dân tối cao, Kiểm toán nhà nước, báo cáo thẩm tra của các cơ quan của Quốc hội và diễn biến phiên chất vấn và trả lời chất vấn cho thấy, về cơ bản, các nghị quyết của Quốc hội đã được các cơ quan triển khai nghiêm túc, có trách nhiệm với nhiều giải pháp đồng bộ, đã tạo được chuyển biến tích cực và đạt được kết quả cụ thể ở hầu hết các lĩnh vực, nhờ đó góp phần quan trọng thực hiện thắng lợi các nhiệm vụ, mục tiêu, chỉ tiêu phát triển kinh tế - xã hội hằng năm theo nghị quyết của Quốc hội."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part2_B1_S1_S8",
+      "segment_id": "S5",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0057",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "2021",
+          "2025"
+        ]
+      },
+      "severity": "major",
+      "RAW": "rà soát sửa đổi bộ tiêu chí về đông. mới giai đoạn hai ngàn năm mốt hai ngàn hai lăm bảo đảm phù hợp với từng địa phương vùng miền",
+      "GOLD": "Rà soát, sửa đổi bộ tiêu chí về nông thôn mới giai đoạn 2021 - 2025, bảo đảm phù hợp với từng địa phương, vùng, miền."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part2_B1_S1_S8",
+      "segment_id": "S6",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0059",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "2021"
+        ]
+      },
+      "severity": "major",
+      "RAW": "thực hiện hiệu quả chiến lược phát triển nông nghiệp và nông thôn bền vững giai đoạn hai ngàn không trăm hai mốt hai ngàn không trăm ba mươi xây dựng phát triển nông nghiệp sinh thái nông thôn hiện đại nông dân văn minh",
+      "GOLD": "Thực hiện hiệu quả Chiến lược phát triển nông nghiệp và nông thôn bền vững giai đoạn 2021 - 2030, xây dựng, phát triển nông nghiệp sinh thái, nông thôn hiện đại, nông dân văn minh."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part2_B1_S1_S8",
+      "segment_id": "S7",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0061",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "2024"
+        ]
+      },
+      "severity": "major",
+      "RAW": "trong năm hai ngàn không trăm mười tư hoàn thành rà soát phê duyệt phương án sắp xếp đổi mới các công ty nông lâm nghiệp",
+      "GOLD": "Trong năm 2024, hoàn thành rà soát, phê duyệt phương án sắp xếp, đổi mới các công ty nông, lâm nghiệp,"
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part2_B2_S9_S16",
+      "segment_id": "S9",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0066",
+      "gold_source": "gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "2023"
+        ],
+        "entities": [
+          "OCOP"
+        ]
+      },
+      "severity": "major",
+      "RAW": "tổ chức triển khai luật hợp tác xã hai ngàn không trăm hai ba thực hiện chính sách hỗ trợ phát triển nâng cao số lượng và chất lượng các hợp tác xã nông nghiệp tập trung chú trọng xây dựng và phát triển mạnh hơn nữa chương trình sản phẩm",
+      "GOLD": "Tổ chức triển khai Luật Hợp tác xã 2023, thực hiện chính sách hỗ trợ, phát triển, nâng cao số lượng và chất lượng các hợp tác xã nông nghiệp. Tập trung chú trọng xây dựng và phát triển mạnh hơn nữa chương trình sản phẩm OCOP."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part3_B1_S1_S8",
+      "segment_id": "S1",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0078",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "entities": [
+          "Xây"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "dựng dự án luật quy hoạch đô thị và nông thôn trình quốc hội xem xét cho ý kiến tại hiệp thứ bảy",
+      "GOLD": "Xây dựng dự án Luật Quy hoạch đô thị và nông thôn trình Quốc hội xem xét cho ý kiến tại kỳ họp thứ bảy."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part3_B1_S1_S8",
+      "segment_id": "S8",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0126",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "2025"
+        ]
+      },
+      "severity": "major",
+      "RAW": "tập trung thực hiện có hiệu quả chương cung cấp dịch vụ viễn thông công ích đến năm hai ngàn không trăm hai lăm",
+      "GOLD": "Tập trung thực hiện có hiệu quả chương trình cung cấp dịch vụ viễn thông công ích đến năm 2025."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part3_B2_S9_S16",
+      "segment_id": "S9",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0127",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "2024"
+        ]
+      },
+      "severity": "major",
+      "RAW": "phấn đấu trong quý một năm hai ngàn không trăm hai tư hoàn thành việc cung cấp dịch vụ viễn thông di động tại các thôn bản vùng đồng bào dân tộc thiểu số về biển núi khu vực biên giới hải đảo",
+      "GOLD": "Phấn đấu trong quý I năm 2024, hoàn thành việc cung cấp dịch vụ viễn thông di động tại các thôn, bản, vùng đồng bào dân tộc thiểu số với miền núi, khu vực biên giới, hải đảo,"
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part3_B6_S41_S48",
+      "segment_id": "S46",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0122",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "ASEAN"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "chú trọng phát triển nâng cao vị thế thể thao thành tích cao của việt nam trong khu vực a se an và châu á",
+      "GOLD": "Chú trọng phát triển, nâng cao vị thế thể thao thành tích cao của Việt Nam trong khu vực ASEAN và châu Á."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part4_B6_S41_S48",
+      "segment_id": "S48",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0182",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "Cám"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "ơn các cơ quan thông tấn báo chí đã kịp thời đưa tin tổ chức phát thanh truyền hình trực tiếp đến đồng bào cử tri và nhân dân cả nước",
+      "GOLD": "Cám ơn các cơ quan thông tấn, báo chí đã kịp thời đưa tin, tổ chức phát thanh, truyền hình trực tiếp đến đồng bào, cử tri và Nhân dân cả nước."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_004_qh6_qna_close_2023_part4_B7_S49_S50",
+      "segment_id": "S49",
+      "government_sample_id": "gov_004_qh6_qna_close_2023::u0183",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "numbers": [
+          "15"
+        ],
+        "entities": [
+          "XV"
+        ]
+      },
+      "severity": "major",
+      "RAW": "tôi xin phép được kết thúc phiên chất vấn và trả lời chất vấn tại kỳ họp thứ sáu quốc hội",
+      "GOLD": "Tôi xin phép được kết thúc phiên chất vấn và trả lời chất vấn tại Kỳ họp thứ 6, Quốc hội khóa XV."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_005_qh7_qna_open_2024_B1_S1_S8",
+      "segment_id": "S2",
+      "government_sample_id": "gov_005_qh7_qna_open_2024::u0001",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "entities": [
+          "HĐND"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "kính thưa các vị đại biểu quốc hội các đại biểu dự thính là thường trực hội đồng nhân dân của hai mươi sáu tỉnh thành phố",
+      "GOLD": "Kính thưa các vị đại biểu Quốc hội, các đại biểu dự thính là Thường trực HĐND của 26 tỉnh, thành phố,"
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_005_qh7_qna_open_2024_B1_S1_S8",
+      "segment_id": "S4",
+      "government_sample_id": "gov_005_qh7_qna_open_2024::u0003",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "2",
+          "5"
+        ],
+        "entities": [
+          "XV"
+        ]
+      },
+      "severity": "major",
+      "RAW": "theo chương trình kỳ họp thứ bảy quốc hội phá mười lăm bắt đầu từ sáng hôm nay quốc hội tổ chức phiên chất vấn và trả lời chất vấn thời gian trong hai phẩy năm. năm ngày và được phát thanh truyền hình trực tiếp trên đài tiếng nói việt nam đài truyền hình việt nam truyền hình quốc hội việt nam để đồng bào và cử tri cả nước theo dõi",
+      "GOLD": "Theo chương trình kỳ họp thứ bảy, Quốc hội khóa XV, bắt đầu từ sáng hôm nay, Quốc hội tổ chức phiên chất vấn và trả lời chất vấn, thời gian trong 2,5 ngày và được phát thanh, truyền hình trực tiếp trên Đài Tiếng nói Việt Nam, Đài Truyền hình Việt Nam, Truyền hình Quốc hội Việt Nam để đồng bào và cử tri cả nước theo dõi."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_005_qh7_qna_open_2024_B1_S1_S8",
+      "segment_id": "S7",
+      "government_sample_id": "gov_005_qh7_qna_open_2024::u0006",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "2024",
+          "4"
+        ]
+      },
+      "severity": "major",
+      "RAW": "ngay từ đầu tháng tư năm hai ngàn không trăm hai. trước khi triệu tập kỳ họp thứ bảy để có cơ sở lựa chọn nhóm vấn đề chất vấn tổng thư ký quốc hội đã có văn bản đề nghị các đoàn đại biểu quốc hội đề xuất nội dung lĩnh vực chất vấn",
+      "GOLD": "Ngay từ đầu tháng 4 năm 2024, trước khi triệu tập kỳ họp thứ bảy, để có cơ sở lựa chọn nhóm vấn đề chất vấn, Tổng Thư ký Quốc hội đã có văn bản đề nghị các Đoàn đại biểu Quốc hội đề xuất nội dung, lĩnh vực chất vấn."
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_005_qh7_qna_open_2024_B3_S17_S24",
+      "segment_id": "S18",
+      "government_sample_id": "gov_005_qh7_qna_open_2024::u0017",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "numbers": [
+          "5"
+        ]
+      },
+      "severity": "major",
+      "RAW": "theo đó người trả lời chất vấn. vấn có thời gian không quá năm phút phát biểu về vấn đề thuộc lĩnh vực chất vấn trước khi quốc hội tiến hành chất vấn",
+      "GOLD": "Theo đó, người trả lời chất vấn có thời gian không quá 05 phút phát biểu về vấn đề thuộc lĩnh vực chất vấn trước khi Quốc hội tiến hành chất vấn;"
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_005_qh7_qna_open_2024_B4_S25_S32",
+      "segment_id": "S27",
+      "government_sample_id": "gov_005_qh7_qna_open_2024::u0028",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "entities": [
+          "Văn"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "hai vấn đề thuộc lĩnh vực quan hóa thể thao và du lịch",
+      "GOLD": "02 vấn đề thuộc lĩnh vực Văn hóa, Thể thao và Du lịch;"
+    },
+    {
+      "split": "train",
+      "sft_sample_id": "government_gov_005_qh7_qna_open_2024_B4_S25_S32",
+      "segment_id": "S31",
+      "government_sample_id": "gov_005_qh7_qna_open_2024::u0033",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "5"
+        ]
+      },
+      "severity": "major",
+      "RAW": "các báo cáo liên quan đến nội dung nhóm vấn đề chất vấn đã được gửi đến các vị đại biểu quốc hội ngày hai mươi bảy tháng năm hai ngàn không trăm hai mươi tư với việc chuẩn bị chu đáo kỹ lưỡng cho phiên chất vấn cùng với kết quả thảo luận về kinh tế xã hội trong những ngày vừa qua các vị đại biểu quốc hội đã có. thời gian để nghiên cứu kỹ lưỡng báo cáo của các bộ trưởng trưởng ngành để chất vấn làm rõ các nội dung trách nhiệm quản lý của các bộ ngành đối với lĩnh vực chất vấn",
+      "GOLD": "Các báo cáo liên quan đến nội dung nhóm vấn đề chất vấn đã được gửi đến các vị đại biểu Quốc hội ngày 27 tháng 5 năm 2024. Với việc chuẩn bị chu đáo, kỹ lưỡng cho phiên chất vấn, cùng với kết quả thảo luận về kinh tế xã hội trong những ngày vừa qua, các vị đại biểu Quốc hội đã có thời gian để nghiên cứu kỹ lưỡng báo cáo của các Bộ trưởng, Trưởng ngành để chất vấn làm rõ các nội dung trách nhiệm quản lý của các bộ, ngành đối với lĩnh vực chất vấn."
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B5_S33_S40",
+      "segment_id": "S39",
+      "government_sample_id": "gov_002_qh6_open_2023::u0046",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "entities": [
+          "Tòa",
+          "tòa án nhân dân"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "luật tổ chức toán nhân dân sửa đổi",
+      "GOLD": "Luật Tổ chức Tòa án nhân dân sửa đổi"
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B6_S41_S48",
+      "segment_id": "S41",
+      "government_sample_id": "gov_002_qh6_open_2023::u0048",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "5"
+        ]
+      },
+      "severity": "major",
+      "RAW": "để chuẩn bị các nội dung về công tác lập pháp nhất là các dự án luật trình quốc hội xem xét thông qua tại kỳ họp này ngay sau kỳ họp thứ năm ủy ban thường vụ quốc hội đã chỉ đạo sát sao yêu cầu các cơ quan chủ trì thẩm tra phối hợp chặt chẽ với các cơ quan soạn thảo nghiên cứu tiếp thu tối đa giải trình thấu đáo và kỹ lưỡng ý kiến của các vị đại biểu quốc hội",
+      "GOLD": "Để chuẩn bị các nội dung về công tác lập pháp, nhất là các dự án luật trình Quốc hội xem xét, thông qua tại kỳ họp này, ngay sau Kỳ họp thứ 5, Ủy ban Thường vụ Quốc hội đã chỉ đạo sát sao, yêu cầu cơ quan chủ trì thẩm tra phối hợp chặt chẽ với cơ quan soạn thảo nghiên cứu, tiếp thu tối đa, giải trình thấu đáo, kỹ lưỡng ý kiến của các vị đại biểu Quốc hội;"
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B6_S41_S48",
+      "segment_id": "S42",
+      "government_sample_id": "gov_002_qh6_open_2023::u0049",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "entities": [
+          "VCCI",
+          "Ủy"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "tổ chức hội nghị đại biểu. unk quốc hội chuyên trách lần thứ tư nhiều hội nghị hội thảo tọa đàm khảo sát tham vấn ý kiến chuyên gia nhà quản lý đối tượng chịu sự tác động lấy ý kiến các đoàn đại biểu quốc hội uỷ ban trung ương mặt trận tổ quốc việt nam liên đoàn thương mại và công nghiệp việt nam vi ci ci ai và các cơ quan tổ chức hữu quan",
+      "GOLD": "tổ chức hội nghị đại biểu Quốc hội chuyên trách lần thứ tư, nhiều hội nghị, hội thảo, tọa đàm, khảo sát, tham vấn ý kiến chuyên gia, nhà quản lý, đối tượng chịu sự tác động, lấy ý kiến các đoàn đại biểu Quốc hội, Ủy ban Trung ương Mặt trận Tổ quốc Việt Nam, Liên đoàn Thương mại và Công nghiệp Việt Nam VCCI và các cơ quan, tổ chức hữu quan khác"
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B6_S41_S48",
+      "segment_id": "S44",
+      "government_sample_id": "gov_002_qh6_open_2023::u0051",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "entities": [
+          "Ủy",
+          "ủy ban thường vụ quốc hội"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "đối với dự án luật đất đai sửa đổi quốc hội đã cho ý kiến hai lần tại kỳ họp thứ tư và thứ năm được tổ chức lấy ý kiến rộng rãi của các tầng lớp nhân dân vì ban thường vụ quốc hội và chính phủ đã tổ chức họp nhiều lần để tiếp thu trình lý hoàn thiện dự thảo và được đưa ra xin ý kiến tại hội nghị đại biểu quốc hội hoạt động tranh trách",
+      "GOLD": "Đối với dự án Luật Đất đai sửa đổi, Quốc hội đã cho ý kiến hai lần tại kỳ họp thứ tư và thứ năm, được tổ chức lấy ý kiến rộng rãi của các tầng lớp nhân dân. Ủy ban Thường vụ Quốc hội và Chính phủ đã tổ chức họp nhiều lần để tiếp thu, chỉnh lý, hoàn thiện dự thảo và được đưa ra xin ý kiến tại hội nghị đại biểu Quốc hội hoạt động chuyên trách."
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B9_S65_S72",
+      "segment_id": "S68",
+      "government_sample_id": "gov_002_qh6_open_2023::u0075",
+      "gold_source": "official_alignment_verified",
+      "unsupported": {
+        "numbers": [
+          "15"
+        ],
+        "entities": [
+          "XV"
+        ]
+      },
+      "severity": "major",
+      "RAW": "tại kỳ họp lần này quốc hội sẽ nghe ủy ban trung ương mặt trận tổ quốc việt nam báo cáo tổng hợp ý kiến kiến nghị của cử tri và nhân dân gửi đến kỳ họp thứ sáu quốc hội",
+      "GOLD": "Tại kỳ họp này, Quốc hội sẽ nghe Ủy ban Trung ương Mặt trận Tổ quốc Việt Nam báo cáo tổng hợp ý kiến, kiến nghị của cử tri và Nhân dân gửi đến Kỳ họp thứ 6, Quốc hội khóa XV;"
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B9_S65_S72",
+      "segment_id": "S69",
+      "government_sample_id": "gov_002_qh6_open_2023::u0076",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "entities": [
+          "Xem"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "xét báo cáo về công tác phòng chống tham nhũng công tác phòng chống tội phạm và vi phạm pháp luật công tác thi hành án năm hai ngàn không trăm hai mươi ba",
+      "GOLD": "Xem xét báo cáo về công tác phòng, chống tham nhũng, công tác phòng, chống tội phạm và vi phạm pháp luật, công tác thi hành án năm 2023."
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B9_S65_S72",
+      "segment_id": "S70",
+      "government_sample_id": "gov_002_qh6_open_2023::u0078",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "2021"
+        ]
+      },
+      "severity": "major",
+      "RAW": "quốc hội sẽ tiến hành giám sát tối cao chuyên đề việc triển khách thực hiện các nghị quyết của quốc hội. về các chương trình mục tiêu quốc gia xây dựng nông thôn mới và giảm nghèo bền vững giai đoạn hai ngàn không trăm hai mốt hai ngàn không trăm hai mươi lăm chương trình mục tiêu quốc gia phát triển kinh tế xã hội vùng đồng bào dân tộc thiểu số và biển núi giai đoạn hai ngàn không trăm hai mốt hai ngàn không trăm ba mươi",
+      "GOLD": "Quốc hội sẽ tiến hành giám sát tối cao chuyên đề việc triển khai thực hiện các nghị quyết của Quốc hội về các chương trình mục tiêu quốc gia xây dựng nông thôn mới và giảm nghèo bền vững giai đoạn 2021 - 2025, chương trình mục tiêu quốc gia phát triển kinh tế - xã hội vùng đồng bào dân tộc thiểu số và miền núi giai đoạn 2021 - 2030."
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B10_S73_S80",
+      "segment_id": "S77",
+      "government_sample_id": "gov_002_qh6_open_2023::u0086",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "entities": [
+          "Thường",
+          "ủy ban thường vụ quốc hội"
+        ]
+      },
+      "severity": "minor",
+      "RAW": "như vậy khối lượng công việc của kỳ họp thứ sáu rất lớn nhiều vấn đề khó phức tạp đặt ra yêu cầu rất cao đối với quốc hội ủy ban rừng vụ quốc hội và từng. vị đại biểu quốc hội",
+      "GOLD": "Như vậy, khối lượng công việc của Kỳ họp thứ sáu rất lớn, nhiều vấn đề khó, phức tạp, đặt ra yêu cầu rất cao đối với Quốc hội, Ủy ban Thường vụ Quốc hội và từng vị đại biểu Quốc hội."
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B10_S73_S80",
+      "segment_id": "S78",
+      "government_sample_id": "gov_002_qh6_open_2023::u0087",
+      "gold_source": "official_plus_gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "5"
+        ],
+        "entities": [
+          "XIII"
+        ]
+      },
+      "severity": "major",
+      "RAW": "thành công tốt đẹp với nhiều quyết định rất cơ bản và quan trọng tại hội nghị lần thứ tám ban chấp hành trung ương đảng khoáng mười ba trong đó có những quyết sách sẽ được thể chế hoá kịp thời ngay tại kỳ họp này khẳng định quyết tâm và sự chuẩn bị chắc chắn để cả nước bước vào năm hai ngàn không trăm hai mươi tư năm bứt phá tiến tới hoàn thành các kế hoạch năm năm theo nghị quyết đại hội đảng",
+      "GOLD": "Thành công tốt đẹp với nhiều quyết định rất cơ bản và quan trọng tại Hội nghị lần thứ tám Ban Chấp hành Trung ương Đảng khóa XIII. Trong đó, có những quyết sách sẽ được thể chế hóa kịp thời ngay tại kỳ họp này, khẳng định quyết tâm và sự chuẩn bị chắc chắn để cả nước bước vào năm 2024, năm bứt phá, tiến tới hoàn thành các kế hoạch 5 năm theo Nghị quyết Đại hội Đảng toàn quốc lần thứ XIII."
+    },
+    {
+      "split": "dev",
+      "sft_sample_id": "government_gov_002_qh6_open_2023_B11_S81_S84",
+      "segment_id": "S82",
+      "government_sample_id": "gov_002_qh6_open_2023::u0091",
+      "gold_source": "gemini_audio_verified",
+      "unsupported": {
+        "numbers": [
+          "15"
+        ],
+        "entities": [
+          "XV"
+        ]
+      },
+      "severity": "major",
+      "RAW": "với tinh thần đó thay mặt ủy ban thường vụ quốc hội tôi xin tuyên bố khai mạc kỳ họp thứ sáu quốc hội",
+      "GOLD": "Với tinh thần đó, thay mặt Ủy ban Thường vụ Quốc hội, tôi xin tuyên bố khai mạc Kỳ họp thứ sáu, Quốc hội khóa XV."
+    }
+  ]
+}

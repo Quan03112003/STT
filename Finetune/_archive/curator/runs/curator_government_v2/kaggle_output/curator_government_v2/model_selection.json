@@ -1,0 +1,58 @@
+{
+  "fallback_adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "fallback_retained": true,
+  "government_primary": {
+    "fallback_CER": 0.07517380578605068,
+    "fallback_WER": 0.09590352220520673,
+    "new_CER": 0.08746355685131195,
+    "new_WER": 0.10815467075038285,
+    "raw_WER": 0.08499234303215926
+  },
+  "hallucination_summary": {
+    "by_severity": {
+      "severe": 7
+    },
+    "severe_hallucinations": 7,
+    "unsupported_clause_insertions": 12,
+    "unsupported_entity_insertions": 58,
+    "unsupported_number_or_code_insertions": 7
+  },
+  "hard_gates": {
+    "json_recoverable_100pct": true,
+    "model_only_structural_100pct": false,
+    "severe_hallucinations_zero": false,
+    "unsupported_clause_insertions_zero": false,
+    "unsupported_entity_insertions_zero": false,
+    "unsupported_number_or_code_insertions_zero": false
+  },
+  "hard_gates_failed": [
+    "model_only_structural_100pct",
+    "severe_hallucinations_zero",
+    "unsupported_entity_insertions_zero",
+    "unsupported_number_or_code_insertions_zero",
+    "unsupported_clause_insertions_zero"
+  ],
+  "model_selection": "REJECT_KEEP_FALLBACK",
+  "new_adapter_sha256": "76d473d459b478887e4bb40be164d70d483aa30ae5d13fe0ae4e932344fde7ef",
+  "quality_gates": {
+    "government_better_than_raw": false,
+    "government_primary_cer_improved": false,
+    "government_primary_wer_improved": false,
+    "it_regression_acceptable": true,
+    "legacy_structure_not_worse": true,
+    "public_regression_acceptable": true
+  },
+  "quality_gates_failed": [
+    "government_primary_wer_improved",
+    "government_primary_cer_improved",
+    "government_better_than_raw"
+  ],
+  "recommendation": "Keep checkpoint-22 as the universal fallback.",
+  "selected_model": "curator_stage1_it85_checkpoint22",
+  "why": [
+    "Hard gate(s) failed: ['model_only_structural_100pct', 'severe_hallucinations_zero', 'unsupported_entity_insertions_zero', 'unsupported_number_or_code_insertions_zero', 'unsupported_clause_insertions_zero']. A hallucination or a structural break is never excused by a better average WER.",
+    "Government PRIMARY WER 0.0959 -> 0.1082; CER 0.0752 -> 0.0875",
+    "IT WER 0.1088 -> 0.1205; Public WER 0.0937 -> 0.0937",
+    "Model-only structural correctness (Government PRIMARY): 0.8667"
+  ]
+}

@@ -153,7 +153,7 @@ def evaluate(model, loader, device):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--data-dir", default="Finetune/curator_finetune/data/risk_assessor_v2_1")
+    ap.add_argument("--data-dir", default="Finetune/_shared/corpus/risk_assessor_v2_1")
     ap.add_argument("--base-model", default="/kaggle/input/qwen2.5/transformers/3b-instruct/1")
     ap.add_argument("--out-dir", default="risk_assessor_qwen3b")
     ap.add_argument("--epochs", type=int, default=3)

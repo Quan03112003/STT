@@ -1,0 +1,32 @@
+{
+  "model": "QueryRewriter Stage-1",
+  "role": "Viet lai cau hoi hoi thoai thanh cau doc lap truoc khi truy hoi fact (RAG)",
+  "status": "ACTIVE",
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "selected_version": "stage1_general_viwiki (LOCKED 2026-08-21)",
+  "finetune_method": "LoRA r=16 alpha=32 dropout=0.05 tren q/k/v/o_proj, fp16, completion-only loss, 1 epoch / 20.000 vi du",
+  "artifacts": {
+    "adapter_model.safetensors": "7c9d4fb23102ac11c9a9369aa01a37074a4c340a72f9177c820a19c9e697bde0",
+    "adapter_config.json": "084c68cccf5c4ba41443d55168a47ba3a09f9c446d8c6c2249a7c8599197d361"
+  },
+  "runtime_load": "4-bit nf4 tren Modal T4; container tu doi chieu sha256 truoc khi phuc vu",
+  "frozen_config": "Finetune/QueryRewriter/configs/LOCKED.json",
+  "prompt_contract": "Finetune/QueryRewriter/common.py",
+  "golden_dataset": {
+    "path": "data/evaluation/golden_retrieval.jsonl (gitignored — xem benchmarks/golden_v2/README.md)",
+    "manifest": "Finetune/QueryRewriter/benchmarks/golden_v2/golden_retrieval_manifest.json",
+    "n_cases": 61
+  },
+  "benchmark": "Finetune/QueryRewriter/benchmarks/golden_v2/benchmark_metrics.json",
+  "deployment": {
+    "platform": "Modal",
+    "workspace": "concainit452005",
+    "environment": "main",
+    "app": "p034-query-rewriter",
+    "class": "QueryRewriter",
+    "gpu": "T4",
+    "weights_location": "nung thang vao image tu Finetune/QueryRewriter/model (add_local_dir)"
+  },
+  "production_caller": "src/services/modal_query_rewriter.py -> src/services/query_rewriter.py; cong tac QUERY_REWRITER_BACKEND",
+  "redeploy": "modal profile activate concainit452005 && modal deploy deploy/modal_query_rewriter.py"
+}

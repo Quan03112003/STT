@@ -1,6 +1,6 @@
 """Chạy MỘT lô transcript thật qua cả DeepSeek lẫn Qwen-Modal rồi in bảng đối chiếu.
 
-    modal profile activate thangg05
+    modal profile activate concainit452005
     CURATOR_COMPARE=true CURATOR_DEBUG_FULL_IO=true \
       .venv/bin/python scripts/compare_curator_backends.py
 
@@ -24,7 +24,7 @@ from src.agents.formatting import Block, Segment  # noqa: E402
 from src.agents.nodes.curator import curate_segments_sync  # noqa: E402
 from src.config import get_settings  # noqa: E402
 
-MAC_DINH = Path("Finetune/curator_finetune/data/workshop_final_v1/dev.jsonl")
+MAC_DINH = Path("Finetune/_shared/corpus/workshop_final_v1/dev.jsonl")
 
 
 def main() -> int:

@@ -1,0 +1,48 @@
+{
+  "adapter": "IT85 checkpoint-22",
+  "adapter_merged_into_base": false,
+  "adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "adapter_unchanged_after_run": true,
+  "adapters_loaded": [
+    "default"
+  ],
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "blocks": 16,
+  "candidates_sha256": "69422c660f833c002901dbd0f97933ca1edc9db44d585686d21ab67d096b4dea",
+  "environment": {
+    "GPU": "Tesla T4",
+    "PEFT": "0.19.1",
+    "PyTorch": "2.10.0+cu128",
+    "Python": "3.12.13",
+    "Transformers": "5.0.0",
+    "VRAM_GB": 14.56,
+    "bitsandbytes": "0.50.1"
+  },
+  "experiment": "curator_router_final",
+  "generation_config": {
+    "do_sample": false,
+    "max_new_tokens": 1280,
+    "num_beams": 1,
+    "temperature": null,
+    "top_p": null
+  },
+  "input_package": "kaggle_curator_router_final_input",
+  "input_package_files_verified": 6,
+  "model_path": "/kaggle/input/models/qwen-lm/qwen2.5/transformers/7b-instruct/1",
+  "prompt_contract": "IT85 SFT system + \"=== CÁC ĐOẠN CẦN SỬA ===\" user block",
+  "prompt_hash_sha256": "1a1edcfb924cbca32843bb195d1ec6bdf96b7120aa8ef4efc04d966d5732d665",
+  "seed": 42,
+  "segments": 77,
+  "sources": [
+    "gov_003_qh6_qna_open_2023",
+    "gov_013_pm_qna_ly_tiet_hanh_2023",
+    "gov_021_transport_minister_qna_2022"
+  ],
+  "split": "final",
+  "total_generation_seconds": 1337.28,
+  "trainable_params": 0,
+  "training_performed": false,
+  "workshop_blocks": 12,
+  "workshop_candidates_sha256": "c04a6edc0a91af358cd8076327203d239d10d5076f152e556b9b4cb4fe8b6501",
+  "workshop_role": "DIAGNOSTIC ONLY - threshold was frozen from Government DEV beforehand"
+}

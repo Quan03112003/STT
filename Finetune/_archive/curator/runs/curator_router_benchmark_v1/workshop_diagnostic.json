@@ -1,0 +1,21 @@
+{
+  "blocks": 12,
+  "confidence_is": "REAL production Segment.confidence (diarization turn), not reconstructed",
+  "confidence_mean": 0.4239,
+  "confidence_median": 0.3445,
+  "confidence_min": 0.0,
+  "gold_mapping": "valid: text_raw -> teacher_cleaned (OpenAI/Gemini audio teacher + human audit_v2)",
+  "guard_accepted": 28,
+  "guard_rejected": 12,
+  "qwen_regression": 22,
+  "qwen_tie": 43,
+  "qwen_win": 7,
+  "raw_severe": 0,
+  "raw_wer": 0.0586,
+  "role": "DIAGNOSTIC ONLY - one audio_job, cannot support an independent split; T was frozen from Government DEV before this was computed and is unchanged",
+  "routed_pct_at_frozen_T": 48.78,
+  "routed_segments": 40,
+  "routed_severe": 0,
+  "routed_wer": 0.0578,
+  "segments": 82
+}

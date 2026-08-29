@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PREP = Path("/Users/hunggoodboy/Documents/qwen_v5_prep_v3_web_augmented")
-OUT = ROOT / "FINAL_AI_EVIDENCE/TemplateParser_FINAL_RESULT"
+OUT = ROOT / "Finetune/TemplateParser/benchmarks/golden_v1"
 
 
 def sha(p: Path) -> str:
@@ -18,10 +18,10 @@ def sha(p: Path) -> str:
 raw = json.loads((OUT / "_raw_eval_contract_v1.json").read_text(encoding="utf-8"))
 m = raw["metrics"]
 manifest = json.loads(
-    (ROOT / "Finetune/templateparser_v5/MODEL_MANIFEST.json").read_text(encoding="utf-8"))
+    (ROOT / "Finetune/TemplateParser/model/MODEL_MANIFEST.json").read_text(encoding="utf-8"))
 lock = json.loads((PREP / "QWEN_V5_DATA_LOCK.json").read_text(encoding="utf-8"))
 
-adapter = ROOT / "Finetune/templateparser_v5/artifacts/adapter_model.safetensors"
+adapter = ROOT / "Finetune/TemplateParser/model/adapter_model.safetensors"
 hashes = {
     "TemplateParser_Golden_V5_FINAL.csv (ORIGINAL, unmodified)": sha(
         PREP / "TemplateParser_Golden_V5_FINAL.csv"),
@@ -37,7 +37,7 @@ hashes = {
         ROOT / "scripts/eval_templateparser_v5_contract_v1.py"),
     "adapter_model.safetensors (checkpoint-77, local)": sha(adapter),
     "adapter_config.json (checkpoint-77, local)": sha(
-        ROOT / "Finetune/templateparser_v5/adapter_config.json"),
+        ROOT / "Finetune/TemplateParser/model/adapter_config.json"),
 }
 
 result = {
@@ -50,9 +50,9 @@ result = {
             "sha256_adapter_config", "production_status")},
         "selected_checkpoint": manifest["selected_checkpoint"],
         "selection_note": manifest["notes"],
-        "local_path": "Finetune/templateparser_v5/",
+        "local_path": "Finetune/TemplateParser/model/",
         "training_hyperparameters_recovered": {
-            "source": "Finetune/templateparser_v5/training_artifacts/"
+            "source": "Finetune/TemplateParser/model/training_artifacts/"
                       "{trainer_state.json,training_args.bin}",
             "global_step": 77, "max_steps": 77, "num_train_epochs": 1,
             "per_device_train_batch_size": 1, "gradient_accumulation_steps": 8,

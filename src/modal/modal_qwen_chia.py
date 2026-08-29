@@ -1,11 +1,12 @@
 """Qwen2.5-7B-Instruct trên GPU Modal — chia nội dung cuộc họp vào các MỤC của biên bản.
 
-    modal profile activate chirio2tien
+    modal profile activate concainit452005
     modal deploy src/modal/modal_qwen_chia.py
     modal run src/modal/modal_qwen_chia.py          # chạy thử 1 chunk
 
-Workspace `chirio2tien` / environment `main` (KHÁC `modal_app.py` và `modal_embed.py` vốn nằm
-ở lab `hung-ai-labs`).
+Workspace `concainit452005` / environment `main` — cùng chỗ với mọi app P-034 khác. Trước đây
+mỗi app nằm một workspace riêng (thangg05 / chirio2tien / hung-ai-labs); đã gom về một mối
+2026-08-29 để deploy và CI/CD chỉ cần đúng một token.
 
 === VÌ SAO PHẢI LÊN MODAL ===
 Đo được trên máy dev (RTX 2050 4.3GB VRAM, 17GB RAM):

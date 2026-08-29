@@ -1,0 +1,420 @@
+{
+  "benchmark": {
+    "blocks": 16,
+    "name": "Government Benchmark V1 (frozen)",
+    "segments": 77,
+    "sha256": "2972642b31a7128e385d821ee85a23210c69b81736b33bafb0b5ccbbbc4d2e49",
+    "sources": [
+      "gov_003_qh6_qna_open_2023",
+      "gov_013_pm_qna_ly_tiet_hanh_2023",
+      "gov_021_transport_minister_qna_2022"
+    ]
+  },
+  "frozen_threshold": 0.3388,
+  "generated_at": "2026-08-28T09:18:24.448898+00:00",
+  "model_only": {
+    "SYSTEM_1_DEEPSEEK": {
+      "by_severity": {},
+      "cer": 0.051,
+      "major": 0,
+      "minor": 0,
+      "router": {
+        "batch_structure_failures": 0,
+        "blocks": 16,
+        "candidates": 77,
+        "final_cleaned": 77,
+        "final_raw": 0,
+        "guard_accepted": 0,
+        "guard_reject_rate": 0.0,
+        "guard_rejected": 0,
+        "reject_reasons": {},
+        "routed": 77,
+        "routed_pct": 100.0,
+        "segments": 77
+      },
+      "segment_exact_match_rate": 0.3506,
+      "severe": 0,
+      "structure": {
+        "all_three": 1.0,
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0
+      },
+      "unsupported_clauses": 0,
+      "unsupported_entities": 0,
+      "unsupported_numbers_or_codes": 0,
+      "wer": 0.0645
+    },
+    "SYSTEM_2_QWEN_ALL": {
+      "by_severity": {
+        "severe": 7
+      },
+      "cer": 0.1869,
+      "major": 0,
+      "minor": 0,
+      "router": {
+        "batch_structure_failures": 0,
+        "blocks": 16,
+        "candidates": 74,
+        "final_cleaned": 55,
+        "final_raw": 22,
+        "guard_accepted": 0,
+        "guard_reject_rate": 0.0,
+        "guard_rejected": 0,
+        "reject_reasons": {},
+        "routed": 77,
+        "routed_pct": 100.0,
+        "segments": 77
+      },
+      "segment_exact_match_rate": 0.2338,
+      "severe": 7,
+      "structure": {
+        "all_three": 1.0,
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0
+      },
+      "unsupported_clauses": 2,
+      "unsupported_entities": 16,
+      "unsupported_numbers_or_codes": 3,
+      "wer": 0.2101
+    },
+    "SYSTEM_3_ROUTED_QWEN": {
+      "by_severity": {
+        "severe": 3
+      },
+      "cer": 0.1441,
+      "major": 0,
+      "minor": 0,
+      "router": {
+        "batch_structure_failures": 0,
+        "blocks": 16,
+        "candidates": 16,
+        "final_cleaned": 15,
+        "final_raw": 62,
+        "guard_accepted": 0,
+        "guard_reject_rate": 0.0,
+        "guard_rejected": 0,
+        "reject_reasons": {},
+        "routed": 19,
+        "routed_pct": 24.68,
+        "segments": 77
+      },
+      "segment_exact_match_rate": 0.2727,
+      "severe": 3,
+      "structure": {
+        "all_three": 1.0,
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0
+      },
+      "unsupported_clauses": 1,
+      "unsupported_entities": 11,
+      "unsupported_numbers_or_codes": 2,
+      "wer": 0.1677
+    }
+  },
+  "model_plus_guard": {
+    "SYSTEM_0_RAW": {
+      "by_severity": {},
+      "cer": 0.0658,
+      "major": 0,
+      "minor": 0,
+      "router": {
+        "batch_structure_failures": 0,
+        "blocks": 16,
+        "candidates": 0,
+        "final_cleaned": 0,
+        "final_raw": 77,
+        "guard_accepted": 0,
+        "guard_reject_rate": 0.0,
+        "guard_rejected": 0,
+        "reject_reasons": {},
+        "routed": 0,
+        "routed_pct": 0.0,
+        "segments": 77
+      },
+      "segment_exact_match_rate": 0.2727,
+      "severe": 0,
+      "structure": {
+        "all_three": 1.0,
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0
+      },
+      "unsupported_clauses": 0,
+      "unsupported_entities": 0,
+      "unsupported_numbers_or_codes": 0,
+      "vs_raw": {
+        "unchanged": 77
+      },
+      "wer": 0.0888
+    },
+    "SYSTEM_1_DEEPSEEK": {
+      "by_severity": {},
+      "cer": 0.0537,
+      "major": 0,
+      "minor": 0,
+      "router": {
+        "batch_structure_failures": 0,
+        "blocks": 16,
+        "candidates": 77,
+        "final_cleaned": 77,
+        "final_raw": 0,
+        "guard_accepted": 77,
+        "guard_reject_rate": 0.0,
+        "guard_rejected": 0,
+        "reject_reasons": {},
+        "routed": 77,
+        "routed_pct": 100.0,
+        "segments": 77
+      },
+      "segment_exact_match_rate": 0.3506,
+      "severe": 0,
+      "structure": {
+        "all_three": 1.0,
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0
+      },
+      "unsupported_clauses": 0,
+      "unsupported_entities": 0,
+      "unsupported_numbers_or_codes": 0,
+      "vs_raw": {
+        "improved": 30,
+        "regressed": 4,
+        "unchanged": 43
+      },
+      "wer": 0.0708
+    },
+    "SYSTEM_2_QWEN_ALL": {
+      "by_severity": {
+        "severe": 4
+      },
+      "cer": 0.0645,
+      "major": 0,
+      "minor": 0,
+      "router": {
+        "batch_structure_failures": 2,
+        "blocks": 16,
+        "candidates": 74,
+        "final_cleaned": 50,
+        "final_raw": 27,
+        "guard_accepted": 68,
+        "guard_reject_rate": 0.1169,
+        "guard_rejected": 9,
+        "reject_reasons": {
+          "batch_structure_invalid": 7,
+          "excessive_deletion": 1,
+          "large_deletion_run": 1,
+          "large_insertion_run": 1
+        },
+        "routed": 77,
+        "routed_pct": 100.0,
+        "segments": 77
+      },
+      "segment_exact_match_rate": 0.2338,
+      "severe": 4,
+      "structure": {
+        "all_three": 1.0,
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0
+      },
+      "unsupported_clauses": 0,
+      "unsupported_entities": 4,
+      "unsupported_numbers_or_codes": 1,
+      "vs_raw": {
+        "improved": 13,
+        "regressed": 11,
+        "unchanged": 53
+      },
+      "wer": 0.0867
+    },
+    "SYSTEM_3_ROUTED_QWEN": {
+      "by_severity": {
+        "severe": 2
+      },
+      "cer": 0.0647,
+      "major": 0,
+      "minor": 0,
+      "router": {
+        "batch_structure_failures": 2,
+        "blocks": 16,
+        "candidates": 16,
+        "final_cleaned": 13,
+        "final_raw": 64,
+        "guard_accepted": 13,
+        "guard_reject_rate": 0.3158,
+        "guard_rejected": 6,
+        "reject_reasons": {
+          "batch_structure_invalid": 6
+        },
+        "routed": 19,
+        "routed_pct": 24.68,
+        "segments": 77
+      },
+      "segment_exact_match_rate": 0.2727,
+      "severe": 2,
+      "structure": {
+        "all_three": 1.0,
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0
+      },
+      "unsupported_clauses": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 1,
+      "vs_raw": {
+        "improved": 4,
+        "regressed": 3,
+        "unchanged": 70
+      },
+      "wer": 0.0871
+    }
+  },
+  "per_source": {
+    "gov_003_qh6_qna_open_2023": {
+      "SYSTEM_0_RAW": {
+        "cer": 0.0706,
+        "guard_rejected": 0,
+        "routed_pct": 0.0,
+        "severe": 0,
+        "unsupported_entities": 0,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.0858
+      },
+      "SYSTEM_1_DEEPSEEK": {
+        "cer": 0.0517,
+        "guard_rejected": 0,
+        "routed_pct": 100.0,
+        "severe": 0,
+        "unsupported_entities": 0,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.0612
+      },
+      "SYSTEM_2_QWEN_ALL": {
+        "cer": 0.0723,
+        "guard_rejected": 1,
+        "routed_pct": 100.0,
+        "severe": 2,
+        "unsupported_entities": 1,
+        "unsupported_numbers_or_codes": 1,
+        "wer": 0.0883
+      },
+      "SYSTEM_3_ROUTED_QWEN": {
+        "cer": 0.0709,
+        "guard_rejected": 0,
+        "routed_pct": 3.7,
+        "severe": 1,
+        "unsupported_entities": 0,
+        "unsupported_numbers_or_codes": 1,
+        "wer": 0.0864
+      },
+      "segments": 54
+    },
+    "gov_013_pm_qna_ly_tiet_hanh_2023": {
+      "SYSTEM_0_RAW": {
+        "cer": 0.0651,
+        "guard_rejected": 0,
+        "routed_pct": 0.0,
+        "severe": 0,
+        "unsupported_entities": 0,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.0915
+      },
+      "SYSTEM_1_DEEPSEEK": {
+        "cer": 0.057,
+        "guard_rejected": 0,
+        "routed_pct": 100.0,
+        "severe": 0,
+        "unsupported_entities": 0,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.0757
+      },
+      "SYSTEM_2_QWEN_ALL": {
+        "cer": 0.0621,
+        "guard_rejected": 0,
+        "routed_pct": 100.0,
+        "severe": 1,
+        "unsupported_entities": 2,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.0915
+      },
+      "SYSTEM_3_ROUTED_QWEN": {
+        "cer": 0.0621,
+        "guard_rejected": 0,
+        "routed_pct": 100.0,
+        "severe": 1,
+        "unsupported_entities": 2,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.0915
+      },
+      "segments": 2
+    },
+    "gov_021_transport_minister_qna_2022": {
+      "SYSTEM_0_RAW": {
+        "cer": 0.0636,
+        "guard_rejected": 0,
+        "routed_pct": 0.0,
+        "severe": 0,
+        "unsupported_entities": 0,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.0898
+      },
+      "SYSTEM_1_DEEPSEEK": {
+        "cer": 0.0544,
+        "guard_rejected": 0,
+        "routed_pct": 100.0,
+        "severe": 0,
+        "unsupported_entities": 0,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.0747
+      },
+      "SYSTEM_2_QWEN_ALL": {
+        "cer": 0.0609,
+        "guard_rejected": 8,
+        "routed_pct": 100.0,
+        "severe": 1,
+        "unsupported_entities": 1,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.0856
+      },
+      "SYSTEM_3_ROUTED_QWEN": {
+        "cer": 0.062,
+        "guard_rejected": 6,
+        "routed_pct": 71.43,
+        "severe": 0,
+        "unsupported_entities": 0,
+        "unsupported_numbers_or_codes": 0,
+        "wer": 0.087
+      },
+      "segments": 21
+    }
+  },
+  "phase": "Phase 1 - GOVERNMENT DOMAIN ONLY",
+  "scope_limitation": "Workshop/IT and FLEURS lack production confidence coverage, so this is a GOVERNMENT-DOMAIN architecture verdict, NOT a universal Curator verdict.",
+  "threshold_frozen_before_benchmark": true,
+  "threshold_manifest_sha256": "c3c38f5fa794ae678e9303091991e381525eed20331e2fe2dae74204c46221fb",
+  "workshop_diagnostic": {
+    "blocks": 12,
+    "confidence_is": "REAL production Segment.confidence (diarization turn), not reconstructed",
+    "confidence_mean": 0.4239,
+    "confidence_median": 0.3445,
+    "confidence_min": 0.0,
+    "gold_mapping": "valid: text_raw -> teacher_cleaned (OpenAI/Gemini audio teacher + human audit_v2)",
+    "guard_accepted": 28,
+    "guard_rejected": 12,
+    "qwen_regression": 22,
+    "qwen_tie": 43,
+    "qwen_win": 7,
+    "raw_severe": 0,
+    "raw_wer": 0.0586,
+    "role": "DIAGNOSTIC ONLY - one audio_job, cannot support an independent split; T was frozen from Government DEV before this was computed and is unchanged",
+    "routed_pct_at_frozen_T": 48.78,
+    "routed_segments": 40,
+    "routed_severe": 0,
+    "routed_wer": 0.0578,
+    "segments": 82
+  }
+}

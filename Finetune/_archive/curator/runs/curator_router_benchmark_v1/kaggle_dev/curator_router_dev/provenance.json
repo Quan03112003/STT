@@ -1,0 +1,44 @@
+{
+  "adapter": "IT85 checkpoint-22",
+  "adapter_merged_into_base": false,
+  "adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "adapter_unchanged_after_run": true,
+  "adapters_loaded": [
+    "default"
+  ],
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "blocks": 12,
+  "candidates_sha256": "bf57feaa1fc07e066123f01786e2409febb59f8640852690cbe0c3b6b0e1634c",
+  "environment": {
+    "GPU": "Tesla T4",
+    "PEFT": "0.19.1",
+    "PyTorch": "2.10.0+cu128",
+    "Python": "3.12.13",
+    "Transformers": "5.0.0",
+    "VRAM_GB": 14.56,
+    "bitsandbytes": "0.50.1"
+  },
+  "experiment": "curator_router_dev",
+  "generation_config": {
+    "do_sample": false,
+    "max_new_tokens": 1280,
+    "num_beams": 1,
+    "temperature": null,
+    "top_p": null
+  },
+  "input_package": "kaggle_curator_router_dev_input",
+  "input_package_files_verified": 4,
+  "model_path": "/kaggle/input/models/qwen-lm/qwen2.5/transformers/7b-instruct/1",
+  "prompt_contract": "IT85 SFT system + \"=== CÁC ĐOẠN CẦN SỬA ===\" user block",
+  "prompt_hash_sha256": "ad84455e7557961d588d093c18147b393daeec43dcc20153023fde2c98204f6d",
+  "seed": 42,
+  "segments": 88,
+  "sources": [
+    "gov_002_qh6_open_2023",
+    "gov_011_party_state_inaugural_2024"
+  ],
+  "split": "dev",
+  "total_generation_seconds": 460.43,
+  "trainable_params": 0,
+  "training_performed": false
+}

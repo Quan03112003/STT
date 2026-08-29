@@ -1,0 +1,51 @@
+# Từ điển thuật ngữ công nghệ PHỔ BIẾN TOÀN CẦU — dùng cho TẦNG 2 của Curator.
+#
+# Khác với `glossary.txt` (tên riêng của dự án), file này là vốn từ chung của ngành.
+# Vai trò: chặn LLM tự bịa. Curator chỉ được chuẩn hoá về một từ nằm trong MỘT TRONG HAI
+# file; ra ngoài cả hai thì bị guard trong curator.py phát hiện và trả về bản thô.
+#
+# Thêm từ mới thoải mái — file càng đầy đủ thì tầng 2 càng làm được việc mà vẫn an toàn.
+
+# ---- Ngôn ngữ & runtime ----
+Python JavaScript TypeScript Java Kotlin Swift Golang Rust PHP Ruby SQL HTML CSS
+Node.js Deno Bun JVM
+
+# ---- Framework & thư viện ----
+React Vue Angular Svelte Next.js Nuxt Django Flask FastAPI Laravel Express
+Spring Boot Hibernate Maven Gradle
+TensorFlow PyTorch Keras Pandas NumPy LangChain LangGraph Pydantic SQLAlchemy Alembic
+
+# ---- Hạ tầng & DevOps ----
+Docker Kubernetes Jenkins Terraform Ansible Nginx Apache Linux Ubuntu
+AWS Azure GCP Vercel Netlify Heroku Render Cloudflare
+CI CD DevOps container cluster pipeline deploy rollback staging production
+serverless microservice monolith load balancer proxy firewall VPN SSL HTTPS
+
+# ---- Cơ sở dữ liệu ----
+PostgreSQL MySQL MongoDB Redis SQLite Elasticsearch Cassandra Firebase Supabase
+Neon index query transaction migration schema replica shard backup
+
+# ---- Từ ghép hay bị tách rời khi ASR nghe (thêm cả vế lẻ) ----
+Boot Native Script Native Kit Flow Sync Hub Ops Stack Base Store Query Router Auth
+
+# ---- AI / ML ----
+embedding fine-tune inference training dataset epoch batch checkpoint
+transformer attention tokenizer token prompt LLM SLM RAG agent
+GPU CPU CUDA quantize distillation overfitting benchmark
+NLP ASR STT TTS OCR WER BLEU
+
+# ---- Web & API ----
+API REST GraphQL gRPC WebSocket WebRTC JSON XML YAML endpoint payload
+request response header cookie session token JWT OAuth CORS webhook
+frontend backend fullstack client server browser cache CDN latency throughput
+
+# ---- Quy trình & công cụ ----
+Git GitHub GitLab Bitbucket Jira Slack Notion Figma Postman
+commit branch merge rebase pull request review conflict repository
+sprint backlog standup retro milestone roadmap release hotfix
+bug issue ticket feature refactor debug log monitoring alert
+
+# ---- Kiến trúc & mẫu thiết kế ----
+framework library module package dependency middleware plugin
+async await callback promise thread process queue worker cron
+scale horizontal vertical failover uptime SLA

@@ -1,0 +1,60 @@
+{
+  "adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "base_revision": null,
+  "dataset_sha256": {
+    "dev_sft.jsonl": "a4044030ce79a6226f41fd1678674fb752ee339e8dcb514e6822e83c0fe315f8",
+    "manifest.json": "a1272e0077a9b8772aca9fbcb6375bbe9eb04b547229ee0d5d6ea214c95ff38a",
+    "train_sft.jsonl": "531d32d6b386e4e5dcd0d989e79d0d2ea1558af54c39b7744aa3421451a7326e"
+  },
+  "dataset_version": "curator_train_v2_it85",
+  "failure_reasons": [
+    "oom_during_generation",
+    "nan",
+    "workshop_id_preservation_100",
+    "severe_content_regression_zero",
+    "final_workshop_not_worse_than_raw"
+  ],
+  "lora_config": {
+    "alpha": 32,
+    "dropout": 0.05,
+    "r": 16,
+    "targets": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj"
+    ]
+  },
+  "metrics": {
+    "BASE_Workshop_CER": 0.16959658571283406,
+    "BASE_Workshop_WER": 0.2794816414686825,
+    "FINAL_Workshop_CER": 0.10669647393557566,
+    "FINAL_Workshop_WER": 0.19870410367170627,
+    "IT": {
+      "improved": 9,
+      "regressed": 5,
+      "unchanged": 1
+    },
+    "Public_CER": 0.07995735607675906,
+    "Public_WER": 0.12857142857142856,
+    "RAW_Workshop_CER": 0.08332486535921146,
+    "RAW_Workshop_WER": 0.18531317494600433,
+    "Workshop_ID_preservation": 0.9444444444444444,
+    "Workshop_recoverable_JSON": 1.0,
+    "Workshop_strict_JSON": 1.0,
+    "content_regressions": {
+      "minor": 1,
+      "severe": 1
+    }
+  },
+  "status": "NOT_LOCKED",
+  "training_config": {
+    "batch_size": 1,
+    "epochs": 1,
+    "grad_accum": 16,
+    "max_seq_length": 2048,
+    "seed": 42,
+    "steps": 22
+  }
+}

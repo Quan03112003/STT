@@ -16,9 +16,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "Finetune/curator_finetune/data/risk_assessor_v2_3"
-PKG = ROOT / "Finetune/kaggle_risk_assessor_train_input"
-KERNEL = ROOT / "Finetune/curator_finetune/kaggle_risk_assessor/kernel"
+DATA = ROOT / "Finetune/_shared/corpus/risk_assessor_v2_3"
+PKG = ROOT / "Finetune/_shared/kaggle_packages/risk_assessor_train_input"
+KERNEL = ROOT / "Finetune/RiskAssessor/notebooks/kaggle_train_kernel"
 
 
 

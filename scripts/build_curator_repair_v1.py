@@ -19,15 +19,13 @@ from transformers import AutoTokenizer
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CURATOR_ROOT = ROOT / "Finetune/curator_finetune"
-if not CURATOR_ROOT.exists():
-    CURATOR_ROOT = ROOT / "curator_finetune"
-SOURCE = CURATOR_ROOT / "data/curator_train_v2_it85"
-WORKSHOP = CURATOR_ROOT / "data/workshop_final_v1"
-PUBLIC = CURATOR_ROOT / "data/public_v1"
-OUT = CURATOR_ROOT / "data/curator_repair_v1"
+CURATOR_ROOT = ROOT / "Finetune/_shared"
+SOURCE = CURATOR_ROOT / "corpus/curator_train_v2_it85"
+WORKSHOP = CURATOR_ROOT / "corpus/workshop_final_v1"
+PUBLIC = CURATOR_ROOT / "corpus/public_v1"
+OUT = CURATOR_ROOT / "corpus/curator_repair_v1"
 MODEL = "Qwen/Qwen2.5-7B-Instruct"
-DEFAULT_TOKENIZER = ROOT / "Finetune/Curator-Final/curator-stage1-full-t4/curator_stage1_full/adapter"
+DEFAULT_TOKENIZER = ROOT / "Finetune/_archive/curator/rollback/curator_stage1_full_adapter"
 SEED = 42
 MAX_LENGTH = 2048
 EXPOSURES = 160

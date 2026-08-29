@@ -60,7 +60,7 @@ from pydantic import BaseModel, Field  # noqa: E402
 
 import router_eval_core as EV  # noqa: E402  (frozen evaluator, same one the benchmarks use)
 
-DATA = ROOT / "Finetune/curator_finetune/data"
+DATA = ROOT / "Finetune/_shared/corpus"
 TEACHER_DIR = DATA / "workshop_openai_v1"
 FINAL_V1 = DATA / "workshop_final_v1"
 OUT = DATA / "risk_assessor_v1"

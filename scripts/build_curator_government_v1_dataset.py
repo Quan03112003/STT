@@ -30,10 +30,10 @@ from pathlib import Path
 from transformers import AutoTokenizer
 
 REPO = Path(__file__).resolve().parents[1]
-GOV = REPO / "Finetune/curator_finetune/data/government_v1"
-IT85 = REPO / "Finetune/curator_finetune/kaggle_it85/dataset"
-FALLBACK_EVAL = REPO / "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22"
-OUT = REPO / "Finetune/curator_finetune/data/curator_government_v1_train"
+GOV = REPO / "Finetune/_shared/corpus/government_v1"
+IT85 = REPO / "Finetune/_shared/corpus/curator_train_v2_it85"
+FALLBACK_EVAL = REPO / "Finetune/_archive/curator/model/curator_stage1_it85_checkpoint22"
+OUT = REPO / "Finetune/_shared/corpus/curator_government_v1_train"
 EXCLUDE: set[str] = set()
 DATASET_VERSION = "curator_government_v1"
 
@@ -204,7 +204,7 @@ def main() -> int:
     ap.add_argument("--exclude-file", default=None,
                     help="JSON list of Government sample_ids to drop from TRAIN (S24 repair)")
     args = ap.parse_args()
-    OUT = REPO / "Finetune/curator_finetune/data" / args.out_name
+    OUT = REPO / "Finetune/_shared/corpus" / args.out_name
     DATASET_VERSION = args.version
     if args.exclude_file:
         EXCLUDE = set(json.loads(Path(args.exclude_file).read_text(encoding="utf-8")))
@@ -222,7 +222,7 @@ def main() -> int:
     it_dev = jl(IT85 / "dev.jsonl")
     # The immutable held-out evaluation ids used to score checkpoint-22. Replay must not
     # intersect these, and they are never rebuilt here.
-    eval_dir = REPO / "Finetune/curator_finetune/kaggle_it85_eval/input"
+    eval_dir = REPO / "Finetune/_archive/curator/runs/curator_stage1_it85_final_v1"
     final_eval_ids = set(json.loads((eval_dir / "final_eval_ids.json").read_text(encoding="utf-8")))
     it_eval_ids = set(json.loads((eval_dir / "it_eval_ids.json").read_text(encoding="utf-8")))
     assert len(final_eval_ids) == 38 and it_eval_ids <= final_eval_ids

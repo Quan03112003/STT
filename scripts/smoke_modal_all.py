@@ -1,6 +1,6 @@
 """Gọi THẬT từng app Modal của P-034 trên một workspace, in kết quả + độ trễ.
 
-    .venv/bin/python scripts/smoke_modal_all.py --profile chirio2tien
+    .venv/bin/python scripts/smoke_modal_all.py --profile concainit452005
 
 Mỗi app được gọi bằng một request thật (không chỉ `health()`), vì `deploy` thành công
 KHÔNG chứng minh container nạp được model: adapter thiếu / sha256 lệch / OOM chỉ lộ ra

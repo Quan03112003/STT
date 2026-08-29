@@ -1,0 +1,16 @@
+{
+  "api_calls_made": 0,
+  "base_url": "https://api.deepseek.com",
+  "cache_file": "Finetune/curator_finetune/runs/curator_router_benchmark_v1/deepseek/deepseek_cache.jsonl",
+  "cache_hits": 16,
+  "cache_sha256": "65bf1c2344fc1f0e093c87f52db3812c0ce5ca4a84ee3a1d15437b3f14496848",
+  "curator_prompt_sha256": "166e3dbb561c3b614c2ecc08c41da997974f61a8cc5d7459a11d3fb03959ab0b",
+  "glossary_sha256": "5c0a752d9a9facc5bb9aa4b3efa24667a054ab6287aa60b8e813af33dd71cc60",
+  "glossary_terms": 77,
+  "gold_shown_to_model": false,
+  "model": "deepseek-chat",
+  "prompt": "agents/nodes/curator.CURATOR_PROMPT (production, unmodified)",
+  "structured_output": "function_calling -> CuratedBatch",
+  "temperature": 0.0,
+  "wall_seconds": 0.0
+}

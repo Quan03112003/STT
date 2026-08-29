@@ -1,8 +1,8 @@
-"""Embedding tiếng Việt (CPU) trên Modal — workspace hung-ai-labs / environment main.
+"""Embedding tiếng Việt (CPU) trên Modal — workspace concainit452005 / environment main.
 
-    # lần đầu (token lab Hùng, không dùng profile chirio2tien):
-    modal token new --profile hung-ai-labs
-    modal profile activate hung-ai-labs
+    # lần đầu (nếu máy chưa có token của workspace này):
+    modal token new --profile concainit452005
+    modal profile activate concainit452005
     modal deploy modal_embed.py
     modal run modal_embed.py
 

@@ -1,0 +1,339 @@
+{
+  "IT_WORKSHOP": {
+    "delta": {
+      "CER": {
+        "absolute": -0.0017991678848532644,
+        "fallback": 0.08107500281119982,
+        "new": 0.07927583492634656,
+        "relative": -0.022191400832177643
+      },
+      "WER": {
+        "absolute": 0.001406469760900142,
+        "fallback": 0.1087669948429442,
+        "new": 0.11017346460384435,
+        "relative": 0.012931034482758633
+      }
+    },
+    "fallback": {
+      "CER": 0.08107500281119982,
+      "WER": 0.1087669948429442,
+      "count": 15,
+      "raw_CER": 0.054199932531204316,
+      "raw_WER": 0.08016877637130802,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 0.9333333333333333,
+      "segment_id_match_rate": 0.9333333333333333,
+      "segment_order_match_rate": 0.9333333333333333,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 0.9333333333333333
+    },
+    "new": {
+      "CER": 0.07927583492634656,
+      "WER": 0.11017346460384435,
+      "count": 15,
+      "raw_CER": 0.054199932531204316,
+      "raw_WER": 0.08016877637130802,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match_rate": 1.0,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 1.0
+    }
+  },
+  "WORKSHOP": {
+    "delta": {
+      "CER": {
+        "absolute": -0.0023886177173122886,
+        "fallback": 0.080278325890539,
+        "new": 0.07788970817322671,
+        "relative": -0.02975420439844764
+      },
+      "WER": {
+        "absolute": 0.0004317789291882618,
+        "fallback": 0.10751295336787564,
+        "new": 0.1079447322970639,
+        "relative": 0.00401606425702817
+      }
+    },
+    "fallback": {
+      "CER": 0.080278325890539,
+      "WER": 0.10751295336787564,
+      "count": 18,
+      "raw_CER": 0.053795825111641916,
+      "raw_WER": 0.07901554404145078,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 0.9444444444444444,
+      "segment_id_match_rate": 0.9444444444444444,
+      "segment_order_match_rate": 0.9444444444444444,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 0.9444444444444444
+    },
+    "new": {
+      "CER": 0.07788970817322671,
+      "WER": 0.1079447322970639,
+      "count": 18,
+      "raw_CER": 0.053795825111641916,
+      "raw_WER": 0.07901554404145078,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match_rate": 1.0,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 1.0
+    }
+  },
+  "eval_set": "immutable IT85 held-out ids (final_eval_ids.json)",
+  "per_sample": {
+    "fallback": {
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S11_S11": {
+        "cer": 0.045454545454545456,
+        "raw_wer": 0.07142857142857142,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.07142857142857142
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S14_S18": {
+        "cer": 0.13754045307443366,
+        "raw_wer": 0.1048951048951049,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.16783216783216784
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S1_S1": {
+        "cer": 0.08139534883720931,
+        "raw_wer": 0.10526315789473684,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.10526315789473684
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S20_S21": {
+        "cer": 0.061170212765957445,
+        "raw_wer": 0.0663265306122449,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.08673469387755102
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S7_S9": {
+        "cer": 0.034334763948497854,
+        "raw_wer": 0.05504587155963303,
+        "segment_count_match": false,
+        "segment_id_match": false,
+        "segment_order_match": false,
+        "wer": 0.045871559633027525
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S22_S27_part1": {
+        "cer": 0.10746513535684987,
+        "raw_wer": 0.12203389830508475,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.14915254237288136
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S22_S27_part2": {
+        "cer": 0.2401883830455259,
+        "raw_wer": 0.12837837837837837,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.31756756756756754
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S37_S38": {
+        "cer": 0.05555555555555555,
+        "raw_wer": 0.0851063829787234,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0851063829787234
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S42_S47": {
+        "cer": 0.03666361136571952,
+        "raw_wer": 0.06589147286821706,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.06976744186046512
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S57_S58": {
+        "cer": 0.1423570595099183,
+        "raw_wer": 0.11219512195121951,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.16585365853658537
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S60_S65": {
+        "cer": 0.027548209366391185,
+        "raw_wer": 0.047058823529411764,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.047058823529411764
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S67_S68": {
+        "cer": 0.14018691588785046,
+        "raw_wer": 0.14285714285714285,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.17857142857142858
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S72_S73": {
+        "cer": 0.0189873417721519,
+        "raw_wer": 0.02631578947368421,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.02631578947368421
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S76_S82": {
+        "cer": 0.03967538322813345,
+        "raw_wer": 0.04150943396226415,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.04150943396226415
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S83_S88": {
+        "cer": 0.02535496957403651,
+        "raw_wer": 0.046610169491525424,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.046610169491525424
+      }
+    },
+    "new": {
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S11_S11": {
+        "cer": 0.0,
+        "raw_wer": 0.07142857142857142,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S14_S18": {
+        "cer": 0.07605177993527508,
+        "raw_wer": 0.1048951048951049,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.11888111888111888
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S1_S1": {
+        "cer": 0.38372093023255816,
+        "raw_wer": 0.10526315789473684,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.42105263157894735
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S20_S21": {
+        "cer": 0.061170212765957445,
+        "raw_wer": 0.0663265306122449,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.09693877551020408
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S7_S9": {
+        "cer": 0.034334763948497854,
+        "raw_wer": 0.05504587155963303,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.045871559633027525
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S22_S27_part1": {
+        "cer": 0.08285479901558655,
+        "raw_wer": 0.12203389830508475,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.12203389830508475
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S22_S27_part2": {
+        "cer": 0.22291993720565148,
+        "raw_wer": 0.12837837837837837,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.30405405405405406
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S37_S38": {
+        "cer": 0.05026455026455026,
+        "raw_wer": 0.0851063829787234,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.0851063829787234
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S42_S47": {
+        "cer": 0.03758020164986251,
+        "raw_wer": 0.06589147286821706,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.07364341085271318
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S57_S58": {
+        "cer": 0.13418903150525088,
+        "raw_wer": 0.11219512195121951,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.18536585365853658
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S60_S65": {
+        "cer": 0.027548209366391185,
+        "raw_wer": 0.047058823529411764,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.047058823529411764
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S67_S68": {
+        "cer": 0.14018691588785046,
+        "raw_wer": 0.14285714285714285,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.17857142857142858
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S72_S73": {
+        "cer": 0.0189873417721519,
+        "raw_wer": 0.02631578947368421,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.02631578947368421
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S76_S82": {
+        "cer": 0.09197475202885483,
+        "raw_wer": 0.04150943396226415,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.09056603773584905
+      },
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S83_S88": {
+        "cer": 0.015212981744421906,
+        "raw_wer": 0.046610169491525424,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.025423728813559324
+      }
+    }
+  },
+  "per_sample_direction": {
+    "improved": 5,
+    "regressed": 5,
+    "unchanged": 5
+  },
+  "samples": 38
+}

@@ -15,13 +15,13 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
-DATA = REPO / "Finetune/curator_finetune/data/curator_government_v1_train"
-PKG_NAME = "kaggle_curator_government_v1_input"
-GOV = REPO / "Finetune/curator_finetune/data/government_v1"
-IT85 = REPO / "Finetune/curator_finetune/kaggle_it85/dataset"
-EVAL_IN = REPO / "Finetune/curator_finetune/kaggle_it85_eval/input"
-FALLBACK = REPO / "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22"
-PKG = REPO / "Finetune/kaggle_curator_government_v1_input"
+DATA = REPO / "Finetune/_shared/corpus/curator_government_v1_train"
+PKG_NAME = "curator_government_v1_input"
+GOV = REPO / "Finetune/_shared/corpus/government_v1"
+IT85 = REPO / "Finetune/_shared/corpus/curator_train_v2_it85"
+EVAL_IN = REPO / "Finetune/_archive/curator/runs/curator_stage1_it85_final_v1"
+FALLBACK = REPO / "Finetune/_archive/curator/model/curator_stage1_it85_checkpoint22"
+PKG = REPO / "Finetune/_shared/kaggle_packages/curator_government_v1_input"
 
 EXPECTED_FALLBACK_SHA = "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8"
 REJECTED_REPAIR_SHA = "9efed74e8376493bf48eb53cba2d376ffa0528c955e9f46cfae31f43ef402574"
@@ -44,11 +44,11 @@ def main() -> int:
     global DATA, PKG, SLUG
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--data-name", default="curator_government_v1_train")
-    ap.add_argument("--pkg-name", default="kaggle_curator_government_v1_input")
+    ap.add_argument("--pkg-name", default="curator_government_v1_input")
     ap.add_argument("--slug", default="khiemkk/curator-government-v1-input")
     ap.add_argument("--title", default="Curator Government V1 Input")
     a = ap.parse_args()
-    DATA = REPO / "Finetune/curator_finetune/data" / a.data_name
+    DATA = REPO / "Finetune/_shared/corpus" / a.data_name
     PKG = REPO / "Finetune" / a.pkg_name
     SLUG = a.slug
     # ------------------------------------------------ fallback identity, before anything else

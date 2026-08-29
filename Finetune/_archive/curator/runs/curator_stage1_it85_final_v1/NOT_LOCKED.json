@@ -1,0 +1,12 @@
+{
+  "status": "NOT_LOCKED",
+  "reason": "Final evaluation did not complete because full_trainer.evaluate() exhausted T4 VRAM after the full 22-step epoch checkpoint was saved.",
+  "failed_phase": "FULL TRAIN",
+  "training_completed": true,
+  "full_training_steps": 22,
+  "full_training_epochs": 1,
+  "adapter_checkpoint": "full_checkpoints/checkpoint-22",
+  "final_generation_evaluation_completed": false,
+  "quality_gates_evaluated": false,
+  "safe_for_production": false
+}

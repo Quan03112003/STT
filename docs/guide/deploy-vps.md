@@ -24,7 +24,7 @@ Internet ──HTTPS──> Caddy ─┬─> frontend  (Next.js standalone)
 | Tên miền | Mua ở đâu cũng được, không cần mua ở BKNS |
 | Tài khoản Neon | Đã có sẵn từ giai đoạn dev |
 | Cloudflare R2 | Đã có sẵn |
-| Modal | Đã có sẵn (workspace `chirio2tien`) |
+| Modal | Đã có sẵn (workspace `concainit452005`) |
 
 ---
 

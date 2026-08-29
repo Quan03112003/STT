@@ -1,0 +1,96 @@
+# Từ điển thuật ngữ của dự án — dùng ở HAI nơi:
+#   1. src/services/transcription.py  -> nhét vào initial_prompt/hotwords của Whisper (mồi ASR)
+#   2. src/agents/nodes/curator.py    -> đưa vào prompt Curator (sửa cái ASR còn nghe sai)
+#
+# Mỗi dòng một từ/cụm. Dòng bắt đầu bằng # là ghi chú.
+# Gặp từ nào ASR nghe sai mà lặp lại nhiều lần thì thêm vào đây.
+
+# ---- Tên riêng của dự án (KHÔNG model ASR nào tự đoán ra được) ----
+PhoWhisper
+ViMD
+VinAI
+P-034
+Neon
+Cloudflare R2
+LiveKit
+pgvector
+DeepSeek
+Qwen
+BGE-M3
+
+# ---- Nhà cung cấp LLM / model (dễ bị kéo nhầm về nhau nếu thiếu) ----
+# Thiếu "OpenRouter" thì ASR nghe "âu pừn rao tơ" sẽ bị kéo về "OpenAI" — có trong danh sách.
+OpenRouter
+OpenAI
+Ollama
+Gemini
+Whisper
+ViT5
+Claude
+GPT
+Llama
+
+# ---- Tên các agent trong hệ thống ----
+Curator
+Analyst
+Critic
+Highlighter
+Fact Extractor
+Planner
+Personalizer
+Retriever
+
+# ---- Thuật ngữ AI / ML ----
+fine-tune
+embedding
+transcript
+RAG
+LLM
+STT
+WER
+LoRA
+QLoRA
+quantize
+GGUF
+prompt
+token
+vector
+diarization
+timestamp
+hallucination
+structured output
+
+# ---- Thuật ngữ kỹ thuật chung ----
+backend
+frontend
+FastAPI
+Next.js
+PostgreSQL
+Redis
+WebSocket
+WebRTC
+Docker
+Render
+migration
+schema
+API
+endpoint
+deploy
+worker
+queue
+cache
+
+# ---- Từ hay dùng trong họp (tiếng Anh chêm) ----
+deadline
+feedback
+sprint
+review
+report
+team
+plan
+demo
+release
+bug
+task
+milestone
+checklist

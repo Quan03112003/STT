@@ -19,8 +19,8 @@ from datetime import date
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-GOV = REPO_ROOT / "Finetune/curator_finetune/data/government_v1"
-AUDIT = REPO_ROOT / "Finetune/curator_finetune/data/government_audio_source_pack_v1/government_source_audit_v1"
+GOV = REPO_ROOT / "Finetune/_shared/corpus/government_v1"
+AUDIT = REPO_ROOT / "Finetune/_shared/corpus/government_audio_source_pack_v1/government_source_audit_v1"
 STORE = GOV / "official_transcripts"
 INV = GOV / "manifests/official_transcript_inventory.jsonl"
 COOKIES = REPO_ROOT / ".cache_gov_cookies.txt"

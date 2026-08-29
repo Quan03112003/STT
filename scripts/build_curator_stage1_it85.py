@@ -14,10 +14,10 @@ from transformers import AutoTokenizer
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "curator_finetune/data/curator_train_v1"
-WORKSHOP = ROOT / "curator_finetune/data/workshop_final_v1"
-PUBLIC = ROOT / "curator_finetune/data/public_v1"
-OUT = ROOT / "curator_finetune/data/curator_train_v2_it85"
+SOURCE = ROOT / "Finetune/_shared/corpus/curator_train_v1"
+WORKSHOP = ROOT / "Finetune/_shared/corpus/workshop_final_v1"
+PUBLIC = ROOT / "Finetune/_shared/corpus/public_v1"
+OUT = ROOT / "Finetune/_shared/corpus/curator_train_v2_it85"
 MODEL = "Qwen/Qwen2.5-7B-Instruct"
 SEED = 42
 MAX_LENGTH = 2048

@@ -1,0 +1,120 @@
+{
+  "government_dev": {
+    "fallback": {
+      "all_three": 12,
+      "all_three_rate": 1.0,
+      "evaluated": 12,
+      "segment_count_match": 12,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match": 12,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match": 12,
+      "segment_order_match_rate": 1.0
+    },
+    "new": {
+      "all_three": 12,
+      "all_three_rate": 1.0,
+      "evaluated": 12,
+      "segment_count_match": 12,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match": 12,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match": 12,
+      "segment_order_match_rate": 1.0
+    }
+  },
+  "government_full": {
+    "new": {
+      "all_three_rate": null,
+      "count_rate": null,
+      "examples": 0,
+      "id_rate": null,
+      "not_evaluated": true,
+      "order_rate": null
+    }
+  },
+  "government_primary": {
+    "fallback": {
+      "all_three_rate": null,
+      "count_rate": null,
+      "examples": 0,
+      "id_rate": null,
+      "not_evaluated": true,
+      "order_rate": null
+    },
+    "new": {
+      "all_three_rate": null,
+      "count_rate": null,
+      "examples": 0,
+      "id_rate": null,
+      "not_evaluated": true,
+      "order_rate": null
+    }
+  },
+  "guarded_note": "guarded rates in government_metrics.json simulate the production fallback guard; model-only numbers above are never hidden by it",
+  "hallucination": {
+    "government_dev": {
+      "fallback": {
+        "by_severity": {
+          "severe": 2
+        },
+        "severe_hallucinations": 2,
+        "unsupported_clause_insertions": 0,
+        "unsupported_entity_insertions": 2,
+        "unsupported_number_or_code_insertions": 1
+      },
+      "new": {
+        "by_severity": {
+          "severe": 6
+        },
+        "severe_hallucinations": 6,
+        "unsupported_clause_insertions": 0,
+        "unsupported_entity_insertions": 7,
+        "unsupported_number_or_code_insertions": 10
+      }
+    },
+    "government_full_by_severity": {},
+    "government_primary": {
+      "status": "NOT_EVALUATED"
+    },
+    "legacy_it_public": {
+      "fallback": {
+        "severe": 9
+      },
+      "new": {
+        "major": 1,
+        "severe": 9
+      }
+    },
+    "strict_raw_only_diagnostic": {
+      "new_entity_or_number_changes_vs_raw": 0,
+      "note": "diagnostic only, not a gate: counts corrections the human GOLD confirms as well, so it is expected to be non-zero for any useful Curator"
+    },
+    "support_definition": "content in neither the RAW input nor the human-confirmed GOLD, compared after Vietnamese numeral canonicalisation"
+  },
+  "hard_requirement": "model-only structural correctness == 100% on the primary held-out set",
+  "legacy": {
+    "fallback": {
+      "all_three": 37,
+      "all_three_rate": 0.9736842105263158,
+      "evaluated": 38,
+      "segment_count_match": 37,
+      "segment_count_match_rate": 0.9736842105263158,
+      "segment_id_match": 37,
+      "segment_id_match_rate": 0.9736842105263158,
+      "segment_order_match": 37,
+      "segment_order_match_rate": 0.9736842105263158
+    },
+    "new": {
+      "all_three": 38,
+      "all_three_rate": 1.0,
+      "evaluated": 38,
+      "segment_count_match": 38,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match": 38,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match": 38,
+      "segment_order_match_rate": 1.0
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "active_adapters": [
+    "default"
+  ],
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "completion_only_loss": true,
+  "compute_dtype": "fp16",
+  "effective_batch": 16,
+  "environment": {
+    "CUDA": "12.8",
+    "GPU": "Tesla T4",
+    "PEFT": "0.19.1",
+    "PyTorch": "2.10.0+cu128",
+    "Python": "3.12.13",
+    "Transformers": "5.0.0",
+    "VRAM_GB": 14.56219482421875,
+    "bitsandbytes": "0.50.1",
+    "tokenizers": "0.22.2"
+  },
+  "exposures": 160,
+  "gradient_accumulation_steps": 16,
+  "gradient_checkpointing": true,
+  "learning_rate": 3e-05,
+  "lr_scheduler_type": "constant_with_warmup",
+  "max_grad_norm": 1.0,
+  "max_seq_length": 2048,
+  "new_optimizer": "paged_adamw_8bit",
+  "num_train_epochs": 1,
+  "old_optimizer_resumed": false,
+  "one_lora_only": true,
+  "optimizer_steps": 10,
+  "packing": false,
+  "per_device_train_batch_size": 1,
+  "quantization": "4-bit NF4 double quantization",
+  "seed": 42,
+  "starting_adapter": "/kaggle/input/datasets/khiemkk/curator-stage1-it85-repair-v1",
+  "starting_adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "total_parameters": 4363064832,
+  "trainable_parameters": 10092544,
+  "trainer_eval_loss_run": false,
+  "warmup_steps": 1,
+  "weight_decay": 0.01
+}

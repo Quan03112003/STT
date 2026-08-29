@@ -220,7 +220,7 @@ def test_artifact_thieu_thi_tat_router(monkeypatch, tmp_path):
 
 def test_artifact_that_trong_repo_dung_029():
     """Ngưỡng production đọc từ chính artifact benchmark, không phải hằng số trong code."""
-    cfg = risk_assessor_router._load("V23_FINAL_RESULT/frozen_threshold.json", True)
+    cfg = risk_assessor_router._load("Finetune/RiskAssessor/configs/frozen_threshold.json", True)
     assert cfg.threshold == 0.29
 
 

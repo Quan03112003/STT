@@ -9,7 +9,7 @@ import random
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "Finetune/curator_finetune/data"
+DATA = ROOT / "Finetune/_shared/corpus"
 
 V22 = DATA / "risk_assessor_v2_2"
 MEASURED = DATA / "risk_assessor_v2_3_measured"

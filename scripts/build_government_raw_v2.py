@@ -15,8 +15,8 @@ import json
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-GOV = REPO_ROOT / "Finetune/curator_finetune/data/government_v1"
-AUDIT = REPO_ROOT / "Finetune/curator_finetune/data/government_audio_source_pack_v1/government_source_audit_v1"
+GOV = REPO_ROOT / "Finetune/_shared/corpus/government_v1"
+AUDIT = REPO_ROOT / "Finetune/_shared/corpus/government_audio_source_pack_v1/government_source_audit_v1"
 
 AFFECTED = {"gov_012_pm_qna_digital_economy_2023", "gov_013_pm_qna_ly_tiet_hanh_2023",
             "gov_014_pm_qna_duong_khac_mai_2023", "gov_015_pm_qna_cam_thi_man_2023",

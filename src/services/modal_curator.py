@@ -2,7 +2,7 @@
 
 App `p034-curator-qwen`, class `CuratorQwen`, deploy từ chính repo này:
 
-    modal profile activate thangg05
+    modal profile activate concainit452005
     .venv/bin/python scripts/upload_curator_qwen_modal.py
     modal deploy src/modal/curator_qwen.py
 

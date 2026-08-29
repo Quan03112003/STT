@@ -1,0 +1,103 @@
+{
+  "arms": {
+    "fallback_checkpoint22": {
+      "adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+      "dev_CER": 0.0503698224852071,
+      "dev_WER": 0.05743024010382868,
+      "dev_severe": 2,
+      "dev_structure": 1.0,
+      "dev_unsupported_entity": 2,
+      "dev_unsupported_number_or_code": 1,
+      "it_WER": 0.1087669948429442,
+      "learning_rate": null,
+      "optimizer_steps": 0,
+      "status": "INCUMBENT"
+    },
+    "probe_1e4": {
+      "adapter_sha256": "7e3c293e96582728d3f7656be5fef91451894816294a69fc182f3e470459bd2d",
+      "decision": "REJECT_KEEP_FALLBACK",
+      "delta_CER_vs_fallback": 0.02041420118343195,
+      "delta_WER_vs_fallback": 0.020765736534717714,
+      "dev_CER": 0.07078402366863905,
+      "dev_WER": 0.0781959766385464,
+      "dev_severe": 6,
+      "dev_structure": 1.0,
+      "dev_unsupported_entity": 7,
+      "dev_unsupported_number_or_code": 10,
+      "it_WER": 0.11017346460384435,
+      "learning_rate": 0.0001,
+      "loss": [
+        0.21603801846504211,
+        0.27034783363342285,
+        0.2914947271347046,
+        0.23016472160816193,
+        0.1560993492603302,
+        0.24874810874462128,
+        0.20057563483715057,
+        0.1911211609840393,
+        0.20501501858234406,
+        0.1975926160812378
+      ],
+      "optimizer_steps": 10,
+      "severe_gate": {
+        "candidate_passes": false,
+        "candidate_severe": 6,
+        "fallback_severe_for_context_only": 2,
+        "rule": "absolute: severe_hallucinations == 0 (never relative to fallback)"
+      },
+      "status": "COMPLETE"
+    },
+    "probe_3e5": {
+      "adapter_sha256": "fe0d08806bec9737699cf8e1cf8b62823e1555b887fd33c6cfbf2a07ec5104da",
+      "decision": "REJECT_KEEP_FALLBACK",
+      "delta_CER_vs_fallback": 0.006582840236686392,
+      "delta_WER_vs_fallback": 0.008111615833874104,
+      "dev_CER": 0.05695266272189349,
+      "dev_WER": 0.06554185593770279,
+      "dev_severe": 6,
+      "dev_structure": 1.0,
+      "dev_unsupported_entity": 6,
+      "dev_unsupported_number_or_code": 8,
+      "it_WER": 0.11720581340834506,
+      "learning_rate": 3e-05,
+      "loss": [
+        0.21603801846504211,
+        0.27034783363342285,
+        0.29900500178337097,
+        0.23404338955879211,
+        0.1632055789232254,
+        0.26644203066825867,
+        0.22144851088523865,
+        0.21231460571289062,
+        0.2253735214471817,
+        0.22218269109725952
+      ],
+      "optimizer_steps": 10,
+      "severe_gate": {
+        "candidate_passes": false,
+        "candidate_severe": 6,
+        "fallback_severe_for_context_only": 2,
+        "rule": "absolute: severe_hallucinations == 0 (never relative to fallback)"
+      },
+      "status": "COMPLETE"
+    }
+  },
+  "benchmark_inference_executed": false,
+  "benchmark_used_for_selection": false,
+  "conclusion": [
+    "Both candidates fail the absolute severe gate (6 severe each vs 2 for the incumbent).",
+    "DEV WER degrades monotonically with LR: 1e-5 +0.0007, 3e-5 +0.0081, 1e-4 +0.0208.",
+    "Structure stayed perfect (1.0) at every LR, so the damage is content, not format.",
+    "Loss barely moves across a 10x LR range - the objective is dominated by data noise.",
+    "Under-training is NOT the main cause of the Government V1/V2 failures."
+  ],
+  "generated_at": "2026-08-28T07:01:54.735678+00:00",
+  "next": "Investigate data scale / domain composition / spontaneous Government speech. Do NOT raise LR further.",
+  "raw_no_curator_dev_WER": 0.06197274497079818,
+  "recommended_lr": null,
+  "report": "Government LR probe \u2014 V2 config, only learning_rate changed",
+  "selection_set": "government_dev",
+  "severe_gate_rule": "absolute: severe_hallucinations == 0, per candidate, never relative to fallback",
+  "verdict": "NEITHER \u2014 CASE C (LR is not the bottleneck) compounded by CASE D (safety regressed)",
+  "winner": null
+}

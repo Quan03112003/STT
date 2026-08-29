@@ -25,12 +25,12 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO / "scripts"))
 
-BASE = REPO / "Finetune/curator_finetune/data/public_v1"
+BASE = REPO / "Finetune/_shared/corpus/public_v1"
 PAIRS = BASE / "phowhisper_output/public_pairs.jsonl"
 SELECTED = BASE / "manifests/selected_samples.jsonl"
 AUDIT = BASE / "audit"
 LOCK = BASE / "FLEURS_V1_LOCKED.json"
-OUT = REPO / "Finetune/curator_finetune/data/curator_fleurs_v1_replay"
+OUT = REPO / "Finetune/_shared/corpus/curator_fleurs_v1_replay"
 
 EXPECTED_SELECTED_SHA = "451ef67d24a9d16246960e9664b493a7ec77d7ac1620d861b512b8e73b063509"
 EXPECTED_PAIRS_SHA = "8f4da6560af37a5bed56ed8a325308588978eb80223dcd800336b8806dce3e49"

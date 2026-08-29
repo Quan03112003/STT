@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_INPUT = REPO_ROOT / "curator_finetune/data/workshop_openai_v1"
-DEFAULT_SOURCE = REPO_ROOT / "curator_finetune/data/workshop_export"
-DEFAULT_OUTPUT = REPO_ROOT / "curator_finetune/data/audit_v2"
+DEFAULT_INPUT = REPO_ROOT / "Finetune/_shared/corpus/workshop_openai_v1"
+DEFAULT_SOURCE = REPO_ROOT / "Finetune/_shared/corpus/workshop_export"
+DEFAULT_OUTPUT = REPO_ROOT / "Finetune/_shared/corpus/audit_v2"
 GLOSSARY_PATH = REPO_ROOT / "data/glossary.txt"
 TECH_TERMS_PATH = REPO_ROOT / "data/tech_terms.txt"
 

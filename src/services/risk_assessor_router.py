@@ -7,7 +7,7 @@
              P < T  -> giữ RAW            P >= T -> DeepSeek Curator
 
 NGƯỠNG T ĐÃ ĐÓNG BĂNG = 0.29, đọc từ artifact benchmark
-(`V23_FINAL_RESULT/frozen_threshold.json`, khoá `frozen_threshold`), KHÔNG hằng số rời trong
+(`Finetune/RiskAssessor/configs/frozen_threshold.json`, khoá `frozen_threshold`), KHÔNG hằng số rời trong
 code. 0.29 KHÔNG phải confidence PhoWhisper — nó là xác suất của head `need_curator`.
 
 HAI HƯỚNG FAIL-SAFE KHÁC NHAU, CỐ Ý:

@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from freeze_risk_assessor_v2_1 import make_split, rank  # noqa: E402
 
-DATA = ROOT / "Finetune/curator_finetune/data"
+DATA = ROOT / "Finetune/_shared/corpus"
 V21 = DATA / "risk_assessor_v2_1"
 TECH = DATA / "technical_asr_synthetic_v1"
 OUT = DATA / "risk_assessor_v2_2"

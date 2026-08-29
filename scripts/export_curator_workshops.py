@@ -196,7 +196,7 @@ def main() -> int:
     if no_transcript:
         print(f"No transcript  : {', '.join(no_transcript)}")
     print("\nOutput:")
-    print("curator_finetune/data/workshop_export/")
+    print("Finetune/_shared/corpus/workshop_export/")
     return 0
 
 

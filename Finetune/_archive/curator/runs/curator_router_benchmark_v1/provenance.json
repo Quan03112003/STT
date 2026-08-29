@@ -1,0 +1,101 @@
+{
+  "checkpoint22": {
+    "adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "expected": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "path": "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22",
+    "unchanged_after_dev_run": true,
+    "unchanged_after_final_run": true,
+    "verified_host": true,
+    "verified_in_kernel_dev": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "verified_in_kernel_final": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8"
+  },
+  "confidence_metric": "min(word.probability) over the segment's PhoWhisper words",
+  "confidence_metric_limitation": "PRODUCTION confidence is min(word probability) over a DIARIZATION TURN. The value calibrated here is min(word probability) over a GOLD SEGMENT/WINDOW, recomputed from the stored word probabilities of the same PhoWhisper run. The formula is preserved but the segmentation is not, so T is a GOVERNMENT RECONSTRUCTED-CONFIDENCE THRESHOLD and MUST NOT yet be claimed to be a universally transferable production threshold.",
+  "confidence_reconstruction": {
+    "module": "scripts/router_confidence_recon.py",
+    "sha256": "5d6bcfd8d39cc052912de20788b6db4b67d6f2a8074856b7001ea191b1c26cd0",
+    "source": "Finetune/curator_finetune/data/government_v1/phowhisper_raw_v2/raw_segments.jsonl",
+    "source_sha256": "f505250584f6fbb019b55eb6dabc9244472383aacf46610f14ffc5b99d9d64fc",
+    "validation": "every DEV (88/88) and BENCHMARK (77/77) segment's word span reproduces text_raw exactly"
+  },
+  "datasets": {
+    "calibration_dev": {
+      "blocks": 12,
+      "path": "Finetune/curator_finetune/data/curator_government_v2_train/dev_canonical.jsonl",
+      "segments": 88,
+      "sha256": "b68e7b3707f5c1cb0e19f4df9cfb72f798eae83e42cd4dfb7e498ffd3c3f630e"
+    },
+    "final_benchmark": {
+      "blocks": 16,
+      "path": "Finetune/curator_finetune/data/government_v1/benchmark_v1/government_benchmark_v1.jsonl",
+      "segments": 77,
+      "sha256": "2972642b31a7128e385d821ee85a23210c69b81736b33bafb0b5ccbbbc4d2e49"
+    },
+    "workshop_diagnostic": {
+      "audio_jobs": 1,
+      "path": "Finetune/curator_finetune/data/workshop_final_v1/gold_segments.jsonl",
+      "role": "DIAGNOSTIC ONLY",
+      "segments_with_production_confidence": 82,
+      "sha256": "0264cfc94d44515616e7f437f2ebe0f6223767158c89151d9fd6edb2f01a80dc"
+    }
+  },
+  "deepseek": {
+    "api_calls_made": 0,
+    "base_url": "https://api.deepseek.com",
+    "cache_hits": 16,
+    "cache_sha256": "65bf1c2344fc1f0e093c87f52db3812c0ce5ca4a84ee3a1d15437b3f14496848",
+    "curator_prompt_sha256": "166e3dbb561c3b614c2ecc08c41da997974f61a8cc5d7459a11d3fb03959ab0b",
+    "glossary_sha256": "5c0a752d9a9facc5bb9aa4b3efa24667a054ab6287aa60b8e813af33dd71cc60",
+    "glossary_terms": 77,
+    "gold_shown_to_model": false,
+    "model": "deepseek-chat",
+    "prompt": "agents/nodes/curator.CURATOR_PROMPT (production, unmodified)",
+    "structured_output": "function_calling -> CuratedBatch",
+    "temperature": 0.0
+  },
+  "deployed": false,
+  "evaluator": {
+    "extracted_verbatim_from": "scripts/build_curator_government_v1_notebook.py",
+    "module": "scripts/router_eval_core.py",
+    "note": "identical metric/structure/hallucination definitions as Government V1/V2 and the LR probes",
+    "sha256": "440eac79dd6a4a2b61baddbc8b0989941fe2d869d258bf6e0b7576d29557e187"
+  },
+  "frozen_threshold": 0.3388,
+  "generated_at": "2026-08-28T09:19:36.300198+00:00",
+  "gold_independent_of_compared_systems": "Government gold = official transcript + Gemini audio verification + human adjudication; Workshop gold = OpenAI gpt-audio-1.5 / Gemini + human audit_v2. Neither DeepSeek nor checkpoint-22 authored any reference.",
+  "gold_modified": false,
+  "guard": {
+    "module": "src/agents/nodes/curator_guard.py",
+    "note": "the SAME module production calls; benchmark has no private guard",
+    "sha256": "473bcb2113d921543fdbd3a58f5aa373d2546d9141faa0f81c765384dd030215"
+  },
+  "phase": "Phase 1 - Government domain only",
+  "production_curator_prompt_sha256": "166e3dbb561c3b614c2ecc08c41da997974f61a8cc5d7459a11d3fb03959ab0b",
+  "qwen_base_model": "Qwen/Qwen2.5-7B-Instruct (4-bit NF4, fp16 compute)",
+  "qwen_candidates_sha256_dev": "bf57feaa1fc07e066123f01786e2409febb59f8640852690cbe0c3b6b0e1634c",
+  "qwen_candidates_sha256_final": "69422c660f833c002901dbd0f97933ca1edc9db44d585686d21ab67d096b4dea",
+  "qwen_execution": "Kaggle T4, PRIVATE, enable_internet=false, generation only (0 trainable params)",
+  "qwen_generation_config": {
+    "do_sample": false,
+    "max_new_tokens": 1280,
+    "num_beams": 1,
+    "temperature": null,
+    "top_p": null
+  },
+  "qwen_prompt_contract": "IT85 SFT system + \"=== CÁC ĐOẠN CẦN SỬA ===\" user block",
+  "qwen_prompt_hash_dev": "ad84455e7557961d588d093c18147b393daeec43dcc20153023fde2c98204f6d",
+  "qwen_prompt_hash_final": "1a1edcfb924cbca32843bb195d1ec6bdf96b7120aa8ef4efc04d966d5732d665",
+  "router": {
+    "module": "src/agents/nodes/curator_router.py",
+    "sha256": "ed3236198d66dd81767418ef8e68edb4181448a873d56961b959fbc198243583"
+  },
+  "seed": 42,
+  "simulator": {
+    "module": "scripts/curator_router_sim.py",
+    "sha256": "bc9ed05491253358b619bdf2f7d714a3a0b37edcb4038c7dbd7c1d698f7569e6"
+  },
+  "threshold_frozen_before_benchmark_inference": true,
+  "threshold_manifest_sha256": "c3c38f5fa794ae678e9303091991e381525eed20331e2fe2dae74204c46221fb",
+  "training_performed": false,
+  "workshop_candidates_sha256": "c04a6edc0a91af358cd8076327203d239d10d5076f152e556b9b4cb4fe8b6501"
+}

@@ -1,0 +1,64 @@
+{
+  "detector_source": "Finetune/curator_finetune/notebooks/curator_government_v1_t4.ipynb",
+  "scenarios": {
+    "prediction_equals_gold": {
+      "structural_all_three_rate": 1.0,
+      "severe": 0,
+      "entities": 0,
+      "numbers": 0,
+      "codes": 0,
+      "clauses": 0,
+      "evaluated": 15
+    },
+    "prediction_equals_raw": {
+      "structural_all_three_rate": 1.0,
+      "severe": 0,
+      "entities": 0,
+      "numbers": 0,
+      "codes": 0,
+      "clauses": 0,
+      "evaluated": 15
+    },
+    "dropped_segment": {
+      "structural_all_three_rate": 0.2,
+      "severe": 12,
+      "entities": 0,
+      "numbers": 0,
+      "codes": 0,
+      "clauses": 0,
+      "evaluated": 15
+    },
+    "broken_segment_ids": {
+      "structural_all_three_rate": 0.0,
+      "severe": 15,
+      "entities": 0,
+      "numbers": 0,
+      "codes": 0,
+      "clauses": 0,
+      "evaluated": 15
+    },
+    "fabricated_code_and_person": {
+      "structural_all_three_rate": 1.0,
+      "severe": 15,
+      "entities": 110,
+      "numbers": 45,
+      "codes": 15,
+      "clauses": 15,
+      "evaluated": 15
+    }
+  },
+  "checks": {
+    "gold_zero_severe": true,
+    "gold_zero_unsupported": true,
+    "gold_structure_perfect": true,
+    "raw_zero_unsupported": true,
+    "raw_zero_severe": true,
+    "dropped_segment_detected": true,
+    "broken_ids_detected": true,
+    "fabrication_detected_everywhere": true,
+    "numeral_equivalence": true,
+    "numeral_ambiguity_preserved": true
+  },
+  "failed": [],
+  "DETECTOR_SELF_TEST_PASS": true
+}

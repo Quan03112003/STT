@@ -1,0 +1,63 @@
+{
+  "experiment": "curator_government_v2",
+  "run_dir": "Finetune/curator_finetune/runs/curator_government_v2",
+  "missing_artifacts": [],
+  "verdict": "REJECT_KEEP_FALLBACK",
+  "why": [
+    "Hard gate(s) failed: ['segment_count_100pct', 'segment_id_100pct', 'segment_order_100pct', 'severe_hallucinations_zero', 'unsupported_entities_zero', 'unsupported_numbers_or_codes_zero', 'unsupported_clauses_zero']. Safety outranks score (S26); a lower WER never excuses a hallucination or a structural break.",
+    "DEV WER 0.0574 -> 0.0581 (+0.0006)",
+    "BENCH PRIMARY WER 0.0959 -> 0.1082 (+0.0123)",
+    "IT WER 0.1088 -> 0.1205 (+0.0117)",
+    "PUBLIC WER 0.0937 -> 0.0937 (+0.0000)"
+  ],
+  "next_action": "diagnose before any epoch increase (S21)",
+  "hard_gates": {
+    "segment_count_100pct": false,
+    "segment_id_100pct": false,
+    "segment_order_100pct": false,
+    "severe_hallucinations_zero": false,
+    "unsupported_entities_zero": false,
+    "unsupported_numbers_or_codes_zero": false,
+    "unsupported_clauses_zero": false,
+    "json_recoverable_100pct": true,
+    "lineage_started_from_checkpoint22": true,
+    "lineage_repair_v1_not_used": true,
+    "lineage_adapter_actually_changed": true,
+    "lineage_one_lora_only": true,
+    "lineage_not_merged_into_base": true,
+    "lineage_downloaded_adapter_sha_matches": true
+  },
+  "hard_gates_failed": [
+    "segment_count_100pct",
+    "segment_id_100pct",
+    "segment_order_100pct",
+    "severe_hallucinations_zero",
+    "unsupported_entities_zero",
+    "unsupported_numbers_or_codes_zero",
+    "unsupported_clauses_zero"
+  ],
+  "quality_gates": {
+    "dev_improved": false,
+    "benchmark_primary_improved": false,
+    "better_than_raw": false,
+    "it_within_tolerance": true,
+    "public_within_tolerance": true,
+    "dev_severe_zero": false
+  },
+  "deltas": {
+    "dev_WER": 0.0006489292667099314,
+    "benchmark_primary_WER": 0.012251148545176116,
+    "it_WER": 0.011720581340834507,
+    "public_WER": 0.0
+  },
+  "essentially_flat": false,
+  "optimizer_steps": 10,
+  "loss": {
+    "initial_loss": 0.21603801846504211,
+    "final_loss": 0.23013637959957123,
+    "min_loss": 0.16744747757911682
+  },
+  "in_kernel_verdict": "REJECT_KEEP_FALLBACK",
+  "verdicts_agree": true,
+  "adapter_sha": "76d473d459b478887e4bb40be164d70d483aa30ae5d13fe0ae4e932344fde7ef"
+}

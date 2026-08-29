@@ -1,0 +1,9 @@
+{
+  "SMOKE_PASS": true,
+  "final_loss": 0.3628842234611511,
+  "initial_loss": 0.49204930663108826,
+  "min_loss": 0.36287474632263184,
+  "reasons": [],
+  "runtime_seconds": 299.63412165641785,
+  "steps": 10
+}

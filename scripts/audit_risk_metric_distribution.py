@@ -21,7 +21,7 @@ for p in (str(ROOT), str(ROOT / "scripts")):
 
 from risk_metrics import compare  # noqa: E402
 
-V1 = ROOT / "Finetune/curator_finetune/data/risk_assessor_v1"
+V1 = ROOT / "Finetune/_shared/corpus/risk_assessor_v1"
 
 
 def jl(p: Path):

@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-GOV = REPO_ROOT / "Finetune/curator_finetune/data/government_v1"
+GOV = REPO_ROOT / "Finetune/_shared/corpus/government_v1"
 DEFAULT_RAW = GOV / "phowhisper_output/government_raw_v1.jsonl"
 DEFAULT_OUT = GOV / "audio_audit_v1/narration_findings.json"
 

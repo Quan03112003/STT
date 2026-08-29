@@ -1,0 +1,159 @@
+{
+  "checkpoint22": {
+    "adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "expected": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "path": "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22/",
+    "verified": true
+  },
+  "confidence": {
+    "buckets_by_quintile": [
+      {
+        "hi": 0.6284,
+        "lo": 0.0,
+        "mean_confidence": 0.3279,
+        "n": 18,
+        "raw_exact_match_rate": 0.2222,
+        "raw_wer": 0.0848
+      },
+      {
+        "hi": 0.8979,
+        "lo": 0.6284,
+        "mean_confidence": 0.7893,
+        "n": 17,
+        "raw_exact_match_rate": 0.2941,
+        "raw_wer": 0.0604
+      },
+      {
+        "hi": 0.9938,
+        "lo": 0.8979,
+        "mean_confidence": 0.9643,
+        "n": 18,
+        "raw_exact_match_rate": 0.4444,
+        "raw_wer": 0.0474
+      },
+      {
+        "hi": 0.9993,
+        "lo": 0.9938,
+        "mean_confidence": 0.9979,
+        "n": 16,
+        "raw_exact_match_rate": 0.8125,
+        "raw_wer": 0.0381
+      },
+      {
+        "hi": 1.0,
+        "lo": 0.9993,
+        "mean_confidence": 0.9997,
+        "n": 19,
+        "raw_exact_match_rate": 0.8947,
+        "raw_wer": 0.0233
+      }
+    ],
+    "dev_below_production_threshold_0_55": 17,
+    "dev_mean": 0.8141,
+    "dev_percentiles": {
+      "p0": 0.0,
+      "p1": 0.0,
+      "p10": 0.3612,
+      "p100": 1.0,
+      "p25": 0.7626,
+      "p5": 0.2389,
+      "p50": 0.9756,
+      "p75": 0.999,
+      "p90": 0.9997,
+      "p95": 0.9998,
+      "p99": 1.0
+    },
+    "dev_segments": 88,
+    "higher_means": "more reliable",
+    "level": "segment (production: diarized turn)",
+    "metric": "min(word.probability) over the segment's PhoWhisper words",
+    "range": [
+      0.0,
+      1.0
+    ],
+    "reconstructed_from": "Finetune/curator_finetune/data/government_v1/phowhisper_raw_v2/raw_segments.jsonl",
+    "reconstruction_validation": "every DEV/BENCHMARK segment's selected word span reproduces its text_raw exactly (88/88, 77/77)",
+    "source": "faster-whisper word probability via Modal PhoWhisper-medium-ct2, beam_size=5",
+    "spearman_confidence_vs_segment_raw_wer": {
+      "p_value": 1.3042016037089522e-05,
+      "rho": -0.4464
+    }
+  },
+  "confidence_metric_limitation": "PRODUCTION confidence is min(word probability) over a DIARIZATION TURN (services/diarize_stt.py::_do_tin_cay_toi_thieu). The Government value used in this benchmark is min(word probability) over a GOLD SEGMENT/WINDOW, recomputed from the stored word probabilities of the same PhoWhisper run. The formula is preserved but the segmentation is not, so any threshold calibrated on it is a GOVERNMENT RECONSTRUCTED-CONFIDENCE THRESHOLD and MUST NOT be claimed to be a universally transferable production threshold. The Workshop 82-segment diagnostic (real turn-level confidence) confirms it does not transfer as-is: the same T routes 10% of Government DEV but 49% of Workshop.",
+  "curator_call_path": [
+    "src/services/audio_pipeline_service.py / meeting pipeline",
+    "src/agents/nodes/curator.py::curate_segments -> batched_by_block(BATCH_SIZE=8, MAX_CONCURRENCY=4)",
+    "_curate_batch -> _chay_backend(settings.curator_backend)",
+    "deepseek: _curate_batch_deepseek -> src/services/llm.get_structured_llm(CuratedBatch, temperature=0.0)",
+    "qwen: _curate_batch_qwen -> src/services/modal_curator.curate_batch_modal -> modal app p034-curator-qwen",
+    "post: guard_invented_terms -> revert_suspicious_spans (phrase-level revert to text_raw)"
+  ],
+  "deepseek_provider": {
+    "base_url_setting": "openai_base_url=https://api.deepseek.com",
+    "model_setting": "model_name=deepseek-chat",
+    "module": "src/services/llm.py",
+    "prompt": "src/agents/nodes/curator.py::CURATOR_PROMPT (3-tier + glossary)",
+    "retry": "1 retry then partial-keep",
+    "structured": "function_calling -> CuratedBatch",
+    "temperature": 0.0
+  },
+  "gold_datasets": {
+    "government_benchmark": {
+      "blocks": 16,
+      "confidence": "reconstructible 77/77",
+      "path": "Finetune/curator_finetune/data/government_v1/benchmark_v1/government_benchmark_v1.jsonl",
+      "previously_used_for_tuning": "NO - frozen, never inferred on",
+      "role": "FINAL HELD-OUT BENCHMARK",
+      "segments": 77,
+      "sources": [
+        "gov_003_qh6_qna_open_2023",
+        "gov_013_pm_qna_ly_tiet_hanh_2023",
+        "gov_021_transport_minister_qna_2022"
+      ]
+    },
+    "government_dev": {
+      "blocks": 12,
+      "confidence": "reconstructible 88/88",
+      "gold_source": "official transcript + Gemini audio-verified + human adjudication",
+      "path": "Finetune/curator_finetune/data/curator_government_v2_train/dev_canonical.jsonl",
+      "previously_used_for_tuning": "YES - model selection set for the Government LR probes",
+      "role": "CALIBRATION/DEV",
+      "segments": 88,
+      "sources": [
+        "gov_002_qh6_open_2023",
+        "gov_011_party_state_inaugural_2024"
+      ]
+    },
+    "public_fleurs_v1": {
+      "blocked": "no per-word probability stored; production confidence not recoverable",
+      "confidence_present": 0,
+      "pairs": 976,
+      "path": "Finetune/curator_finetune/data/public_v1/phowhisper_output/public_pairs.jsonl"
+    },
+    "workshop_final_v1": {
+      "audio_jobs": 10,
+      "blocked": "confidence exists in exactly ONE audio_job; a source-level calibration/benchmark split is impossible without leakage",
+      "confidence_present": 82,
+      "confidence_present_in_jobs": 1,
+      "gold_teacher": "openai gpt-audio-1.5 (458) + gemini 2.5/3.6-flash (69)",
+      "path": "Finetune/curator_finetune/data/workshop_final_v1/gold_segments.jsonl",
+      "segments": 527
+    }
+  },
+  "gold_independence": "Gold for both Government and Workshop comes from official transcripts / OpenAI / Gemini audio teachers - NOT from DeepSeek and NOT from checkpoint-22, so neither system under comparison authored its own reference",
+  "phase_scope": "Phase 1 verdict is GOVERNMENT-DOMAIN ONLY. Workshop/IT and FLEURS lack production confidence coverage, so no global Curator verdict is claimed.",
+  "qwen_provider_current": {
+    "adapter_on_disk": "Finetune/Curator-Final/curator-stage1-full-t4/curator_stage1_full/adapter/",
+    "adapter_sha256_pinned": "27efca4d6a41246f3977f9c3efe8455c01ed7453001e1bb79063aa48c88b7f79",
+    "app": "p034-curator-qwen",
+    "base_model": "Qwen/Qwen2.5-7B-Instruct",
+    "deployed_now": false,
+    "file": "src/modal/curator_qwen.py",
+    "gpu": "L4",
+    "note": "modal app list shows only p034-stt-gpu; curator app is NOT deployed",
+    "prompt": "short train-contract SYSTEM, NOT the production 3-tier prompt",
+    "train_max_seq": 1024
+  },
+  "step": "1-5 inspection (no model inference, no training, nothing deployed)",
+  "train_benchmark_overlap": "none: TRAIN sources (13) disjoint from DEV (2) and BENCHMARK (3) at source_event_id level"
+}

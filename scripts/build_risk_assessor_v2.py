@@ -43,7 +43,7 @@ from pydantic import BaseModel, Field  # noqa: E402
 
 from risk_metrics import compare  # noqa: E402
 
-DATA = ROOT / "Finetune/curator_finetune/data"
+DATA = ROOT / "Finetune/_shared/corpus"
 V1 = DATA / "risk_assessor_v1"
 OUT = DATA / "risk_assessor_v2"
 CACHE = OUT / "cache/deepseek_arbitration.jsonl"

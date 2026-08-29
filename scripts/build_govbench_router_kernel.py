@@ -9,8 +9,8 @@ import json, re, subprocess, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PKG = ROOT / "Finetune/kaggle_risk_assessor_govbench_input"
-KERNEL = ROOT / "Finetune/curator_finetune/kaggle_risk_assessor/govbench_kernel"
+PKG = ROOT / "Finetune/_shared/kaggle_packages/risk_assessor_govbench_input"
+KERNEL = ROOT / "Finetune/RiskAssessor/notebooks/kaggle_govbench_kernel"
 
 
 def owner() -> str:

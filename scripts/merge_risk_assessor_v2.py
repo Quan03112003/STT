@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "Finetune/curator_finetune/data"
+DATA = ROOT / "Finetune/_shared/corpus"
 WORKSHOP = DATA / "risk_assessor_v2"
 SYNTH = DATA / "risk_number_synthetic_v1"
 OUT = DATA / "risk_assessor_v2"

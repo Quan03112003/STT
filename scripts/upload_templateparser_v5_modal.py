@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = ROOT / "Finetune/templateparser_v5"
+MODEL = ROOT / "Finetune/TemplateParser/model"
 VOLUME = "p034-templateparser-models"
 EXPECTED = "d18ebf311f6b7f25fb0cbef40bba85dbdfef11318dedd30a8c1fbc7acb728c4f"
 
@@ -18,7 +18,7 @@ def sha(path: Path) -> str:
 
 
 def main() -> None:
-    adapter = MODEL / "artifacts/adapter_model.safetensors"
+    adapter = MODEL / "adapter_model.safetensors"
     config = MODEL / "adapter_config.json"
     if not adapter.is_file() or not config.is_file():
         raise SystemExit("Missing TemplateParser V5 adapter/config; refusing to upload")

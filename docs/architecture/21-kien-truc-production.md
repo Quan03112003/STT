@@ -30,7 +30,7 @@ flowchart TB
         DS["DeepSeek<br/>deepseek-chat"]
     end
 
-    subgraph MODAL["Modal · workspace thangg05"]
+    subgraph MODAL["Modal · workspace concainit452005"]
         STT["p034-stt-gpu<br/>PhoWhisperGPU"]
         EMB["p034-embed<br/>VietnameseEmbedder"]
         QR["p034-query-rewriter<br/>Qwen2.5-7B + LoRA<br/>min_containers=1"]

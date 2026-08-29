@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-OUT = REPO_ROOT / "Finetune/curator_finetune/data/government_v1/benchmark_v1"
+OUT = REPO_ROOT / "Finetune/_shared/corpus/government_v1/benchmark_v1"
 M = json.loads((OUT / "government_benchmark_v1_manifest.json").read_text(encoding="utf-8"))
 
 

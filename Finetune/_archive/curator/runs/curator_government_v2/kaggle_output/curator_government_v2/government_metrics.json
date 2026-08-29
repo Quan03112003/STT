@@ -1,0 +1,380 @@
+{
+  "FULL": {
+    "delta": {
+      "CER": {
+        "absolute": 0.012565763728857787,
+        "fallback": 0.0774381494847602,
+        "new": 0.09000391321361799,
+        "relative": 0.16226838854576095
+      },
+      "WER": {
+        "absolute": 0.012599592366129342,
+        "fallback": 0.09894385769872151,
+        "new": 0.11154345006485085,
+        "relative": 0.12734082397003757
+      }
+    },
+    "fallback": {
+      "CER": 0.0774381494847602,
+      "WER": 0.09894385769872151,
+      "count": 16,
+      "raw_CER": 0.06582894908474282,
+      "raw_WER": 0.08875301093199926,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 0.875,
+      "segment_id_match_rate": 0.875,
+      "segment_order_match_rate": 0.875,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 0.875
+    },
+    "new": {
+      "CER": 0.09000391321361799,
+      "WER": 0.11154345006485085,
+      "count": 16,
+      "raw_CER": 0.06582894908474282,
+      "raw_WER": 0.08875301093199926,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 0.875,
+      "segment_id_match_rate": 0.875,
+      "segment_order_match_rate": 0.875,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 0.875
+    }
+  },
+  "PRIMARY": {
+    "delta": {
+      "CER": {
+        "absolute": 0.01228975106526127,
+        "fallback": 0.07517380578605068,
+        "new": 0.08746355685131195,
+        "relative": 0.16348448687350836
+      },
+      "WER": {
+        "absolute": 0.012251148545176116,
+        "fallback": 0.09590352220520673,
+        "new": 0.10815467075038285,
+        "relative": 0.12774451097804398
+      }
+    },
+    "fallback": {
+      "CER": 0.07517380578605068,
+      "WER": 0.09590352220520673,
+      "count": 15,
+      "raw_CER": 0.06319802646333259,
+      "raw_WER": 0.08499234303215926,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 0.8666666666666667,
+      "segment_id_match_rate": 0.8666666666666667,
+      "segment_order_match_rate": 0.8666666666666667,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 0.8666666666666667
+    },
+    "new": {
+      "CER": 0.08746355685131195,
+      "WER": 0.10815467075038285,
+      "count": 15,
+      "raw_CER": 0.06319802646333259,
+      "raw_WER": 0.08499234303215926,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 0.8666666666666667,
+      "segment_id_match_rate": 0.8666666666666667,
+      "segment_order_match_rate": 0.8666666666666667,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 0.8666666666666667
+    }
+  },
+  "guarded": {
+    "fallback": {
+      "CER": 0.07544292442251625,
+      "WER": 0.09609494640122511,
+      "count": 15,
+      "raw_CER": 0.06319802646333259,
+      "raw_WER": 0.08499234303215926,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match_rate": 1.0,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 1.0
+    },
+    "new": {
+      "CER": 0.08293339313747478,
+      "WER": 0.10298621745788668,
+      "count": 15,
+      "raw_CER": 0.06319802646333259,
+      "raw_WER": 0.08499234303215926,
+      "recoverable_json_rate": 1.0,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match_rate": 1.0,
+      "strict_json_rate": 1.0,
+      "structural_correct_rate": 1.0
+    }
+  },
+  "headline_view": "PRIMARY (excludes coverage_flag == RAW_COVERAGE_INSERTION)",
+  "per_sample": {
+    "fallback": {
+      "government_gov_003_qh6_qna_open_2023_B1_S1_S8": {
+        "cer": 0.05180921052631579,
+        "raw_wer": 0.055350553505535055,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.07380073800738007
+      },
+      "government_gov_003_qh6_qna_open_2023_B2_S9_S16": {
+        "cer": 0.09011808576755749,
+        "raw_wer": 0.11813186813186813,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.11263736263736264
+      },
+      "government_gov_003_qh6_qna_open_2023_B3_S17_S24": {
+        "cer": 0.12529002320185614,
+        "raw_wer": 0.09473684210526316,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.14736842105263157
+      },
+      "government_gov_003_qh6_qna_open_2023_B4_S25_S32": {
+        "cer": 0.15384615384615385,
+        "raw_wer": 0.17391304347826086,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.17391304347826086
+      },
+      "government_gov_003_qh6_qna_open_2023_B5_S33_S40": {
+        "cer": 0.0743073047858942,
+        "raw_wer": 0.033707865168539325,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.07865168539325842
+      },
+      "government_gov_003_qh6_qna_open_2023_B6_S41_S48": {
+        "cer": 0.07448912326961107,
+        "raw_wer": 0.09226190476190477,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.08630952380952381
+      },
+      "government_gov_003_qh6_qna_open_2023_B7_S49_S54": {
+        "cer": 0.06906906906906907,
+        "raw_wer": 0.08135593220338982,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.08135593220338982
+      },
+      "government_gov_013_pm_qna_ly_tiet_hanh_2023_P01_B1_S1_S1": {
+        "cer": 0.1099476439790576,
+        "raw_wer": 0.14285714285714285,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.16666666666666666
+      },
+      "government_gov_013_pm_qna_ly_tiet_hanh_2023_P02_B1_S1_S1": {
+        "cer": 0.0436105476673428,
+        "raw_wer": 0.07296137339055794,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.06437768240343347
+      },
+      "government_gov_021_transport_minister_qna_2022_B1_S1_S4": {
+        "cer": 0.049682034976152624,
+        "raw_wer": 0.06589785831960461,
+        "segment_count_match": false,
+        "segment_id_match": false,
+        "segment_order_match": false,
+        "wer": 0.0642504118616145
+      },
+      "government_gov_021_transport_minister_qna_2022_B2_S5_S8": {
+        "cer": 0.044066620402498265,
+        "raw_wer": 0.09343065693430656,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.06569343065693431
+      },
+      "government_gov_021_transport_minister_qna_2022_B3_S9_S9": {
+        "cer": 0.1198501872659176,
+        "raw_wer": 0.1297709923664122,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.1297709923664122
+      },
+      "government_gov_021_transport_minister_qna_2022_B4_S10_S10": {
+        "cer": 0.14914772727272727,
+        "raw_wer": 0.2023121387283237,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.1907514450867052
+      },
+      "government_gov_021_transport_minister_qna_2022_B5_S11_S14": {
+        "cer": 0.18824893699265557,
+        "raw_wer": 0.11428571428571428,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.20952380952380953
+      },
+      "government_gov_021_transport_minister_qna_2022_B6_S15_S18": {
+        "cer": 0.028024606971975393,
+        "raw_wer": 0.03918722786647315,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.04354136429608128
+      },
+      "government_gov_021_transport_minister_qna_2022_B7_S19_S21": {
+        "cer": 0.06281407035175879,
+        "raw_wer": 0.10172413793103448,
+        "segment_count_match": false,
+        "segment_id_match": false,
+        "segment_order_match": false,
+        "wer": 0.10172413793103448
+      }
+    },
+    "new": {
+      "government_gov_003_qh6_qna_open_2023_B1_S1_S8": {
+        "cer": 0.10279605263157894,
+        "raw_wer": 0.055350553505535055,
+        "segment_count_match": false,
+        "segment_id_match": false,
+        "segment_order_match": false,
+        "wer": 0.11808118081180811
+      },
+      "government_gov_003_qh6_qna_open_2023_B2_S9_S16": {
+        "cer": 0.09011808576755749,
+        "raw_wer": 0.11813186813186813,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.11263736263736264
+      },
+      "government_gov_003_qh6_qna_open_2023_B3_S17_S24": {
+        "cer": 0.10672853828306264,
+        "raw_wer": 0.09473684210526316,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.12631578947368421
+      },
+      "government_gov_003_qh6_qna_open_2023_B4_S25_S32": {
+        "cer": 0.15384615384615385,
+        "raw_wer": 0.17391304347826086,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.17391304347826086
+      },
+      "government_gov_003_qh6_qna_open_2023_B5_S33_S40": {
+        "cer": 0.020151133501259445,
+        "raw_wer": 0.033707865168539325,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.02247191011235955
+      },
+      "government_gov_003_qh6_qna_open_2023_B6_S41_S48": {
+        "cer": 0.22214897824653923,
+        "raw_wer": 0.09226190476190477,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.24404761904761904
+      },
+      "government_gov_003_qh6_qna_open_2023_B7_S49_S54": {
+        "cer": 0.06981981981981981,
+        "raw_wer": 0.08135593220338982,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.08135593220338982
+      },
+      "government_gov_013_pm_qna_ly_tiet_hanh_2023_P01_B1_S1_S1": {
+        "cer": 0.1099476439790576,
+        "raw_wer": 0.14285714285714285,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.16666666666666666
+      },
+      "government_gov_013_pm_qna_ly_tiet_hanh_2023_P02_B1_S1_S1": {
+        "cer": 0.04766734279918864,
+        "raw_wer": 0.07296137339055794,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.06866952789699571
+      },
+      "government_gov_021_transport_minister_qna_2022_B1_S1_S4": {
+        "cer": 0.06279809220985691,
+        "raw_wer": 0.06589785831960461,
+        "segment_count_match": false,
+        "segment_id_match": false,
+        "segment_order_match": false,
+        "wer": 0.08237232289950576
+      },
+      "government_gov_021_transport_minister_qna_2022_B2_S5_S8": {
+        "cer": 0.045454545454545456,
+        "raw_wer": 0.09343065693430656,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.06715328467153285
+      },
+      "government_gov_021_transport_minister_qna_2022_B3_S9_S9": {
+        "cer": 0.09737827715355805,
+        "raw_wer": 0.1297709923664122,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.09923664122137404
+      },
+      "government_gov_021_transport_minister_qna_2022_B4_S10_S10": {
+        "cer": 0.17045454545454544,
+        "raw_wer": 0.2023121387283237,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.2138728323699422
+      },
+      "government_gov_021_transport_minister_qna_2022_B5_S11_S14": {
+        "cer": 0.18824893699265557,
+        "raw_wer": 0.11428571428571428,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.20952380952380953
+      },
+      "government_gov_021_transport_minister_qna_2022_B6_S15_S18": {
+        "cer": 0.02734107997265892,
+        "raw_wer": 0.03918722786647315,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.040638606676342524
+      },
+      "government_gov_021_transport_minister_qna_2022_B7_S19_S21": {
+        "cer": 0.06742043551088778,
+        "raw_wer": 0.10172413793103448,
+        "segment_count_match": true,
+        "segment_id_match": true,
+        "segment_order_match": true,
+        "wer": 0.10862068965517241
+      }
+    }
+  },
+  "primary_excluded_examples": [
+    "government_gov_021_transport_minister_qna_2022_B4_S10_S10"
+  ]
+}

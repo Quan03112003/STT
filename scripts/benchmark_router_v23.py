@@ -20,9 +20,9 @@ import json, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEV = ROOT / "Finetune/curator_finetune/data/risk_assessor_v2_3/dev.jsonl"
-P23 = ROOT / "Finetune/curator_finetune/kaggle_risk_assessor/output_v23/dev_need_curator_probs.jsonl"
-OUT = ROOT / "Finetune/curator_finetune/benchmarks/router_v23"
+DEV = ROOT / "Finetune/_shared/corpus/risk_assessor_v2_3/dev.jsonl"
+P23 = ROOT / "Finetune/RiskAssessor/model/dev_need_curator_probs.jsonl"
+OUT = ROOT / "Finetune/RiskAssessor/benchmarks/router_v23"
 QUALITY_FLOOR = 0.95
 GRID = [round(0.01 * i, 2) for i in range(1, 100)]
 

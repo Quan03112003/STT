@@ -1,9 +1,9 @@
 """Modal GPU service cho Risk Assessor V2.3 — router sản xuất (chỉ inference).
 
-Deploy (workspace `chirio2tien` — do chủ dự án chỉ định, cùng chỗ với p034-stt-gpu và
+Deploy (workspace `concainit452005` — do chủ dự án chỉ định, cùng chỗ với p034-stt-gpu và
 p034-query-rewriter đang chạy):
 
-    modal profile activate chirio2tien
+    modal profile activate concainit452005
     .venv/bin/python scripts/upload_risk_assessor_v23_modal.py   # một lần: lora/ + heads.pt + tokenizer/
     modal deploy src/modal/risk_assessor_v23.py
 
@@ -36,7 +36,7 @@ HEADS_PATH = MODEL_ROOT / "heads.pt"
 TOKENIZER_PATH = MODEL_ROOT / "tokenizer"
 
 # Nguồn artifact trong repo (upload lên volume bằng script ở docstring).
-ARTIFACT_SOURCE = "Finetune/curator_finetune/kaggle_risk_assessor/output_v23/risk_assessor_qwen3b"
+ARTIFACT_SOURCE = "Finetune/RiskAssessor/model"
 
 # Chốt sha256 ĐÚNG bộ trọng số mà ngưỡng 0.29 được đóng băng trên đó. Phục vụ một checkpoint
 # khác mà không ai biết = ngưỡng mất hết ý nghĩa, và benchmark V2.3 không còn mô tả hệ thống

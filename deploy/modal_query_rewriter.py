@@ -22,7 +22,7 @@ instead of raising. A rewriter outage must degrade retrieval, never break chat.
 
 THE ADAPTER IS PINNED BY HASH
 -----------------------------
-`stage1_adapter/adapter` is FROZEN (`configs/LOCKED.json`). The container verifies the
+`Finetune/QueryRewriter/model` is FROZEN (`configs/LOCKED.json`). The container verifies the
 sha256 at startup and refuses to serve on mismatch: silently serving a different
 adapter would invalidate every number in the Golden V2 benchmark that justified
 deploying this one.
@@ -45,14 +45,14 @@ ADAPTER_REMOTE = "/adapter"
 COMMON_REMOTE = "/contract/common.py"
 MAX_NEW_TOKENS = 64
 
-# Locked prompt contract lives in query_rewriter_finetune/common.py and is copied into
+# Locked prompt contract lives in Finetune/QueryRewriter/common.py and is copied into
 # the image rather than restated here — Stage-1 was trained on that exact SYSTEM_PROMPT,
 # and a paraphrase at serving time is a silent distribution shift.
 # Đường dẫn suy ra từ VỊ TRÍ FILE NÀY, không hardcode máy ai cả. Bản gốc trỏ tuyệt đối
 # vào ~/Documents/FineTune-QueryRewriter — sau khi dời artifact vào P-034 thì đường đó
 # vừa sai vừa chỉ chạy được trên đúng một máy.
 _ROOT = Path(__file__).resolve().parents[1]
-_FT = _ROOT / "Finetune/query_rewriter_finetune"
+_FT = _ROOT / "Finetune/QueryRewriter"
 
 
 def _download_base() -> None:
@@ -77,7 +77,7 @@ image = (
         "sentencepiece",
     )
     .run_function(_download_base)
-    .add_local_dir(str(_FT / "stage1_adapter/adapter"), ADAPTER_REMOTE, copy=True)
+    .add_local_dir(str(_FT / "model"), ADAPTER_REMOTE, copy=True)
     .add_local_file(str(_FT / "common.py"), COMMON_REMOTE, copy=True)
 )
 

@@ -1,0 +1,157 @@
+# FALLBACK
+
+Actual adapter path: /kaggle/input/datasets/khiemkk/curator-stage1-it85-repair-v1
+
+SHA256: 808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8
+
+Workshop WER: 0.19870410367170627
+Workshop CER: 0.10669647393557566
+
+IT WER: 0.2049718574108818
+IT CER: 0.10903495273686524
+
+Public WER: 0.12857142857142856
+Public CER: 0.07995735607675906
+
+Strict JSON: 1.0
+Recoverable JSON: 1.0
+
+ID preservation: 0.9444444444444444
+segment count preservation: 0.9444444444444444
+
+Tech-term recovery: 0.06451612903225806
+
+Minor regressions: 1
+Major regressions: 0
+Severe regressions: 1
+
+# REPAIR DATA
+
+Unique original examples: 160
+Total exposures: 160
+
+Hard technical supervised-token %: 60.06071239591166
+Structural supervised-token %: 23.903417160999247
+Workshop light supervised-token %: 8.031860082992175
+Public supervised-token %: 8.004010360096917
+
+Max serialized tokens: 1925
+>2048: 0
+Prompt truncation: 0
+Target truncation: 0
+
+Train/dev overlap: 0
+Manual-review leakage: 0
+Rejected leakage: 0
+
+# TRAIN CONFIG
+
+Starting adapter: /kaggle/input/datasets/khiemkk/curator-stage1-it85-repair-v1
+
+One LoRA only: true
+
+Old optimizer resumed: false
+
+Steps: 10
+Initial loss: 0.3031364381313324
+Final loss: 0.3438858091831207
+Min loss: 0.23781736195087433
+
+Learning rate: 3e-05
+Runtime: 358.0608780384064
+Peak VRAM: 6.21793270111084
+
+OOM: 0
+NaN/Inf: 0
+
+# REPAIR QUALITY
+
+Workshop WER: 0.18185745140388768
+Workshop CER: 0.09694136774718017
+
+IT WER: 0.18667917448405252
+IT CER: 0.09771378324906572
+
+Public WER: 0.13968253968253969
+Public CER: 0.08777540867093106
+
+Strict JSON: 1.0
+Recoverable JSON: 1.0
+
+Model-only ID preservation: 0.8888888888888888
+Model-only segment count: 0.8888888888888888
+Model-only order: 0.8888888888888888
+
+Production-guarded ID preservation: 1.0
+
+Tech-term recovery: 0.12903225806451613
+
+Overcorrection count: 15
+
+Content regressions:
+
+minor: 1
+major: 0
+severe: 2
+
+# DELTA REPAIR VS FALLBACK
+
+Workshop WER delta: -0.01684665226781859
+
+IT WER delta: -0.018292682926829285
+
+Public WER delta: 0.011111111111111127
+
+Tech-term recovery delta: 0.06451612903225806
+
+IT samples improved: 9
+IT samples unchanged: 3
+IT samples regressed: 3
+
+# MODEL SELECTION
+
+SELECTED_MODEL: FALLBACK
+
+WHY:
+
+failed: severe_content_regression_zero
+failed: model_only_workshop_id_preservation_100
+failed: model_only_workshop_segment_count_100
+failed: model_only_workshop_order_100
+
+# LOCK STATUS
+
+LOCKED_STAGE1: false
+
+exact blocking conditions.
+
+selected_workshop_wer_le_raw
+model_only_workshop_id_preservation_100
+model_only_workshop_segment_count_100
+severe_content_regressions_zero
+it_wer_better_than_fallback
+tech_term_recovery_better_than_fallback
+
+# ARTIFACTS
+
+Fallback directory: /kaggle/input/datasets/khiemkk/curator-stage1-it85-repair-v1
+
+Repair run directory: /kaggle/working/curator_stage1_it85_repair_v1
+
+Repair adapter: /kaggle/working/curator_stage1_it85_repair_v1/adapter
+
+Model selection file: /kaggle/working/curator_stage1_it85_repair_v1/model_selection.json
+
+# GIT SAFETY
+
+Private artifact paths ignored: True
+
+Any previously tracked private files untracked: True
+
+git status summary: No Git operations occur inside Kaggle; local preflight verified private paths ignored.
+
+Git commit performed: false
+
+Git push performed: false
+
+REPAIR REJECTED — KEEP FALLBACK CHECKPOINT-22

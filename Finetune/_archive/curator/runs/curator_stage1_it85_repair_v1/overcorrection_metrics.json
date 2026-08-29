@@ -1,0 +1,252 @@
+{
+  "close_threshold_raw_wer": 0.1,
+  "examples": [
+    {
+      "FALLBACK": "Thực ra thì OK. Xây dựng repository nhiều lứa xa chỉ đơn thuần là em giải quyết được một vấn đề và ở mà mọi người đều cùng bị à ở cùng gặp cái vấn đề đấy thì có lẽ là nó sẽ tự nhiên nó nhiều nhiều lượt được xa thôi còn nếu mà gọi là ở chứa không truyền thống thì cũng có một vài cái đường khác. Nhưng mà anh nghĩ là những cái đường đấy thì nó cũng không hay lắm mình có thể à có các cái pháp sư họ bán những cái lượt.",
+      "GOLD": "Thực ra thì ok.",
+      "RAW": "Thực ra thì ok",
+      "REPAIR": "Thực ra thì OK",
+      "fallback_wer": 23.75,
+      "raw_wer": 0.0,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.0,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S7_S9",
+      "segment_id": "S7"
+    },
+    {
+      "FALLBACK": "Có bạn nào muốn lên mic ngồi giao lưu không?",
+      "GOLD": "Xây dựng repository nhiều lượt star chỉ đơn thuần là em giải quyết được một vấn đề và ở mà mọi người đều cùng bị, à, ở cùng gặp cái vấn đề đấy thì có lẽ là nó sẽ tự nhiên nó nhiều nhiều lượt được star thôi. Còn nếu mà gọi là chứa không truyền thống thì cũng có một vài cái đường khác. Nhưng mà anh nghĩ là những cái đường đấy thì nó cũng không hay lắm. Mình có thể, à, có các cái pháp sư họ bán những cái lượt star.",
+      "RAW": "Xây dựng repository nhiều lứa xa chỉ đơn thuần là. Unk em giải quyết được một vấn đề và ở mà mọi người đều cùng bị à ở cùng gặp cái vấn đề đấy thì có lẽ là nó sẽ tự nhiên nó nhiều nhiều lượt được xa thôi còn nếu mà gọi là ở chứa không truyền thống thì cũng có một vài cái đường khác. Nhưng mà anh nghĩ là những cái đường đấy thì nó cũng không hay lắm mình có thể à có các cái pháp sư họ bán những cái lượt. N",
+      "REPAIR": "Xây dựng repository nhiều lứa xa chỉ đơn thuần là. Em giải quyết được một vấn đề và ở mà mọi người đều cùng bị à ở cùng gặp cái vấn đề đấy thì có lẽ là nó sẽ tự nhiên nó nhiều nhiều lượt được xa thôi còn nếu mà gọi là ở chứa không truyền thống thì cũng có một vài cái đường khác. Nhưng mà anh nghĩ là những cái đường đấy thì nó cũng không hay lắm mình có thể à có các cái pháp sư họ bán những cái lượt.",
+      "fallback_wer": 0.9789473684210527,
+      "raw_wer": 0.06315789473684211,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.05263157894736842,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S7_S9",
+      "segment_id": "S8"
+    },
+    {
+      "FALLBACK": "",
+      "GOLD": "Có bạn nào muốn lên mic ngồi giao lưu không",
+      "RAW": "Có bạn nào muốn lên mic ngồi giao lưu không",
+      "REPAIR": "Có bạn nào muốn lên mic ngồi giao lưu không?",
+      "fallback_wer": 1.0,
+      "raw_wer": 0.0,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.0,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S7_S9",
+      "segment_id": "S9"
+    },
+    {
+      "FALLBACK": "Vâng ờ, kê nó đã có phần liên quan đến đi si sừn rồi này, đúng không ạ? Vâng ờ, kê. Thế thì ví dụ như bây giờ em có thể áp lai thêm. Em xem qua cái trắc trở đếm kia em có thể offline thêm. Ví dụ như là những cái phần liên quan đến các cái test comang. Chẳng hạn hoặc là những cái phần liên quan đến gọi là anh có đặt anh có để ở trong đấy như kiểu như là ở các cái invariant những cái mà nó nằm trạch hướng nó nằm không nằm trong cái repositorytory và khi lúc đấy các cái con axon nó làm việc. Mà nó gặp vấn đề và nó va phải những vấn đề như vậy thì nó phải biết một cách để nó hỏi lại này ví.",
+      "GOLD": "Nó đã có phần liên quan đến product rồi này, đúng không ạ? Vâng ờ kê, nó đã có phần liên quan đến decision rồi này. Đấy là hai cái phần nó đã có rồi, đúng không ạ? Vâng ờ kê. Thế thì ví dụ như bây giờ em có thể apply thêm. Em xem qua cái structure đấy kia, em có thể apply thêm. Ví dụ như là những cái phần liên quan đến các cái test command chẳng hạn, hoặc là những cái phần liên quan đến gọi là anh có đặt, anh có để ở trong đấy như kiểu như là ở các cái invariant, những cái mà nó nằm trạch hướng, nó nằm không nằm trong cái repository và khi lúc đấy các cái con agent nó làm việc mà nó gặp vấn đề và nó va phải những vấn đề như vậy thì nó phải biết một cách để nó hỏi lại này, ví",
+      "RAW": "Nó đã có phần liên quan đến pô đắc rồi này đúng không ạ? Vâng ờ kê nó đã có phần liên quan đến đi si sừn rồi này đấy là hai cái phần nó đã đã có rồi đúng không ạ? Vâng ờ kê. Thế thì ví dụ như bây giờ em có thể áp lai thêm. Em xem qua cái trắc trở đếm kia em có thể offline thêm. Ví dụ như là những cái phần liên quan đến các cái test comang. Chẳng hạn hoặc là những cái phần liên quan đến gọi là anh có đặt anh có để ở trong đấy như kiểu như là ở các cái invariant những cái mà nó nằm trạch hướng nó nằm không nằm trong cái repositorytory và khi lúc đấy các cái con axon nó làm việc. Mà nó gặp vấn đề và nó va phải những vấn đề như vậy thì nó phải biết một cách để nó hỏi lại này ví",
+      "REPAIR": "Nó đã có phần liên quan đến pô đắc rồi này đúng không ạ? Vâng ờ, kê nó đã có phần liên quan đến đi si sừn rồi này, đấy là hai cái phần nó đã đã có rồi đúng không ạ? Vâng ờ, kê. Thế thì ví dụ như bây giờ em có thể áp lai thêm. Em xem qua cái trắc trở đếm kia em có thể offline thêm. Ví dụ như là những cái phần liên quan đến các cái test comang. Chẳng hạn hoặc là những cái phần liên quan đến gọi là anh có đặt anh có để ở trong đấy như kiểu như là ở các cái invariant những cái mà nó nằm trạch hướng nó nằm không nằm trong cái repositorytory và khi lúc đấy các cái con axon nó làm việc. Mà nó gặp vấn đề và nó va phải những vấn đề như vậy thì nó phải biết một cách để nó hỏi lại này ví.",
+      "fallback_wer": 0.2138364779874214,
+      "raw_wer": 0.09433962264150944,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.09433962264150944,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S22_S27_part1",
+      "segment_id": "S24"
+    },
+    {
+      "FALLBACK": "Ơ sao anh dì đã cảm ơn anh chà rồi ồ anh cảm ơn anh ạ cảm ơn các bạn ấy cảm ơn chương trình hì dạ rồi thì em nghĩ là các bạn ấy sẽ giành câu hỏi cho anh hoàng những lần sau đấy anh hoàng ạ dạ vâng sẵn sàng thôi ui dồi dạ rồi thì theo mọi lần trước thì em cũng xin thấy cảm ơn anh hoàng đã dành thời gian chia sẻ mỗi chủ đề rất thích thú vị. Nhờ rất là mang lại nhiều cái ứng hữu ích cho các bạn có thể áp dụng trong cái dự án của mình và đồng thời thì cũng xin cảm ơn tất cả các bạn đã tham gia đến buổi sáng ngày hôm nay đặt câu hỏi tương tác với chương trình thì không biết là anh hoàng còn gọi là có một cái tê sơ nào cho những buổi tiếp theo không ạ à buổi tiếp theo thì đó mình sẽ nói về mc phi server asian",
+      "GOLD": "Ơ, sao anh Dì đã cảm ơn anh chà rồi. Ồ, anh cảm ơn anh ạ, cảm ơn các bạn ấy, cảm ơn chương trình. Hì, dạ rồi thì em nghĩ là các bạn ấy sẽ giành câu hỏi cho anh Hoàng những lần sau đấy, anh Hoàng ạ. Dạ vâng, sẵn sàng thôi. Ui dồi. Dạ rồi thì theo mọi lần trước thì em cũng xin thấy cảm ơn anh Hoàng đã dành thời gian chia sẻ mỗi chủ đề rất thích thú vị. Nhờ rất là mang lại nhiều cái ứng hữu ích cho các bạn có thể áp dụng trong cái dự án của mình, và đồng thời thì cũng xin cảm ơn tất cả các bạn đã tham gia đến buổi sáng ngày hôm nay, đặt câu hỏi tương tác với chương trình. Thì không biết là anh Hoàng còn gọi là có một cái tê sơ nào cho những buổi tiếp theo không ạ? À buổi tiếp theo thì đó mình sẽ nói về MCP server Asian.",
+      "RAW": "Ơ sao anh dì đã cảm ơn anh chà rồi ồ anh cảm ơn anh ạ cảm ơn các bạn ấy cảm ơn chương trình hì dạ rồi thì em nghĩ là các bạn ấy sẽ giành câu hỏi cho anh hoàng những lần sau đấy anh hoàng ạ dạ vâng sẵn sàng thôi ui dồi dạ rồi thì theo mọi lần trước thì em cũng xin thấy cảm ơn anh hoàng đã dành thời gian chia sẻ mỗi chủ đề rất thích thú vị. Nhờ rất là mang lại nhiều cái ứng hữu ích cho các bạn có thể áp dụng trong cái dự án của mình và đồng thời thì cũng xin cảm ơn tất cả các bạn đã tham gia đến buổi sáng ngày hôm nay đặt câu hỏi tương tác với chương trình thì không biết là anh hoàng còn gọi là có một cái tê sơ nào cho những buổi. Tiếp theo không ạ à buổi. Tiếp theo thì đó mình sẽ nói về mc phi. Server asian",
+      "REPAIR": "Ơ sao anh dì đã cảm ơn anh chà rồi ồ anh cảm ơn anh ạ cảm ơn các bạn ấy cảm ơn chương trình hì dạ rồi thì em nghĩ là các bạn ấy sẽ giành câu hỏi cho anh Hoàng những lần sau đấy anh Hoàng ạ dạ vâng sẵn sàng thôi ui dồi dạ rồi thì theo mọi lần trước thì em cũng xin thấy cảm ơn anh Hoàng đã dành thời gian chia sẻ mỗi chủ đề rất thích thú vị. Nhờ rất là mang lại nhiều cái ứng hữu ích cho các bạn có thể áp dụng trong cái dự án của mình và đồng thời thì cũng xin cảm ơn tất cả các bạn đã tham gia đến buổi sáng ngày hôm nay đặt câu hỏi tương tác với chương trình thì không biết là anh Hoàng còn gọi là có một cái tọa đàm nào cho những buổi tiếp theo không ạ à buổi tiếp theo thì đó mình sẽ nói về MC Phi. Server Asian",
+      "fallback_wer": 0.011627906976744186,
+      "raw_wer": 0.011627906976744186,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.023255813953488372,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S76_S82",
+      "segment_id": "S81"
+    },
+    {
+      "FALLBACK": "Thật ra thì cũng tầm đấy, cũng ít mà để lại xây dựng sản phẩm nha, còn để mà xây dựng em xây dựng cả hai list rồi mà xây dựng cả sản phẩm thì mình nghĩ là sẽ có nhiều vấn đề à, ở đây mình có bạn là bật mích nè, bật mích anh giơ tay nè, chắc là mình sẽ mời bạn Đức lên đặt câu hỏi ha.",
+      "GOLD": "Cũng tầm đấy, cũng ít mà để lại xây dựng sản phẩm nha. Còn để mà xây dựng, em xây dựng cả harness rồi mà xây dựng cả sản phẩm thì mình nghĩ là sẽ có nhiều vấn đề à. Ở đây mình có bạn là bật mic nè, bật mic anh giơ tay nè, chắc là mình sẽ mời bạn Đức lên đặt câu hỏi ha.",
+      "RAW": "Cũng tầm đấy cũng ít mà để lại xây dựng sản phẩm nha còn để mà xây dựng em xây dựng cả hai list rồi mà xây dựng cả sản phẩm thì mình nghĩ là sẽ có nhiều vấn đề à ở đây mình có bạn là bật mích nè bật mích anh giơ tay nè chắc là mình sẽ mời bạn đức lên đặt câu hỏi ha",
+      "REPAIR": "Thật ra cũng tầm đấy, cũng ít mà để lại xây dựng sản phẩm nha, còn để mà xây dựng em xây dựng cả hai list rồi mà xây dựng cả sản phẩm thì mình nghĩ là sẽ có nhiều vấn đề à. Ở đây mình có bạn là bật mích nè, bật mích anh giơ tay nè, chắc là mình sẽ mời bạn Đức lên đặt câu hỏi.",
+      "fallback_wer": 0.1044776119402985,
+      "raw_wer": 0.05970149253731343,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.1044776119402985,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S20_S21",
+      "segment_id": "S20"
+    },
+    {
+      "FALLBACK": "A lô, em chào anh, anh nghe em nói ạ, có anh có nghe nè, ờ vâng, ờ anh cho em hỏi chút là tức là hiện tại em đang làm thì em dùng CLAU-Cốt và, và em có, ví dụ như em em cốt một mình ý thì em sẽ thường hay hay sử dụng là ví dụ là em tạo lưới Pô xong cái là em sẽ tạo bốn con bot với bốn cái rôn là một con là Pô, một con là Cốt, một con là QLQC và một con về bảo mật và sau đấy thì em sẽ phân chúng nó thành rôn và kiểu cho chúng nó con Pô sẽ làm việc chính với em và nó sẽ đi quản lý mấy con kia.",
+      "GOLD": "A lô, em chào anh. Anh nghe em nói ạ? Có anh có nghe nè. Ờ vâng. Ờ anh cho em hỏi chút là tức là hiện tại em đang làm thì em dùng cloud code và... Và em có... Ví dụ như em, em code một mình ý thì em sẽ thường hay hay sử dụng là ví dụ là em tạo repo xong cái là em sẽ tạo bốn con bot với bốn cái role là một con là PO, một con là code, một con là QLQC và một con về bảo mật và sau đấy thì em sẽ phân chúng nó thành role và kiểu cho chúng nó con PO sẽ làm việc chính với em và nó sẽ đi quản lý mấy con kia.",
+      "RAW": "A lô em chào anh anh nghe em nói ạ có anh có nghe nè ờ vâng ờ anh cho em hỏi chút là tức là hiện tại em đang làm thì em dùng clau cốt và. Và em có. Ví dụ như em em cốt một mình ý thì em sẽ thường hay hay sử dụng là ví dụ là em tạo lưới pô xong cai là em sẽ tạo bốn con bot với bốn cái rôn là một con là po một con là cốt một con là qlqc và một con về bảo mật và sau đấy thì em sẽ phân chúng nó thành rôn và kiểu cho chúng nó con po sẽ làm việc chính với em và nó sẽ đi quản lý mấy con kia",
+      "REPAIR": "A lô, em chào anh, anh nghe em nói ạ, có anh có nghe nè. Ờ vâng, ờ anh cho em hỏi chút là tức là hiện tại em đang làm thì em dùng CLAU-Cốt và. Và em có. Ví dụ như em em cốt một mình ý thì em sẽ thường hay hay sử dụng là ví dụ là em tạo lưới Pô xong cái là em sẽ tạo bốn con bot với bốn cái Rôn là một con là Pô, một con là Cốt, một con là QLQC và một con về Bảo mật và sau đấy thì em sẽ phân chúng nó thành Rôn và kiểu cho chúng nó con Pô sẽ làm việc chính với em và nó sẽ đi quản lý mấy con kia.",
+      "fallback_wer": 0.07751937984496124,
+      "raw_wer": 0.06976744186046512,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.07751937984496124,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S20_S21",
+      "segment_id": "S21"
+    },
+    {
+      "FALLBACK": "Em làm web application thì em đã có những cách để cho nó test được cái phần UI mà nó render ra chưa? Đấy là tạo thêm những cái khả năng gọi là lego của asian để nó có thể nhìn được nó có thể xem được những cái blog em đã có được một cái bộ khung về documentation rồi.",
+      "GOLD": "Ờ, em làm web applications thì em đã có những cái cách để cho nó test được cái phần UI mà nó render ra chưa? Đấy, đấy là tạo thêm những cái khả năng gọi là legible của",
+      "RAW": "Ờ em làm web applications thì em đã có những cái cách để cho nó test được cái phần ui mà nó ren ra chưa đấy đấy là tạo thêm những cái khả năng gọi là lego của",
+      "REPAIR": "Em làm web application thì em đã có những cách để cho nó test được cái phần UI mà nó render ra chưa? Đó là tạo thêm những cái khả năng gọi là Lego của Asian để nó có thể nhìn được, nó có thể xem được những cái blog. Em đã có được một cái bộ khung về documentation rồi. Em có thể suy nghĩ đến việc là các cái tool mà em có thể cấp cho nó.",
+      "fallback_wer": 0.8157894736842105,
+      "raw_wer": 0.05263157894736842,
+      "repair_unsupported_technical_terms": [
+        "documentation",
+        "tool"
+      ],
+      "repair_wer": 1.3157894736842106,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S22_S27_part2",
+      "segment_id": "S26"
+    },
+    {
+      "FALLBACK": "Em có thể suy nghĩ đến việc là các cái tool mà em có thể cấp cho nó.",
+      "GOLD": "Của agent để nó có thể nhìn được, nó có thể xem được những cái log. Em đã có được một cái bộ khung về documentation rồi. Em có thể suy nghĩ đến việc là các cái tool, các công cụ mà em có thể cấp cho nó",
+      "RAW": "Của asian để nó có thể nhìn được nó có thể xem được những cái blog em đã có được một cái bộ khung về documentation rồi. Em có thể suy nghĩ đến việc là các cái tun các công cụ mà em có thể cấp cho nó",
+      "REPAIR": "",
+      "fallback_wer": 0.625,
+      "raw_wer": 0.0625,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 1.0,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S22_S27_part2",
+      "segment_id": "S27"
+    },
+    {
+      "FALLBACK": "Còn một cái buổi liên quan đến deploys thì có lẽ là ở đây mọi người cũng sẽ deploys được. Hết thôi. Nhưng mà nó sẽ là một cái kiểu đi pờ loi khác một chút để chúng ta có một cái cái nhìn một cái view nó đa dạng hơn một chút ok. Vậy thì hẹn gặp lại các bạn ở những cái buổi tiếp theo nhé dạ nghe rồi ạ một lần nữa thì em xin cảm ơn mọi người xin mọi người một buổi tối vui vẻ dạ em cảm ơn anh chúc anh thật nhiều sức khỏe cám ơn em",
+      "GOLD": "Còn một cái buổi liên quan đến deploy thì có lẽ là ở đây mọi người cũng sẽ deploy được hết thôi. Nhưng mà nó sẽ là một cái kiểu deploy khác một chút để chúng ta có một cái cái nhìn, một cái view nó đa dạng hơn một chút, ok. Vậy thì hẹn gặp lại các bạn ở những cái buổi tiếp theo nhé. Dạ nghe rồi ạ. Một lần nữa thì em xin cảm ơn mọi người, xin mọi người một buổi tối vui vẻ. Dạ em cảm ơn anh, chúc anh thật nhiều sức khỏe. Cám ơn em.",
+      "RAW": "Còn một cái buổi liên quan đến deploys thì có lẽ là ở đây mọi người cũng sẽ deploys được. Hết thôi. Nhưng mà nó sẽ là một cái kiểu đi pờ loi khác một chút để chúng ta có một cái cái nhìn một cái view nó đa dạng hơn một chút ok. Vậy thì hẹn gặp lại các bạn ở những cái buổi. Tiếp theo nhé dạ nghe rồi ạ một lần nữa thì em xin cảm ơn mọi người xin mọi người một buổi tối vui vẻ dạ em cảm ơn anh chúc anh thật nhiều sức khỏe cám ơn em",
+      "REPAIR": "Còn một cái buổi liên quan đến deploys thì có lẽ là ở đây mọi người cũng sẽ deploys được. Hết thôi. Nhưng mà nó sẽ là một cái kiểu deploy khác một chút để chúng ta có một cái cái nhìn một cái view nó đa dạng hơn một chút ok. Vậy thì hẹn gặp lại các bạn ở những cái buổi tiếp theo nhé.",
+      "fallback_wer": 0.049019607843137254,
+      "raw_wer": 0.049019607843137254,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.37254901960784315,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S83_S88",
+      "segment_id": "S87"
+    },
+    {
+      "FALLBACK": "Nếu thấy hay thì nhớ like và đón chờ những video khác từ mình xin cảm ơn. Hơ kết thúc chương trình cám ơn mọi người nha bái bai",
+      "GOLD": "Nếu thấy hay thì nhớ like và đón chờ những video khác từ mình, xin cảm ơn. Hơ, kết thúc chương trình, cám ơn mọi người nha, bái bai.",
+      "RAW": "Nếu thấy hay thì nhớ like và đón chờ những video khác từ mình xin cảm ơn. Hơ kết thúc chương trình cám ơn mọi người nha bái bai",
+      "REPAIR": "Dạ nghe rồi ạ. Một lần nữa thì em xin cảm ơn mọi người xin mọi người một buổi tối vui vẻ. Dạ em cảm ơn anh. Chúc anh thật nhiều sức khỏe cám ơn em.",
+      "fallback_wer": 0.0,
+      "raw_wer": 0.0,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 1.1724137931034482,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S83_S88",
+      "segment_id": "S88"
+    },
+    {
+      "FALLBACK": "Ờ mình nghĩ cách hay nhất vẫn sẽ là cái cách mình có thể tham khảo xem nó hoạt động như nào. Sau đó là mình tự áp dụng vào cái của mình và thực ra thì cũng không nên quá phô cốt vào cái đấy vì cái chính là cái vũ đắc của mọi người chứ còn phô cốt vào đấy có khi là cũng mất thời gian đấy.",
+      "GOLD": "Ờ mình nghĩ cách hay nhất vẫn sẽ là cái cách ờ mình có thể tham khảo xem là nó hoạt động như nào. Sau đó là mình tự áp dụng vào cái cái của mình và thực ra thì cũng không nên quá focus vào cái đấy vì cái chính là cái product của mọi người chứ còn focus vào đấy có khi là cũng cũng mất thời gian đấy.",
+      "RAW": "Ờ mình nghĩ cách cách hay nhất vẫn sẽ là cái cách ờ mình có thể tham khảo xem là nó hoạt động như nào. Sau đó là mình tự áp dụng vào cái cái của mình và thực ra thì cũng không nên quá phô cốt vào cái đấy vì cái chính là cái vũ đắc của mọi người chứ còn phô cốt vào đấy có khi là cũng cũng mất thời gian đấy",
+      "REPAIR": "Ờ mình nghĩ cách hay nhất vẫn sẽ là cái cách mà mình có thể tham khảo xem là nó hoạt động như nào. Sau đó là mình tự áp dụng vào cái của mình và thực ra thì cũng không nên quá phô trương vào cái đấy vì cái chính là cái vũ đắc của mọi người chứ còn phô trương vào đấy có khi là cũng mất thời gian đấy.",
+      "fallback_wer": 0.14084507042253522,
+      "raw_wer": 0.09859154929577464,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.1267605633802817,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S52_S53",
+      "segment_id": "S53"
+    },
+    {
+      "FALLBACK": "Để làm gì? Ví dụ như là khi em bắt đầu cài cái bộ phim kia vào rồi thì em cũng có thể...",
+      "GOLD": "Để làm gì để. Ví dụ như là khi em bắt đầu cài cái bộ khung kia vào rồi thì em cũng có thể ấy.",
+      "RAW": "Để làm gì để. Ví dụ như là khi em bắt đầu cài cái bộ bộ khung kia vào rồi thì em cũng có thể ấy",
+      "REPAIR": "Để làm gì? Ví dụ như là khi em bắt đầu cài cái bộ phim kia vào rồi thì em cũng có thể...",
+      "fallback_wer": 0.12,
+      "raw_wer": 0.04,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.12,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S30_S30",
+      "segment_id": "S30"
+    },
+    {
+      "FALLBACK": "Mình ở trong con này của em, lúc nội em nói có những gì nhở?",
+      "GOLD": "Men ở trong con này của em, lúc nãy em nói có những gì nhở?",
+      "RAW": "Men ở trong con này của em lúc nội em nói có những gì nhở",
+      "REPAIR": "Mình ở trong con này của em, lúc nội em nói có những gì nhé.",
+      "fallback_wer": 0.13333333333333333,
+      "raw_wer": 0.06666666666666667,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.2,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S42_S47",
+      "segment_id": "S42"
+    },
+    {
+      "FALLBACK": "Con cua. Chẳng hạn đúng không? Ok cái cấu trúc này của em thì anh nghĩ em có thể thêm một con nữa ở đây nó là con",
+      "GOLD": "Con cua. Chẳng hạn đúng không? Ok, cái cấu trúc này của em thì anh nghĩ em có thể thêm một con nữa ở đây, nó là con",
+      "RAW": "Con cua. Chẳng hạn đúng không? Ok cái cấu trúc này của em thì anh nghĩ em có thể thêm một con nữa ở đây nó là con",
+      "REPAIR": "Con cube. Chẳng hạn đúng không? Ok cái cấu trúc này của em thì anh nghĩ em có thể thêm một con nữa ở đây nó là con",
+      "fallback_wer": 0.0,
+      "raw_wer": 0.0,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.03571428571428571,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S42_S47",
+      "segment_id": "S44"
+    },
+    {
+      "FALLBACK": "Reviewer pass thì có thể chuyển xuống QA, nhưng nếu reviewer không pass thì rõ ràng là lúc này lít đó sẽ phải là người đưa ra quyết định make a decision là OK cái gì nó đang thiếu cái gì đáng sai, OK cái này nó sai thì lúc đấy nó lại phải chuyển xuống tiếp cho bạn writer để bạn ý implement lại.",
+      "GOLD": "Reviewer pass thì có thể chuyển xuống QA. Nhưng nếu reviewer không pass thì rõ ràng là lúc này lead đó sẽ phải là người đưa ra quyết định make a decision là ok cái gì nó đang thiếu, cái gì đang sai. Ok, cái này nó sai thì lúc đấy nó lại phải chuyển xuống tiếp cho bạn writer để bạn ấy implementation lại.",
+      "RAW": "Reviewer pass thì có thể chuyển xuống qa nhưng nếu reviewer không pass thì rõ ràng là lúc này list đó sẽ phải là người đưa ra quyết định make a decision là ok cái gì nó đang thiếu cái gì đáng sai ok cái này nó sai thì lúc đấy nó lại phải chuyển xuống tiếp cho bạn writer để bạn ý implementation lại",
+      "REPAIR": "Reviewer pass thì có thể chuyển xuống QA, nhưng nếu reviewer không pass thì rõ ràng là lúc này lit đó sẽ phải là người đưa ra quyết định make a decision là OK cái gì nó đang thiếu cái gì đáng sai. OK cái này nó sai thì lúc đấy nó lại phải chuyển xuống tiếp cho bạn writer để bạn ý implement lại.",
+      "fallback_wer": 0.06153846153846154,
+      "raw_wer": 0.046153846153846156,
+      "repair_unsupported_technical_terms": [
+        "implement"
+      ],
+      "repair_wer": 0.06153846153846154,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S42_S47",
+      "segment_id": "S47"
+    },
+    {
+      "FALLBACK": "của mọi người thì đến lúc mà cái bạn là bạn số 3 mà làm lại tát liên quan đến cái phần A đi trẻ. Chẳng hạn thì đâu còn cái con tếch cũng như những cái quyết định mà bạn đã bạn mà không biết. Bạn bị mít những cái quyết định đấy đi rồi bởi vì không biết được cái phần đấy nó nó nên như thế nào nó mới mới là đúng thì mình nghĩ là hát sét là nên để",
+      "GOLD": "của mọi người. Thì đến lúc mà cái bạn là bạn số ba mà làm lại task liên quan đến cái phần A đi chẳng hạn thì đâu còn cái context cũng như là những cái quyết định mà bạn đã, bạn bạn mà không biết. Bạn bị miss những cái quyết định đấy đi rồi, bởi vì không biết được cái phần đấy nó nó nên như thế nào nó mới mới là đúng thì mình nghĩ là hashtag là nên để",
+      "RAW": "Của mọi người thì đến lúc mà cái bạn là bạn số ba mà làm lại tát liên quan đến cái phần a đi trẻ. Chẳng hạn thì đâu còn cái con tếch cũng như những cái quyết định mà bạn đã bạn bạn mà không biết. Bạn bị mít những cái quyết định đấy đi rồi bởi vì không biết được cái phần đấy nó nó nên như thế nào nó mới mới là đúng thì mình nghĩ là hát sét là nên để",
+      "REPAIR": "của mọi người. Thì đến lúc mà cái bạn là bạn số 3 mà làm lại tát liên quan đến cái phần A đi trẻ. Chẳng hạn thì đâu còn cái con tếch cũng như những cái quyết định mà bạn đã, bạn mà không biết. Bạn bị mít những cái quyết định đấy đi rồi bởi vì không biết được cái phần đấy nó nó nên như thế nào nó mới mới là đúng thì mình nghĩ là hát sét là nên để",
+      "fallback_wer": 0.12048192771084337,
+      "raw_wer": 0.0963855421686747,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.12048192771084337,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S57_S58",
+      "segment_id": "S58"
+    },
+    {
+      "FALLBACK": "Hơ hơ",
+      "GOLD": "Nhiều bạn mua túi trống già ăn được nhanh quá hơ hơ",
+      "RAW": "Nhiều bạn mua túi trống già ăn được ngăn quá hơ hơ",
+      "REPAIR": "Nhiều bạn mua túi trống già ăn được ngăn quá hơ hơ",
+      "fallback_wer": 0.8333333333333334,
+      "raw_wer": 0.08333333333333333,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.08333333333333333,
+      "sample_id": "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S14_S18",
+      "segment_id": "S16"
+    },
+    {
+      "FALLBACK": "Nguyễn Văn Linh đã được điều trị vai ở thời điểm này nhưng đã có thể trở lại trận đấu.",
+      "GOLD": "Potro được điều trị vai ở thời điểm này nhưng đã có thể trở lại trận đấu.",
+      "RAW": "được điều trị vai ở thời điểm này nhưng đã có thể trở lại trận đấu.",
+      "REPAIR": "Anh ấy đã được điều trị cho chấn thương vai ở thời điểm này, nhưng đã có thể trở lại thi đấu.",
+      "fallback_wer": 0.23529411764705882,
+      "raw_wer": 0.058823529411764705,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.4117647058823529,
+      "sample_id": "fleurs_001491",
+      "segment_id": "S1"
+    },
+    {
+      "FALLBACK": "Chạy cự ly trung bình là một môn thể thao tương đối rẻ, tuy nhiên hiện nay có nhiều cách hiểu sai về những thiết bị cần thiết cho việc tham gia bộ môn này.",
+      "GOLD": "Chạy cự ly trung bình là một môn thể thao tương đối rẻ. Tuy nhiên, hiện có nhiều cách hiểu sai về những thiết bị cần thiết cho việc tham gia bộ môn này.",
+      "RAW": "chạy cự ly trung bình là một môn thể thao tương đối rẻ tuy nhiên hiện có nhiều cách hiểu sai về những thiết bị cần thiết cho việc tham gia bộ môn này.",
+      "REPAIR": "Chạy cự ly trung bình là một môn thể thao tương đối rẻ, tuy nhiên hiện nay có nhiều cách hiểu sai về những thiết bị cần thiết cho việc tham gia bộ môn này.",
+      "fallback_wer": 0.029411764705882353,
+      "raw_wer": 0.0,
+      "repair_unsupported_technical_terms": [],
+      "repair_wer": 0.029411764705882353,
+      "sample_id": "fleurs_000554",
+      "segment_id": "S1"
+    }
+  ],
+  "fallback_overcorrection_count": 16,
+  "repair_overcorrection_count": 15
+}

@@ -29,7 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-OUT = ROOT / "FINAL_AI_EVIDENCE/TemplateParser_FINAL_RESULT"
+OUT = ROOT / "Finetune/TemplateParser/benchmarks/golden_v1"
 BENCH = OUT / "templateparser_benchmark_v1.jsonl"
 CONTRACT = OUT / "label_contract.json"
 

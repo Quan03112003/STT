@@ -2,7 +2,7 @@
 
 Chạy MỘT LẦN trước `modal deploy src/modal/curator_qwen.py`:
 
-    modal profile activate thangg05
+    modal profile activate concainit452005
     .venv/bin/python scripts/upload_curator_qwen_modal.py
 
 Chốt sha256 ngay trong script (giống `upload_templateparser_v5_modal.py`): adapter là thứ
@@ -19,7 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # Ứng viên Qwen HIỆN TẠI = IT85 checkpoint-22 (adapter fallback bất biến của Curator).
-ADAPTER_DIR = ROOT / "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22"
+ADAPTER_DIR = ROOT / "Finetune/_archive/curator/model/curator_stage1_it85_checkpoint22"
 VOLUME = "p034-curator-models"
 REMOTE_DIR = "/curator_stage1"
 
@@ -30,7 +30,7 @@ EXPECTED = {
 
 # Bản CŨ ("curator_stage1_full"). GIỮ LẠI trên đĩa để rollback — đổi ADAPTER_DIR/EXPECTED về
 # đây và chạy lại script là quay về model cũ. Không xoá.
-ROLLBACK_ADAPTER_DIR = ROOT / "Finetune/Curator-Final/curator-stage1-full-t4/curator_stage1_full/adapter"
+ROLLBACK_ADAPTER_DIR = ROOT / "Finetune/_archive/curator/rollback/curator_stage1_full_adapter"
 ROLLBACK_EXPECTED = {
     "adapter_model.safetensors": "27efca4d6a41246f3977f9c3efe8455c01ed7453001e1bb79063aa48c88b7f79",
     "adapter_config.json": "b22a7c5cebfb93def2d505f357dbb56e4dc3b11d05eb22ed23a258a541011181",

@@ -2,7 +2,7 @@
 
 Chạy MỘT LẦN trước `modal deploy src/modal/risk_assessor_v23.py`:
 
-    modal profile activate chirio2tien
+    modal profile activate concainit452005
     .venv/bin/python scripts/upload_risk_assessor_v23_modal.py
 
 Chốt sha256 ngay trong script (giống `upload_curator_qwen_modal.py`): adapter + heads là thứ
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-ARTIFACT_DIR = ROOT / "Finetune/curator_finetune/kaggle_risk_assessor/output_v23/risk_assessor_qwen3b"
+ARTIFACT_DIR = ROOT / "Finetune/RiskAssessor/model"
 VOLUME = "p034-risk-assessor-models"
 REMOTE_DIR = "/risk_assessor_v23"
 

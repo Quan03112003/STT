@@ -1,0 +1,63 @@
+{
+  "adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "artifact_sha256": {
+    "NOT_LOCKED.json": "97f3bd55648c566073463cf6cd1d98b08539dba733fd2f4b978863f20e1ffe3d",
+    "adapter_config.json": "bfb215faa4970e9ab9d1b39b8346bd5c9da47bed1b9fc0824228d070d0c2cbab",
+    "adapter_model.safetensors": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "base_metrics.json": "f484cab0075f3d6ef0c1ee3b1d9c156d47e67a2d1634d0abab145fe9ed94b02f",
+    "base_outputs.jsonl": "b28bccd8185da38be875e366364fe0cecf4162020580040e8a69996ab465311f",
+    "content_regressions.jsonl": "cf771eac2a555f4e2ed4e659dfd5cbe5c7342bc544a57ae05c525d40c719c0c7",
+    "final_metrics.json": "441ae8d397930a26bdf8eff28d2081677b5d89adda486f976a61b91a0382ca6e",
+    "final_outputs.jsonl": "240c1b2decb40ceaee404229fbe2dbf3f7948c3165731bf40040ea68c1290ade",
+    "final_report.json": "b3ce36d794150948d930ca224d8cf50acf93d1ab9b089dab861268a13f0869e0",
+    "it_metrics.json": "1ecb8c04063bf60d156e0856bc3fdff04b40e21c22baef8f57489b90056aa400",
+    "kaggle_script_used.py": "1b8e8954b3165983a2f45af524b22195c01597c275eb92ab71cd345839e04145",
+    "partial_report.json": "3d17795475a80a30b2baa67a210aedb0e5c7d6d39c4601ed452051fa93cd947a",
+    "trainer_state.json": "af2e680efe5960383e1a0c5ba939cb1690df413cded80feab651e3f599c112a9"
+  },
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "content_regressions": {
+    "major": 0,
+    "minor": 1,
+    "severe": 1
+  },
+  "dataset_hashes": {
+    "dev_sft.jsonl": "a4044030ce79a6226f41fd1678674fb752ee339e8dcb514e6822e83c0fe315f8",
+    "manifest.json": "a1272e0077a9b8772aca9fbcb6375bbe9eb04b547229ee0d5d6ea214c95ff38a",
+    "train_sft.jsonl": "531d32d6b386e4e5dcd0d989e79d0d2ea1558af54c39b7744aa3421451a7326e"
+  },
+  "dataset_version": "curator_train_v2_it85",
+  "generated_artifact_sha256": {
+    "training_config.json": "04c67d4cc1509274341e4cf40ada91bf357312643ed6583cb0f56c746403f805"
+  },
+  "metrics_recomputed_from_saved_outputs": true,
+  "name": "curator_stage1_it85_checkpoint22",
+  "provenance": {
+    "adapter_source": "Finetune/curator_finetune/runs/curator_stage1_it85_final_v1/full_checkpoints/checkpoint-22",
+    "evaluation_source": "Finetune/Curator-Final/curator-stage1-it85-eval-t4/curator_stage1_it85_eval",
+    "expected_sha256_verified": true,
+    "older_70_30_adapter_sha256": "27efca4d6a41246f3977f9c3efe8455c01ed7453001e1bb79063aa48c88b7f79"
+  },
+  "quality": {
+    "it_workshop": {
+      "cer": 0.10903495273686524,
+      "id_preservation": 0.9333333333333333,
+      "wer": 0.2049718574108818
+    },
+    "public": {
+      "cer": 0.07995735607675906,
+      "id_preservation": 1.0,
+      "wer": 0.12857142857142856
+    },
+    "workshop": {
+      "cer": 0.10669647393557566,
+      "id_preservation": 0.9444444444444444,
+      "recoverable_json_rate": 1.0,
+      "segment_count_preservation": 0.9444444444444444,
+      "segment_order_preservation": 0.9444444444444444,
+      "strict_json_rate": 1.0,
+      "wer": 0.19870410367170627
+    }
+  },
+  "status": "IMMUTABLE_FALLBACK"
+}

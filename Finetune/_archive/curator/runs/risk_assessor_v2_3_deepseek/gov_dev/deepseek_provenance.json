@@ -1,0 +1,16 @@
+{
+  "api_calls_made": 11,
+  "base_url": "https://api.deepseek.com",
+  "cache_file": "Finetune/curator_finetune/runs/risk_assessor_v2_3_deepseek/gov_dev/deepseek_cache.jsonl",
+  "cache_hits": 1,
+  "cache_sha256": "820150997fc96fe15c23418237a54a026a4a431dcf17ef4fa36c63f68b7b9dad",
+  "curator_prompt_sha256": "166e3dbb561c3b614c2ecc08c41da997974f61a8cc5d7459a11d3fb03959ab0b",
+  "glossary_sha256": "5c0a752d9a9facc5bb9aa4b3efa24667a054ab6287aa60b8e813af33dd71cc60",
+  "glossary_terms": 77,
+  "gold_shown_to_model": false,
+  "model": "deepseek-chat",
+  "prompt": "agents/nodes/curator.CURATOR_PROMPT (production, unmodified)",
+  "structured_output": "function_calling -> CuratedBatch",
+  "temperature": 0.0,
+  "wall_seconds": 43.99
+}

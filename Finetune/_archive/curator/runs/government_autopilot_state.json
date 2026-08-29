@@ -1,0 +1,363 @@
+{
+  "experiments": {
+    "curator_government_v1": {
+      "kernel_slug": "khiemkk/curator-government-v1-t4",
+      "status": "COMPLETE",
+      "last_poll_at": "2026-08-27T19:15:37+00:00",
+      "experiment": "curator_government_v1",
+      "kernel_version": 3,
+      "kernel_version_note": "v1 = manifest hashed a phantom control file; v2 = same ML config, technical fix only",
+      "dataset_slug": "khiemkk/curator-government-v1-input",
+      "dataset_version": "curator_government_v1_train",
+      "starting_adapter": "curator_stage1_it85_checkpoint22",
+      "fallback_sha": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+      "training_config": {
+        "base": "Qwen/Qwen2.5-7B-Instruct",
+        "max_seq_length": 2048,
+        "batch": 1,
+        "grad_accum": 16,
+        "lr": 1e-05,
+        "epochs": 1,
+        "scheduler": "constant_with_warmup",
+        "warmup_ratio": 0.03,
+        "seed": 42,
+        "packing": false,
+        "completion_only_loss": true,
+        "expected_optimizer_steps": 5
+      },
+      "token_mix": {
+        "government": 84.8959,
+        "public": 5.0362,
+        "workshop": 10.0679
+      },
+      "technical_retry_count": 2,
+      "technical_retries": [
+        {
+          "root_cause": "dataset_path/manifest",
+          "detail": "package_manifest.json hashed dataset-metadata.json, a Kaggle CLI control file never served as dataset content; cell 3 hash verification failed",
+          "fix": "exclude it from the hash manifest; new dataset version + kernel v2",
+          "counts_as_new_experiment": false
+        },
+        {
+          "root_cause": "evaluation",
+          "detail": "notebook loaded Government DEV but never evaluated it; spec S5 names DEV the primary iteration signal and S39 requires government_dev_metrics.json",
+          "fix": "added run_dev(), fallback+post-train DEV metrics, DEV in hallucination/structural audit, separate hallucination_metrics.json",
+          "counts_as_new_experiment": false,
+          "at": "2026-08-27T17:50:11+00:00"
+        }
+      ],
+      "last_error": null,
+      "decision": "REJECT_KEEP_FALLBACK",
+      "next_action": "superseded by V2",
+      "preflight_gates_passed": 20,
+      "detector_selftest_pass": true,
+      "output_path": "/Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v1/kaggle_output",
+      "output_fetch": {
+        "returncode": 0,
+        "message": "netune/runs/curator_government_v1/kaggle_output/curator_government_v1/loss_history.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v1/kaggle_output/curator_government_v1/masking_report.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v1/kaggle_output/curator_government_v1/model_selection.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v1/kaggle_output/curator_government_v1/public_metrics.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v1/kaggle_output/curator_government_v1/qualitative_examples.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v1/kaggle_output/curator_government_v1/structural_metrics.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v1/kaggle_output/curator_government_v1/training_config.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v1/kaggle_output/curator_government_v1/training_mix_manifest.json\nKernel log downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v1/kaggle_output/curator-government-v1-t4.log",
+        "files": [
+          "curator-government-v1-t4.log",
+          "curator_government_v1/_checkpoints/checkpoint-5/README.md",
+          "curator_government_v1/_checkpoints/checkpoint-5/adapter_config.json",
+          "curator_government_v1/_checkpoints/checkpoint-5/adapter_model.safetensors",
+          "curator_government_v1/_checkpoints/checkpoint-5/optimizer.pt",
+          "curator_government_v1/_checkpoints/checkpoint-5/rng_state.pth",
+          "curator_government_v1/_checkpoints/checkpoint-5/scaler.pt",
+          "curator_government_v1/_checkpoints/checkpoint-5/scheduler.pt",
+          "curator_government_v1/_checkpoints/checkpoint-5/trainer_state.json",
+          "curator_government_v1/_checkpoints/checkpoint-5/training_args.bin",
+          "curator_government_v1/adapter/README.md",
+          "curator_government_v1/adapter/adapter_config.json",
+          "curator_government_v1/adapter/adapter_model.safetensors",
+          "curator_government_v1/adapter/chat_template.jinja",
+          "curator_government_v1/adapter/tokenizer.json",
+          "curator_government_v1/adapter/tokenizer_config.json",
+          "curator_government_v1/artifact_hashes.json",
+          "curator_government_v1/content_regressions.jsonl",
+          "curator_government_v1/fallback_metrics.json",
+          "curator_government_v1/fallback_outputs.jsonl",
+          "curator_government_v1/final_report.json",
+          "curator_government_v1/final_report.txt",
+          "curator_government_v1/government_dev_metrics.json",
+          "curator_government_v1/government_dev_outputs.jsonl",
+          "curator_government_v1/government_metrics.json",
+          "curator_government_v1/government_outputs.jsonl",
+          "curator_government_v1/hallucination_metrics.json",
+          "curator_government_v1/it_metrics.json",
+          "curator_government_v1/legacy_outputs.jsonl",
+          "curator_government_v1/loss_history.json",
+          "curator_government_v1/masking_report.json",
+          "curator_government_v1/model_selection.json",
+          "curator_government_v1/public_metrics.json",
+          "curator_government_v1/qualitative_examples.json",
+          "curator_government_v1/structural_metrics.json",
+          "curator_government_v1/training_config.json",
+          "curator_government_v1/training_mix_manifest.json"
+        ],
+        "file_count": 37
+      },
+      "terminal_at": "2026-08-27T19:15:37+00:00",
+      "decision_basis": "fails S15 hard gates; worse than fallback on every Government safety axis",
+      "rescored_after_detector_fix": true,
+      "key_metrics": {
+        "government_primary": {
+          "fallback": 0.0959,
+          "new": 0.0955,
+          "struct_fallback": 0.8666666666666667,
+          "struct_new": 0.8,
+          "severe_fallback": 7,
+          "severe_new": 8
+        },
+        "government_dev": {
+          "fallback": 0.0574,
+          "new": 0.0587,
+          "struct_fallback": 1.0,
+          "struct_new": 0.9166666666666666,
+          "severe_fallback": 2,
+          "severe_new": 4
+        },
+        "legacy": {
+          "fallback": 0.1045,
+          "new": 0.1113,
+          "struct_fallback": 0.9736842105263158,
+          "struct_new": 0.9736842105263158,
+          "severe_fallback": 9,
+          "severe_new": 9
+        }
+      },
+      "adapter_sha": "16e1cd989f8383d93e0503b5ada11904d176bd14b87d8dcceb4a0ab89545747b"
+    },
+    "curator_government_v2": {
+      "experiment": "curator_government_v2",
+      "kernel_slug": "khiemkk/curator-government-v2-t4",
+      "kernel_version": 1,
+      "status": "COMPLETE",
+      "dataset_slug": "khiemkk/curator-government-v2-input",
+      "dataset_version": "curator_government_v2_train",
+      "starting_adapter": "curator_stage1_it85_checkpoint22 (NOT V1 - lineage isolated per S2)",
+      "fallback_sha": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+      "changes_vs_v1": [
+        "S24 dataset repair: dropped 16/285 TRAIN pairs whose GOLD supplied a NUMBER/PERCENT/CODE absent from its own RAW (unsupported figures in TRAIN 21 -> 0)",
+        "epochs 1 -> 2 (V1 took only 5 optimizer steps; loss 0.2545 -> 0.2364, deltas at single-example resolution)"
+      ],
+      "unchanged_vs_v1": [
+        "base",
+        "starting adapter",
+        "lr 1e-5",
+        "max_seq_length 2048",
+        "batch 1",
+        "grad_accum 16",
+        "scheduler",
+        "seed 42",
+        "token mix ~85/10/5"
+      ],
+      "training_config": {
+        "lr": 1e-05,
+        "epochs": 2,
+        "expected_optimizer_steps": 10,
+        "batch": 1,
+        "grad_accum": 16,
+        "max_seq_length": 2048,
+        "seed": 42
+      },
+      "technical_retry_count": 0,
+      "decision": "REJECT_KEEP_FALLBACK",
+      "started_at": "2026-08-27T19:28:37+00:00",
+      "last_poll_at": "2026-08-27T20:43:55+00:00",
+      "output_path": "/Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v2/kaggle_output",
+      "output_fetch": {
+        "returncode": 0,
+        "message": "netune/runs/curator_government_v2/kaggle_output/curator_government_v2/loss_history.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v2/kaggle_output/curator_government_v2/masking_report.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v2/kaggle_output/curator_government_v2/model_selection.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v2/kaggle_output/curator_government_v2/public_metrics.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v2/kaggle_output/curator_government_v2/qualitative_examples.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v2/kaggle_output/curator_government_v2/structural_metrics.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v2/kaggle_output/curator_government_v2/training_config.json\nOutput file downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v2/kaggle_output/curator_government_v2/training_mix_manifest.json\nKernel log downloaded to /Users/hunggoodboy/Documents/P-034/P-034/Finetune/curator_finetune/runs/curator_government_v2/kaggle_output/curator-government-v2-t4.log",
+        "files": [
+          "curator-government-v2-t4.log",
+          "curator_government_v2/_checkpoints/checkpoint-10/README.md",
+          "curator_government_v2/_checkpoints/checkpoint-10/adapter_config.json",
+          "curator_government_v2/_checkpoints/checkpoint-10/adapter_model.safetensors",
+          "curator_government_v2/_checkpoints/checkpoint-10/optimizer.pt",
+          "curator_government_v2/_checkpoints/checkpoint-10/rng_state.pth",
+          "curator_government_v2/_checkpoints/checkpoint-10/scaler.pt",
+          "curator_government_v2/_checkpoints/checkpoint-10/scheduler.pt",
+          "curator_government_v2/_checkpoints/checkpoint-10/trainer_state.json",
+          "curator_government_v2/_checkpoints/checkpoint-10/training_args.bin",
+          "curator_government_v2/adapter/README.md",
+          "curator_government_v2/adapter/adapter_config.json",
+          "curator_government_v2/adapter/adapter_model.safetensors",
+          "curator_government_v2/adapter/chat_template.jinja",
+          "curator_government_v2/adapter/tokenizer.json",
+          "curator_government_v2/adapter/tokenizer_config.json",
+          "curator_government_v2/artifact_hashes.json",
+          "curator_government_v2/content_regressions.jsonl",
+          "curator_government_v2/fallback_metrics.json",
+          "curator_government_v2/fallback_outputs.jsonl",
+          "curator_government_v2/final_report.json",
+          "curator_government_v2/final_report.txt",
+          "curator_government_v2/government_dev_metrics.json",
+          "curator_government_v2/government_dev_outputs.jsonl",
+          "curator_government_v2/government_metrics.json",
+          "curator_government_v2/government_outputs.jsonl",
+          "curator_government_v2/hallucination_metrics.json",
+          "curator_government_v2/it_metrics.json",
+          "curator_government_v2/legacy_outputs.jsonl",
+          "curator_government_v2/loss_history.json",
+          "curator_government_v2/masking_report.json",
+          "curator_government_v2/model_selection.json",
+          "curator_government_v2/public_metrics.json",
+          "curator_government_v2/qualitative_examples.json",
+          "curator_government_v2/structural_metrics.json",
+          "curator_government_v2/training_config.json",
+          "curator_government_v2/training_mix_manifest.json"
+        ],
+        "file_count": 37
+      },
+      "terminal_at": "2026-08-27T20:43:55+00:00",
+      "adapter_sha": "76d473d459b478887e4bb40be164d70d483aa30ae5d13fe0ae4e932344fde7ef",
+      "key_metrics": {
+        "government_primary": {
+          "fallback": 0.0959,
+          "new": 0.1082,
+          "struct_new": 0.8666666666666667,
+          "severe_new": 7
+        },
+        "government_dev": {
+          "fallback": 0.0574,
+          "new": 0.0581,
+          "struct_new": 1.0,
+          "severe_new": 5
+        },
+        "legacy": {
+          "fallback": 0.1045,
+          "new": 0.1134,
+          "struct_new": 1.0,
+          "severe_new": 8
+        }
+      },
+      "dataset_repair_effect": "structure restored to fallback level; WER degraded +0.0123",
+      "next_action": "none - autopilot stopped"
+    }
+  },
+  "poll_log": [
+    {
+      "at": "2026-08-27T17:46:08+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T17:46:37+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T17:50:19+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T17:55:21+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T18:05:23+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T18:15:25+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T18:25:26+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T18:35:28+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T18:45:31+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T18:55:33+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T19:05:36+00:00",
+      "experiment": "curator_government_v1",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T19:15:37+00:00",
+      "experiment": "curator_government_v1",
+      "status": "COMPLETE"
+    },
+    {
+      "at": "2026-08-27T19:28:39+00:00",
+      "experiment": "curator_government_v2",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T19:33:41+00:00",
+      "experiment": "curator_government_v2",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T19:43:43+00:00",
+      "experiment": "curator_government_v2",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T19:53:46+00:00",
+      "experiment": "curator_government_v2",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T20:03:48+00:00",
+      "experiment": "curator_government_v2",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T20:13:50+00:00",
+      "experiment": "curator_government_v2",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T20:23:51+00:00",
+      "experiment": "curator_government_v2",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T20:33:53+00:00",
+      "experiment": "curator_government_v2",
+      "status": "RUNNING"
+    },
+    {
+      "at": "2026-08-27T20:43:55+00:00",
+      "experiment": "curator_government_v2",
+      "status": "COMPLETE"
+    }
+  ],
+  "autopilot": {
+    "started_at": "2026-08-27T17:46:27+00:00",
+    "max_experiments": 3,
+    "fallback_sha": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "forbidden_repair_v1_sha": "9efed74e8376493bf48eb53cba2d376ffa0528c955e9f46cfae31f43ef402574",
+    "lineage_rule": "every experiment starts from checkpoint-22, never from a previous V",
+    "benchmark_immutable": true,
+    "current_experiment": null,
+    "experiments_used": 2,
+    "finished_at": "2026-08-27T20:47:39+00:00",
+    "experiments_authorized": 3,
+    "v3_run": false,
+    "v3_skip_reason": "S20/S21: V3 requires a safely-underfit candidate with gates green and DEV still benefiting. Benchmark WER moved monotonically worse with more training (1ep -0.0004, 2ep +0.0123), DEV never improved, and the loss trace shows no downward trend. More epochs were contraindicated.",
+    "final_decision": "REJECT_KEEP_FALLBACK",
+    "best_model": "curator_stage1_it85_checkpoint22",
+    "best_model_sha": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+    "final_report": "Finetune/curator_finetune/runs/GOVERNMENT_AUTOPILOT_FINAL_REPORT.md"
+  }
+}

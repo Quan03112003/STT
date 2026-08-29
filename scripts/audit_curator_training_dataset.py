@@ -21,10 +21,10 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_WORKSHOP = (
-    REPO_ROOT / "curator_finetune/data/curator_workshop_filtered_v1/train_candidates_green.jsonl"
+    REPO_ROOT / "Finetune/_shared/corpus/curator_workshop_filtered_v1/train_candidates_green.jsonl"
 )
-DEFAULT_PUBLIC = REPO_ROOT / "curator_finetune/data/public_v1"
-DEFAULT_OUTPUT = REPO_ROOT / "curator_finetune/data/audit_v1"
+DEFAULT_PUBLIC = REPO_ROOT / "Finetune/_shared/corpus/public_v1"
+DEFAULT_OUTPUT = REPO_ROOT / "Finetune/_shared/corpus/audit_v1"
 GLOSSARY = REPO_ROOT / "data/glossary.txt"
 TECH_TERMS = REPO_ROOT / "data/tech_terms.txt"
 

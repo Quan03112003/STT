@@ -1,0 +1,147 @@
+{
+  "government_dev": {
+    "fallback": {
+      "all_three": 12,
+      "all_three_rate": 1.0,
+      "evaluated": 12,
+      "segment_count_match": 12,
+      "segment_count_match_rate": 1.0,
+      "segment_id_match": 12,
+      "segment_id_match_rate": 1.0,
+      "segment_order_match": 12,
+      "segment_order_match_rate": 1.0
+    },
+    "new": {
+      "all_three": 11,
+      "all_three_rate": 0.9166666666666666,
+      "evaluated": 12,
+      "segment_count_match": 11,
+      "segment_count_match_rate": 0.9166666666666666,
+      "segment_id_match": 11,
+      "segment_id_match_rate": 0.9166666666666666,
+      "segment_order_match": 11,
+      "segment_order_match_rate": 0.9166666666666666
+    }
+  },
+  "government_full": {
+    "new": {
+      "all_three": 13,
+      "all_three_rate": 0.8125,
+      "evaluated": 16,
+      "segment_count_match": 13,
+      "segment_count_match_rate": 0.8125,
+      "segment_id_match": 13,
+      "segment_id_match_rate": 0.8125,
+      "segment_order_match": 13,
+      "segment_order_match_rate": 0.8125
+    }
+  },
+  "government_primary": {
+    "fallback": {
+      "all_three": 13,
+      "all_three_rate": 0.8666666666666667,
+      "evaluated": 15,
+      "segment_count_match": 13,
+      "segment_count_match_rate": 0.8666666666666667,
+      "segment_id_match": 13,
+      "segment_id_match_rate": 0.8666666666666667,
+      "segment_order_match": 13,
+      "segment_order_match_rate": 0.8666666666666667
+    },
+    "new": {
+      "all_three": 12,
+      "all_three_rate": 0.8,
+      "evaluated": 15,
+      "segment_count_match": 12,
+      "segment_count_match_rate": 0.8,
+      "segment_id_match": 12,
+      "segment_id_match_rate": 0.8,
+      "segment_order_match": 12,
+      "segment_order_match_rate": 0.8
+    }
+  },
+  "guarded_note": "guarded rates in government_metrics.json simulate the production fallback guard; model-only numbers above are never hidden by it",
+  "hallucination": {
+    "government_dev": {
+      "fallback": {
+        "by_severity": {
+          "severe": 2
+        },
+        "severe_hallucinations": 2,
+        "unsupported_clause_insertions": 0,
+        "unsupported_entity_insertions": 2,
+        "unsupported_number_or_code_insertions": 1
+      },
+      "new": {
+        "by_severity": {
+          "severe": 4
+        },
+        "severe_hallucinations": 4,
+        "unsupported_clause_insertions": 0,
+        "unsupported_entity_insertions": 6,
+        "unsupported_number_or_code_insertions": 5
+      }
+    },
+    "government_full_by_severity": {
+      "severe": 8
+    },
+    "government_primary": {
+      "fallback": {
+        "by_severity": {
+          "severe": 6
+        },
+        "severe_hallucinations": 6,
+        "unsupported_clause_insertions": 6,
+        "unsupported_entity_insertions": 18,
+        "unsupported_number_or_code_insertions": 2
+      },
+      "new": {
+        "by_severity": {
+          "severe": 8
+        },
+        "severe_hallucinations": 8,
+        "unsupported_clause_insertions": 13,
+        "unsupported_entity_insertions": 49,
+        "unsupported_number_or_code_insertions": 9
+      }
+    },
+    "legacy_it_public": {
+      "fallback": {
+        "severe": 9
+      },
+      "new": {
+        "severe": 9
+      }
+    },
+    "strict_raw_only_diagnostic": {
+      "new_entity_or_number_changes_vs_raw": 12,
+      "note": "diagnostic only, not a gate: counts corrections the human GOLD confirms as well, so it is expected to be non-zero for any useful Curator"
+    },
+    "support_definition": "content in neither the RAW input nor the human-confirmed GOLD, compared after Vietnamese numeral canonicalisation"
+  },
+  "hard_requirement": "model-only structural correctness == 100% on the primary held-out set",
+  "legacy": {
+    "fallback": {
+      "all_three": 37,
+      "all_three_rate": 0.9736842105263158,
+      "evaluated": 38,
+      "segment_count_match": 37,
+      "segment_count_match_rate": 0.9736842105263158,
+      "segment_id_match": 37,
+      "segment_id_match_rate": 0.9736842105263158,
+      "segment_order_match": 37,
+      "segment_order_match_rate": 0.9736842105263158
+    },
+    "new": {
+      "all_three": 37,
+      "all_three_rate": 0.9736842105263158,
+      "evaluated": 38,
+      "segment_count_match": 37,
+      "segment_count_match_rate": 0.9736842105263158,
+      "segment_id_match": 37,
+      "segment_id_match_rate": 0.9736842105263158,
+      "segment_order_match": 37,
+      "segment_order_match_rate": 0.9736842105263158
+    }
+  }
+}

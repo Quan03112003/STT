@@ -1,0 +1,32 @@
+{
+  "assistant_only_loss": true,
+  "base_model": "Qwen/Qwen2.5-7B-Instruct",
+  "base_revision": null,
+  "batch_size": 1,
+  "compute_dtype": "fp16",
+  "dataset_version": "curator_train_v2_it85",
+  "effective_batch": 16,
+  "epochs": 1,
+  "expected_steps": 22,
+  "gradient_accumulation_steps": 16,
+  "learning_rate": 0.0001,
+  "lora": {
+    "alpha": 32,
+    "dropout": 0.05,
+    "r": 16,
+    "targets": [
+      "q_proj",
+      "k_proj",
+      "v_proj",
+      "o_proj"
+    ]
+  },
+  "max_seq_length": 2048,
+  "packing": false,
+  "provenance": {
+    "note": "The original run OOMed during post-training Trainer.evaluate() before its planned training_config.json write. This file is reconstructed verbatim from the training_config object in kaggle_script_used.py and cross-checked against checkpoint-22 trainer_state.json and the final evaluation NOT_LOCKED.json.",
+    "status": "RECONSTRUCTED_FROM_ASSOCIATED_IT85_RUN"
+  },
+  "quantization": "4-bit NF4 double quantization",
+  "seed": 42
+}

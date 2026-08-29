@@ -1,0 +1,140 @@
+[
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "fleurs_000099",
+    "supervised_tokens": 52,
+    "total_tokens": 236
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "fleurs_000739",
+    "supervised_tokens": 59,
+    "total_tokens": 240
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "fleurs_000950",
+    "supervised_tokens": 65,
+    "total_tokens": 252
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_536cee95-011f-4fae-8310-09276c987e25_B4_S83_S85_part1",
+    "supervised_tokens": 241,
+    "total_tokens": 614
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "fleurs_000220",
+    "supervised_tokens": 57,
+    "total_tokens": 235
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_178b2e81-53f0-496c-b3ea-ec189c09bd4b_B2_S28_S28",
+    "supervised_tokens": 70,
+    "total_tokens": 263
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "fleurs_000004",
+    "supervised_tokens": 36,
+    "total_tokens": 195
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_b374f2d2-b1cc-4662-9c13-193ed43a6f66_B1_S6_S10_part2_part2",
+    "supervised_tokens": 431,
+    "total_tokens": 981
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_317c3675-8a87-42be-8b9c-513f9ad3530a_B3_S23_S28_part2",
+    "supervised_tokens": 200,
+    "total_tokens": 518
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "fleurs_000558",
+    "supervised_tokens": 77,
+    "total_tokens": 277
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_1bff1edc-2d31-4ebc-a2df-e340ffea660c_B2_S24_S25_part2",
+    "supervised_tokens": 489,
+    "total_tokens": 1120
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_317c3675-8a87-42be-8b9c-513f9ad3530a_B2_S10_S10",
+    "supervised_tokens": 749,
+    "total_tokens": 1593
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_317c3675-8a87-42be-8b9c-513f9ad3530a_B3_S19_S21_part2_part1",
+    "supervised_tokens": 448,
+    "total_tokens": 1033
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_317c3675-8a87-42be-8b9c-513f9ad3530a_B4_S35_S35",
+    "supervised_tokens": 609,
+    "total_tokens": 1347
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_317c3675-8a87-42be-8b9c-513f9ad3530a_B4_S36_S36",
+    "supervised_tokens": 452,
+    "total_tokens": 1027
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_3734e973-9f1c-4b52-a3a6-0c7f0a80828d_B4_S97_S98_part1",
+    "supervised_tokens": 509,
+    "total_tokens": 1099
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_97ab3777-560c-47bc-a7ae-de4e819dcfbd_B2_S33_S33",
+    "supervised_tokens": 885,
+    "total_tokens": 1925
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_97ab3777-560c-47bc-a7ae-de4e819dcfbd_B3_S34_S36_part1",
+    "supervised_tokens": 607,
+    "total_tokens": 1338
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_97ab3777-560c-47bc-a7ae-de4e819dcfbd_B4_S50_S51_part1",
+    "supervised_tokens": 615,
+    "total_tokens": 1340
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_bc9632d8-d0c8-4c03-9404-bfba43b45994_B4_S77_S84_part2_part1_part2",
+    "supervised_tokens": 471,
+    "total_tokens": 1051
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_c406c935-1be8-424d-b091-dd884378a264_B1_S15_S15",
+    "supervised_tokens": 740,
+    "total_tokens": 1598
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_c406c935-1be8-424d-b091-dd884378a264_B1_S9_S10_part2",
+    "supervised_tokens": 603,
+    "total_tokens": 1326
+  },
+  {
+    "prompt_supervised_tokens": 0,
+    "sample_id": "workshop_c406c935-1be8-424d-b091-dd884378a264_B3_S43_S43",
+    "supervised_tokens": 605,
+    "total_tokens": 1342
+  }
+]

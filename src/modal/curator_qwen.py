@@ -2,7 +2,7 @@
 
 Deploy:
 
-    modal profile activate thangg05
+    modal profile activate concainit452005
     .venv/bin/python scripts/upload_curator_qwen_modal.py     # một lần
     modal deploy src/modal/curator_qwen.py
 
@@ -32,13 +32,13 @@ ADAPTER_PATH = MODEL_ROOT / "adapter_model.safetensors"
 # fallback). Pinned by hash, verified at container start, fail-fast on mismatch: silently
 # serving a different adapter is how a rejected experiment reaches production unnoticed.
 ADAPTER_SHA256 = "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8"
-ADAPTER_SOURCE = "Finetune/curator_finetune/runs/fallbacks/curator_stage1_it85_checkpoint22"
+ADAPTER_SOURCE = "Finetune/_archive/curator/model/curator_stage1_it85_checkpoint22"
 
-# Previous candidate ("curator_stage1_full", Finetune/Curator-Final/curator-stage1-full-t4).
+# Previous candidate ("curator_stage1_full", Finetune/_archive/curator/rollback).
 # KEPT ON DISK for rollback - swap this value into ADAPTER_SHA256 and re-upload to revert.
 # Not deleted, but no longer the served model.
 ROLLBACK_ADAPTER_SHA256 = "27efca4d6a41246f3977f9c3efe8455c01ed7453001e1bb79063aa48c88b7f79"
-ROLLBACK_ADAPTER_SOURCE = "Finetune/Curator-Final/curator-stage1-full-t4/curator_stage1_full/adapter"
+ROLLBACK_ADAPTER_SOURCE = "Finetune/_archive/curator/rollback/curator_stage1_full_adapter"
 
 # Adapters that must NEVER be served: rejected or superseded experiments. Checked explicitly
 # so a wrong `modal volume put` fails loudly instead of quietly changing model behaviour.

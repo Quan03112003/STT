@@ -1,0 +1,19 @@
+{
+  "dataset_version": "curator_train_v2_it85",
+  "smoke_pass": true,
+  "smoke_steps": 10,
+  "smoke_initial_loss": 0.49204930663108826,
+  "smoke_final_loss": 0.3628842234611511,
+  "smoke_min_loss": 0.36287474632263184,
+  "full_training_started": true,
+  "full_training_completed": true,
+  "full_steps": 22,
+  "full_epochs": 1,
+  "full_initial_loss": 0.49204930663108826,
+  "full_final_loss": 0.4729052186012268,
+  "full_min_loss": 0.31077301502227783,
+  "failure": "CUDA OOM during post-training eval-loss forward pass",
+  "adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "adapter_config_sha256": "bfb215faa4970e9ab9d1b39b8346bd5c9da47bed1b9fc0824228d070d0c2cbab",
+  "trainer_state_sha256": "af2e680efe5960383e1a0c5ba939cb1690df413cded80feab651e3f599c112a9"
+}

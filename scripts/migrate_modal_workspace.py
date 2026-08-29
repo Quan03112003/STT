@@ -1,7 +1,7 @@
 """Chuyển toàn bộ app Modal của P-034 sang một workspace khác.
 
     modal token set --token-id ... --token-secret ... --profile=<ten>   # BẠN tự chạy
-    .venv/bin/python scripts/migrate_modal_workspace.py --profile chirio2tien
+    .venv/bin/python scripts/migrate_modal_workspace.py --profile concainit452005
 
 VÌ SAO PHẢI UPLOAD ADAPTER TRƯỚC KHI DEPLOY: `p034-curator-qwen` và
 `p034-templateparser-v5` đọc LoRA adapter từ Modal Volume, mà Volume KHÔNG đi theo app —

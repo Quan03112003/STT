@@ -1,0 +1,58 @@
+{
+  "government_dev": {
+    "fallback": {
+      "by_severity": {
+        "severe": 2
+      },
+      "severe_hallucinations": 2,
+      "unsupported_clause_insertions": 0,
+      "unsupported_entity_insertions": 2,
+      "unsupported_number_or_code_insertions": 1
+    },
+    "new": {
+      "by_severity": {
+        "severe": 4
+      },
+      "severe_hallucinations": 4,
+      "unsupported_clause_insertions": 0,
+      "unsupported_entity_insertions": 6,
+      "unsupported_number_or_code_insertions": 5
+    }
+  },
+  "government_full_by_severity": {
+    "severe": 8
+  },
+  "government_primary": {
+    "fallback": {
+      "by_severity": {
+        "severe": 6
+      },
+      "severe_hallucinations": 6,
+      "unsupported_clause_insertions": 6,
+      "unsupported_entity_insertions": 18,
+      "unsupported_number_or_code_insertions": 2
+    },
+    "new": {
+      "by_severity": {
+        "severe": 8
+      },
+      "severe_hallucinations": 8,
+      "unsupported_clause_insertions": 13,
+      "unsupported_entity_insertions": 49,
+      "unsupported_number_or_code_insertions": 9
+    }
+  },
+  "legacy_it_public": {
+    "fallback": {
+      "severe": 9
+    },
+    "new": {
+      "severe": 9
+    }
+  },
+  "strict_raw_only_diagnostic": {
+    "new_entity_or_number_changes_vs_raw": 12,
+    "note": "diagnostic only, not a gate: counts corrections the human GOLD confirms as well, so it is expected to be non-zero for any useful Curator"
+  },
+  "support_definition": "content in neither the RAW input nor the human-confirmed GOLD, compared after Vietnamese numeral canonicalisation"
+}

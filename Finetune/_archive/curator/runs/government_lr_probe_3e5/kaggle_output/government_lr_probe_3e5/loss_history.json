@@ -1,0 +1,82 @@
+[
+  {
+    "gpu_allocated_gb": 2.3955368995666504,
+    "gpu_reserved_gb": 4.55078125,
+    "grad_norm": 0.16573800146579742,
+    "learning_rate": 0.0,
+    "loss": 0.21603801846504211,
+    "step": 1
+  },
+  {
+    "gpu_allocated_gb": 2.3955326080322266,
+    "gpu_reserved_gb": 5.607421875,
+    "grad_norm": 0.17896300554275513,
+    "learning_rate": 3e-05,
+    "loss": 0.27034783363342285,
+    "step": 2
+  },
+  {
+    "gpu_allocated_gb": 2.395486831665039,
+    "gpu_reserved_gb": 5.607421875,
+    "grad_norm": 0.23061774671077728,
+    "learning_rate": 3e-05,
+    "loss": 0.29900500178337097,
+    "step": 3
+  },
+  {
+    "gpu_allocated_gb": 2.3954954147338867,
+    "gpu_reserved_gb": 5.607421875,
+    "grad_norm": 0.1724819391965866,
+    "learning_rate": 3e-05,
+    "loss": 0.23404338955879211,
+    "step": 4
+  },
+  {
+    "gpu_allocated_gb": 2.395376682281494,
+    "gpu_reserved_gb": 5.607421875,
+    "grad_norm": 0.1691516488790512,
+    "learning_rate": 3e-05,
+    "loss": 0.1632055789232254,
+    "step": 5
+  },
+  {
+    "gpu_allocated_gb": 2.3955111503601074,
+    "gpu_reserved_gb": 5.607421875,
+    "grad_norm": 0.16565580666065216,
+    "learning_rate": 3e-05,
+    "loss": 0.26644203066825867,
+    "step": 6
+  },
+  {
+    "gpu_allocated_gb": 2.3955025672912598,
+    "gpu_reserved_gb": 5.607421875,
+    "grad_norm": 0.16098473966121674,
+    "learning_rate": 3e-05,
+    "loss": 0.22144851088523865,
+    "step": 7
+  },
+  {
+    "gpu_allocated_gb": 2.395479679107666,
+    "gpu_reserved_gb": 5.607421875,
+    "grad_norm": 0.16288866102695465,
+    "learning_rate": 3e-05,
+    "loss": 0.21231460571289062,
+    "step": 8
+  },
+  {
+    "gpu_allocated_gb": 2.3955626487731934,
+    "gpu_reserved_gb": 5.607421875,
+    "grad_norm": 0.1333189755678177,
+    "learning_rate": 3e-05,
+    "loss": 0.2253735214471817,
+    "step": 9
+  },
+  {
+    "gpu_allocated_gb": 2.3953723907470703,
+    "gpu_reserved_gb": 5.607421875,
+    "grad_norm": 0.2435489445924759,
+    "learning_rate": 3e-05,
+    "loss": 0.22218269109725952,
+    "step": 10
+  }
+]

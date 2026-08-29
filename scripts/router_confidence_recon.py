@@ -14,8 +14,8 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-RAW = ROOT / "Finetune/curator_finetune/data/government_v1/phowhisper_raw_v2/raw_segments.jsonl"
-CANON = ROOT / "Finetune/curator_finetune/data/curator_government_v2_train"
+RAW = ROOT / "Finetune/_shared/corpus/government_v1/phowhisper_raw_v2/raw_segments.jsonl"
+CANON = ROOT / "Finetune/_shared/corpus/curator_government_v2_train"
 
 
 def _raw_index() -> dict[str, list[dict]]:

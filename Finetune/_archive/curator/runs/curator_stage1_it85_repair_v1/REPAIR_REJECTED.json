@@ -1,0 +1,12 @@
+{
+  "fallback_adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "reasons": [
+    "severe_content_regression_zero",
+    "model_only_workshop_id_preservation_100",
+    "model_only_workshop_segment_count_100",
+    "model_only_workshop_order_100"
+  ],
+  "repair_adapter_sha256": "9efed74e8376493bf48eb53cba2d376ffa0528c955e9f46cfae31f43ef402574",
+  "selected_model": "FALLBACK",
+  "status": "REPAIR_REJECTED"
+}

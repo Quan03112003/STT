@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 PREP = Path("/Users/hunggoodboy/Documents/qwen_v5_prep_v3_web_augmented")
 GOLD = PREP / "TemplateParser_Golden_V5_FINAL.csv"
-OUT = ROOT / "FINAL_AI_EVIDENCE/TemplateParser_FINAL_RESULT"
+OUT = ROOT / "Finetune/TemplateParser/benchmarks/golden_v1"
 
 
 def sha(p: Path) -> str:

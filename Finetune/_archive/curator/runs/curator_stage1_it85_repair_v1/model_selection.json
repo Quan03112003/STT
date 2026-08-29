@@ -1,0 +1,59 @@
+{
+  "LOCKED_STAGE1": false,
+  "SELECTED_MODEL": "FALLBACK",
+  "decision_a_path_a": true,
+  "decision_a_path_b": true,
+  "decision_a_safety_conditions": {
+    "genuine_quality_improvement": true,
+    "it_samples_improved_gt_regressed": true,
+    "model_only_workshop_id_preservation_100": false,
+    "model_only_workshop_order_100": false,
+    "model_only_workshop_segment_count_100": false,
+    "public_wer_delta_le_002": true,
+    "severe_content_regression_zero": false,
+    "workshop_recoverable_json_100": true,
+    "workshop_strict_json_100": true
+  },
+  "decision_b_lock_conditions": {
+    "it_wer_better_than_fallback": false,
+    "model_only_workshop_id_preservation_100": false,
+    "model_only_workshop_segment_count_100": false,
+    "public_not_catastrophic": true,
+    "recoverable_json_100": true,
+    "selected_workshop_wer_le_raw": false,
+    "severe_content_regressions_zero": false,
+    "strict_json_100": true,
+    "tech_term_recovery_better_than_fallback": false
+  },
+  "fallback_adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "it_samples": {
+    "improved": [
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S14_S18",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S20_S21",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S22_S27_part1",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S22_S27_part2",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S42_S47",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S57_S58",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S60_S65",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S76_S82",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S83_S88"
+    ],
+    "regressed": [
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S7_S9",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B3_S67_S68",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B4_S72_S73"
+    ],
+    "unchanged": [
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S11_S11",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B1_S1_S1",
+      "workshop_c61766f6-4b23-4784-a8c8-5b0881cfcbe1_B2_S37_S38"
+    ]
+  },
+  "repair_adapter_sha256": "9efed74e8376493bf48eb53cba2d376ffa0528c955e9f46cfae31f43ef402574",
+  "why": [
+    "failed: severe_content_regression_zero",
+    "failed: model_only_workshop_id_preservation_100",
+    "failed: model_only_workshop_segment_count_100",
+    "failed: model_only_workshop_order_100"
+  ]
+}

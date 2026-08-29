@@ -1,0 +1,43 @@
+{
+  "model": "Risk Assessor V2.3",
+  "role": "Cham P(Need-Curator) cho tung doan STT; >= nguong moi goi DeepSeek Curator",
+  "status": "ACTIVE",
+  "base_model": "Qwen/Qwen2.5-3B-Instruct",
+  "selected_version": "risk_assessor_v2_3 (khiemkk/risk-assessor-qwen3b-v23 v1)",
+  "finetune_method": "QLoRA 4-bit, r=16, max_len=384, 3 epoch, 6 dau phan loai da nhiem; dau san xuat la `need_curator` (loss weight 2.0)",
+  "artifacts": {
+    "lora/adapter_model.safetensors": "039182071b7373a2d7abb133c6ffea533bf2d10c841aa83691003a13bb2b43d3",
+    "lora/adapter_config.json": "3612ac4a96da0fbce00f675a8c48ed960f78399133d6d6fb139e7be21c181c37",
+    "heads.pt": "fc184deeecdffdaf2d6ceb341ef1aeeee16c9756863fa6fca9123bc2532ba69c",
+    "tokenizer/tokenizer.json": "eebd9c029073eb5ba19362dbf135000e52b3b3a51cc873df3b5c8f1b7640070e",
+    "tokenizer/tokenizer_config.json": "d9bf1d78a80bad5eb65b83c2608910e3be00a9d3250c8153a5a393ad1257e1d6",
+    "tokenizer/chat_template.jinja": "cd8e9439f0570856fd70470bf8889ebd8b5d1107207f67a5efb46e342330527f"
+  },
+  "frozen_threshold": {
+    "value": 0.29,
+    "artifact": "Finetune/RiskAssessor/configs/frozen_threshold.json",
+    "sha256": "0c81b036ff8c83f2593619701b5feeed986fb68b2e8cf498c32b5de118e8a3fd",
+    "rule": "call_rate thap nhat voi quality_retained >= 0.95",
+    "selection_set_n": 281
+  },
+  "training_config": "Finetune/RiskAssessor/configs/train_config.json",
+  "datasets": {
+    "train": "Finetune/_shared/corpus/risk_assessor_v2_3/train.jsonl (gitignored)",
+    "dev": "Finetune/_shared/corpus/risk_assessor_v2_3/dev.jsonl (gitignored)",
+    "eval_government": "Finetune/RiskAssessor/datasets/eval/government_benchmark_v1.jsonl",
+    "eval_govbench_77": "Finetune/RiskAssessor/datasets/eval/gov_benchmark_77.jsonl",
+    "label_package_v2": "Finetune/RiskAssessor/datasets/train/risk_assessor_v2/"
+  },
+  "benchmark": "Finetune/RiskAssessor/benchmarks/router_v23/",
+  "deployment": {
+    "platform": "Modal",
+    "workspace": "concainit452005",
+    "environment": "main",
+    "app": "p034-risk-assessor-v23",
+    "class": "RiskAssessorV23",
+    "gpu": "L4",
+    "weights_location": "Modal Volume p034-risk-assessor-models:/risk_assessor_v23"
+  },
+  "production_caller": "src/services/risk_assessor_router.py + src/services/modal_risk_assessor.py, goi tu src/agents/nodes/curator.py; cong tac CURATOR_RISK_ROUTER_ENABLED",
+  "redeploy": "modal profile activate concainit452005 && .venv/bin/python scripts/upload_risk_assessor_v23_modal.py && modal deploy src/modal/risk_assessor_v23.py"
+}

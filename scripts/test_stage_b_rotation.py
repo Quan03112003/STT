@@ -91,7 +91,7 @@ def scan_secret(root: Path) -> list[str]:
 
 
 def main() -> int:
-    out = REPO_ROOT / "Finetune/curator_finetune/data/government_v1/gold_stage_b"
+    out = REPO_ROOT / "Finetune/_shared/corpus/government_v1/gold_stage_b"
     backup = None
     if out.exists() and any(out.iterdir()):
         backup = Path(tempfile.mkdtemp()) / "bk"; shutil.copytree(out, backup)

@@ -32,7 +32,7 @@ for p in (str(ROOT), str(ROOT / "scripts")):
 import router_eval_core as EV  # noqa: E402
 from risk_metrics import similarity  # noqa: E402
 
-DEV = ROOT / "Finetune/curator_finetune/data/risk_assessor_v2_1/dev.jsonl"
+DEV = ROOT / "Finetune/_shared/corpus/risk_assessor_v2_1/dev.jsonl"
 
 
 def jl(p: Path) -> list[dict[str, Any]]:

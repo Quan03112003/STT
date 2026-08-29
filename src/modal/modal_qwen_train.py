@@ -1,6 +1,6 @@
 """LoRA fine-tune Qwen2.5-3B-Instruct trên nhãn DeepSeek (distillation) — GPU Modal A100.
 
-    modal profile activate chirio2tien
+    modal profile activate concainit452005
     modal deploy src/modal/modal_qwen_train.py
 
 Hai hàm tách biệt trên cùng Volume (`p034-qwen-lora`), để so sánh 3B-gốc và 3B-đã-tune trên

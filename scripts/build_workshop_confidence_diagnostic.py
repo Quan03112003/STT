@@ -17,8 +17,8 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "Finetune/curator_finetune/data/workshop_final_v1/gold_segments.jsonl"
-IT85 = ROOT / "Finetune/curator_finetune/data/curator_train_v2_it85/dev_sft.jsonl"
+SRC = ROOT / "Finetune/_shared/corpus/workshop_final_v1/gold_segments.jsonl"
+IT85 = ROOT / "Finetune/_shared/corpus/curator_train_v2_it85/dev_sft.jsonl"
 BATCH = 8  # production BATCH_SIZE
 # A gap this long is a different stretch of the meeting; batching across it would give the
 # model unrelated context, which production avoids via Block boundaries.

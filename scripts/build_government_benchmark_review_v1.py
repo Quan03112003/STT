@@ -26,7 +26,7 @@ import soundfile as sf
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
-GOV = REPO_ROOT / "Finetune/curator_finetune/data/government_v1"
+GOV = REPO_ROOT / "Finetune/_shared/corpus/government_v1"
 STAGE_C = GOV / "gold_stage_c"
 OUT = GOV / "benchmark_review_v1"
 CLIPS = OUT / "audio_clips"

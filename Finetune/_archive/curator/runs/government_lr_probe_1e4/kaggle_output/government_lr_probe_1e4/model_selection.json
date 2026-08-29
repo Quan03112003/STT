@@ -1,0 +1,65 @@
+{
+  "benchmark_used_for_selection": false,
+  "fallback_adapter_sha256": "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8",
+  "fallback_retained": true,
+  "government_primary": {
+    "fallback_CER": 0.0503698224852071,
+    "fallback_WER": 0.05743024010382868,
+    "new_CER": 0.07078402366863905,
+    "new_WER": 0.0781959766385464,
+    "raw_WER": 0.06197274497079818
+  },
+  "hallucination_summary": {
+    "by_severity": {
+      "severe": 6
+    },
+    "severe_hallucinations": 6,
+    "unsupported_clause_insertions": 0,
+    "unsupported_entity_insertions": 7,
+    "unsupported_number_or_code_insertions": 10
+  },
+  "hard_gates": {
+    "json_recoverable_100pct": true,
+    "model_only_structural_100pct": true,
+    "severe_hallucinations_zero": false,
+    "unsupported_clause_insertions_zero": true,
+    "unsupported_entity_insertions_zero": false,
+    "unsupported_number_or_code_insertions_zero": false
+  },
+  "hard_gates_failed": [
+    "severe_hallucinations_zero",
+    "unsupported_entity_insertions_zero",
+    "unsupported_number_or_code_insertions_zero"
+  ],
+  "model_selection": "REJECT_KEEP_FALLBACK",
+  "new_adapter_sha256": "7e3c293e96582728d3f7656be5fef91451894816294a69fc182f3e470459bd2d",
+  "quality_gates": {
+    "government_better_than_raw": false,
+    "government_primary_cer_improved": false,
+    "government_primary_wer_improved": false,
+    "it_regression_acceptable": true,
+    "legacy_structure_not_worse": true,
+    "public_regression_acceptable": true
+  },
+  "quality_gates_failed": [
+    "government_primary_wer_improved",
+    "government_primary_cer_improved",
+    "government_better_than_raw"
+  ],
+  "recommendation": "Keep checkpoint-22 as the universal fallback.",
+  "selected_model": "curator_stage1_it85_checkpoint22",
+  "selection_set": "dev",
+  "severe_gate": {
+    "candidate_passes": false,
+    "candidate_severe": 6,
+    "fallback_severe_for_context_only": 2,
+    "rule": "absolute: severe_hallucinations == 0 (never relative to fallback)"
+  },
+  "why": [
+    "Hard gate(s) failed: ['severe_hallucinations_zero', 'unsupported_entity_insertions_zero', 'unsupported_number_or_code_insertions_zero']. A hallucination or a structural break is never excused by a better average WER.",
+    "Government PRIMARY WER 0.0574 -> 0.0782; CER 0.0504 -> 0.0708",
+    "IT WER 0.1088 -> 0.1102; Public WER 0.0937 -> 0.0921",
+    "Model-only structural correctness (dev): 1.0000",
+    "Selection set: dev. Frozen Government benchmark was measured for the record but did NOT influence this decision (spec S9/S15)."
+  ]
+}

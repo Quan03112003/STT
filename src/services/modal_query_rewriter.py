@@ -2,7 +2,7 @@
 
 App `p034-query-rewriter`, class `QueryRewriter`, deploy từ repo FineTune-QueryRewriter:
 
-    modal profile activate thangg05
+    modal profile activate concainit452005
     modal deploy deploy/modal_query_rewriter.py
 
 VÌ SAO CÓ FILE NÀY THAY VÌ THÊM MỘT `get_structured_llm` NỮA: LoRA adapter KHÔNG phát được

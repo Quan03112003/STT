@@ -10,12 +10,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CURATOR = ROOT / "Finetune/curator_finetune"
-DATA = CURATOR / "data/curator_repair_v1"
-PACKAGE = CURATOR / "kaggle_repair_v1/upload_minimal"
-KERNEL_DIR = CURATOR / "kaggle_repair_v1/kernel"
+CURATOR = ROOT / "Finetune"
+DATA = CURATOR / "_shared/corpus/curator_repair_v1"
+PACKAGE = CURATOR / "_shared/kaggle_packages/curator_repair_v1/upload_minimal"
+KERNEL_DIR = CURATOR / "_archive/curator/kaggle_kernels/repair_v1"
 KERNEL = KERNEL_DIR / "curator_stage1_it85_repair_v1.py"
-FALLBACK = CURATOR / "runs/fallbacks/curator_stage1_it85_checkpoint22"
+FALLBACK = CURATOR / "_archive/curator/model/curator_stage1_it85_checkpoint22"
 EXPECTED_FALLBACK_SHA = "808ac7fc0fb3d78643f8d0d19df17c4e69b179bd6aed23e7628fb443b5207ba8"
 
 

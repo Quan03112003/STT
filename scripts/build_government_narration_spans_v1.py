@@ -25,7 +25,7 @@ import numpy as np
 import soundfile as sf
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-GOV = REPO_ROOT / "Finetune/curator_finetune/data/government_v1"
+GOV = REPO_ROOT / "Finetune/_shared/corpus/government_v1"
 SRC_DIR = GOV / "audio_selected"
 DST_DIR = GOV / "audio_selected_v2"
 REVIEW_DIR = GOV / "audio_review_required"

@@ -1,0 +1,82 @@
+[
+  {
+    "gpu_allocated_gb": 4.4274773597717285,
+    "gpu_reserved_gb": 5.85546875,
+    "grad_norm": 0.3202427923679352,
+    "learning_rate": 0.0,
+    "loss": 0.3031364381313324,
+    "step": 1
+  },
+  {
+    "gpu_allocated_gb": 4.427490234375,
+    "gpu_reserved_gb": 5.859375,
+    "grad_norm": 0.255416601896286,
+    "learning_rate": 3e-05,
+    "loss": 0.4125169813632965,
+    "step": 2
+  },
+  {
+    "gpu_allocated_gb": 4.427558898925781,
+    "gpu_reserved_gb": 6.623046875,
+    "grad_norm": 0.23102246224880219,
+    "learning_rate": 3e-05,
+    "loss": 0.3314937949180603,
+    "step": 3
+  },
+  {
+    "gpu_allocated_gb": 4.427517414093018,
+    "gpu_reserved_gb": 6.623046875,
+    "grad_norm": 0.24139954149723053,
+    "learning_rate": 3e-05,
+    "loss": 0.23781736195087433,
+    "step": 4
+  },
+  {
+    "gpu_allocated_gb": 4.427493095397949,
+    "gpu_reserved_gb": 6.623046875,
+    "grad_norm": 0.2657204568386078,
+    "learning_rate": 3e-05,
+    "loss": 0.3701705038547516,
+    "step": 5
+  },
+  {
+    "gpu_allocated_gb": 4.427554607391357,
+    "gpu_reserved_gb": 6.623046875,
+    "grad_norm": 0.19552156329154968,
+    "learning_rate": 3e-05,
+    "loss": 0.24727120995521545,
+    "step": 6
+  },
+  {
+    "gpu_allocated_gb": 4.427556037902832,
+    "gpu_reserved_gb": 6.623046875,
+    "grad_norm": 0.21834439039230347,
+    "learning_rate": 3e-05,
+    "loss": 0.2790830433368683,
+    "step": 7
+  },
+  {
+    "gpu_allocated_gb": 4.427566051483154,
+    "gpu_reserved_gb": 7.71484375,
+    "grad_norm": 0.20372624695301056,
+    "learning_rate": 3e-05,
+    "loss": 0.29691997170448303,
+    "step": 8
+  },
+  {
+    "gpu_allocated_gb": 4.427541732788086,
+    "gpu_reserved_gb": 7.71484375,
+    "grad_norm": 0.24158109724521637,
+    "learning_rate": 3e-05,
+    "loss": 0.2926342785358429,
+    "step": 9
+  },
+  {
+    "gpu_allocated_gb": 4.427497386932373,
+    "gpu_reserved_gb": 7.71484375,
+    "grad_norm": 0.2724967300891876,
+    "learning_rate": 3e-05,
+    "loss": 0.3438858091831207,
+    "step": 10
+  }
+]

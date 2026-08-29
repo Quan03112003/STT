@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DATA_ROOT = REPO_ROOT / "Finetune/curator_finetune/data/public_v1"
+DATA_ROOT = REPO_ROOT / "Finetune/_shared/corpus/public_v1"
 SELECTED_DIR = DATA_ROOT / "selected"
 MANIFEST_DIR = DATA_ROOT / "manifests"
 SELECTED_MANIFEST = MANIFEST_DIR / "selected_samples.jsonl"
@@ -632,7 +632,7 @@ def run(args: argparse.Namespace) -> int:
         source_records = []
         for candidate in selected:
             sample_id = _sample_id(candidate)
-            relative = Path("Finetune/curator_finetune/data/public_v1/selected") / source / f"{sample_id}.flac"
+            relative = Path("Finetune/_shared/corpus/public_v1/selected") / source / f"{sample_id}.flac"
             output = REPO_ROOT / relative
             if args.resume and sample_id in existing and output.is_file():
                 source_records.append(existing[sample_id])

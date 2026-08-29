@@ -1,0 +1,104 @@
+{
+  "CURATOR_GOVERNMENT_V1_DATA_READY": true,
+  "TOTAL": {
+    "sft_examples": 71,
+    "supervised_assistant_tokens": 21255,
+    "token_percentage": 100.0
+  },
+  "built_at": "2026-08-27T19:25:21.764597+00:00",
+  "by_source": {
+    "government": {
+      "sft_examples": 44,
+      "source_pairs_or_sources": 269,
+      "supervised_assistant_tokens": 18018,
+      "token_percentage": 84.7706
+    },
+    "public": {
+      "sft_examples": 17,
+      "source_pairs_or_sources": 17,
+      "supervised_assistant_tokens": 1065,
+      "token_percentage": 5.0106
+    },
+    "workshop": {
+      "sft_examples": 10,
+      "source_pairs_or_sources": 6,
+      "supervised_assistant_tokens": 2172,
+      "token_percentage": 10.2188
+    }
+  },
+  "dataset_version": "curator_government_v2",
+  "dev_government": {
+    "sft_examples": 12,
+    "source_pairs": 88,
+    "supervised_assistant_tokens": 5117
+  },
+  "excluded_train_pair_count": 16,
+  "excluded_train_pairs": [
+    "gov_001_qh9_open_2025::u0028",
+    "gov_001_qh9_open_2025::u0036",
+    "gov_001_qh9_open_2025::u0042",
+    "gov_001_qh9_open_2025::u0043",
+    "gov_004_qh6_qna_close_2023::u0004",
+    "gov_004_qh6_qna_close_2023::u0057",
+    "gov_004_qh6_qna_close_2023::u0059",
+    "gov_004_qh6_qna_close_2023::u0061",
+    "gov_004_qh6_qna_close_2023::u0066",
+    "gov_004_qh6_qna_close_2023::u0126",
+    "gov_004_qh6_qna_close_2023::u0127",
+    "gov_004_qh6_qna_close_2023::u0183",
+    "gov_005_qh7_qna_open_2024::u0003",
+    "gov_005_qh7_qna_open_2024::u0006",
+    "gov_005_qh7_qna_open_2024::u0017",
+    "gov_005_qh7_qna_open_2024::u0033"
+  ],
+  "exclusion_reason": "S24 repair: GOLD supplies a NUMBER/PERCENT/DOCUMENT_CODE with no counterpart in its own RAW input, so the pair can only teach the model to guess figures. Evidence from the TRAIN provenance audit, never from benchmark predictions.",
+  "government_benchmark": {
+    "primary_examples": 15,
+    "sft_examples": 16,
+    "source_pairs": 77
+  },
+  "hard_gates": {
+    "benchmark_sample_in_train": 0,
+    "count_over_2048": 0,
+    "dev_sample_in_train": 0,
+    "duplicate_sample_ids": 0,
+    "it_replay_in_it_eval": 0,
+    "oversize_segments": 0,
+    "prompt_truncation": 0,
+    "public_replay_in_it_eval": 0,
+    "structural_violations": 0,
+    "target_truncation": 0,
+    "train_benchmark_event_overlap": 0,
+    "train_dev_event_overlap": 0
+  },
+  "labels_regenerated_by_llm": false,
+  "leakage_checks": {
+    "gov_train_x_gov_benchmark_events": 0,
+    "gov_train_x_gov_benchmark_sample_ids": 0,
+    "gov_train_x_gov_dev_events": 0,
+    "gov_train_x_gov_dev_sample_ids": 0,
+    "it_replay_pool_x_it_eval_ids": 0,
+    "it_train_pool_x_it_dev_pool": 0
+  },
+  "length_audit": {
+    "count_over_1024": 26,
+    "count_over_2048": 0,
+    "max_serialized_tokens": 1860,
+    "median": 739,
+    "p95": 1626,
+    "p99": 1778,
+    "prompt_truncation": 0,
+    "target_truncation": 0
+  },
+  "max_segments_per_example": 8,
+  "max_seq_length": 2048,
+  "pack_budget_tokens": 1900,
+  "seed": 42,
+  "serialization_source": "scripts/build_curator_stage1_dataset.py (checkpoint-22 builder)",
+  "source_train_pairs_before_exclusion": 285,
+  "target_mix_by_supervised_tokens": {
+    "government": 0.85,
+    "public": 0.05,
+    "workshop": 0.1
+  }
+}

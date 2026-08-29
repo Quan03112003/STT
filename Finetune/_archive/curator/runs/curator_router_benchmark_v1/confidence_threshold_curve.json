@@ -1,0 +1,408 @@
+{
+  "note": "DEV calibration only; the frozen Government benchmark was NOT touched",
+  "confidence_metric": "reconstructed min(word.probability) over a Gold segment window",
+  "curve": [
+    {
+      "threshold": "ROUTE_NONE",
+      "wer": 0.062,
+      "cer": 0.0525,
+      "segment_exact_match_rate": 0.5341,
+      "severe": 0,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 0,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 0,
+      "routed_pct": 0.0,
+      "guard_accepted": 0,
+      "guard_rejected": 0,
+      "guard_reject_rate": 0.0,
+      "batch_structure_failures": 0,
+      "final_cleaned": 0,
+      "final_raw": 88,
+      "reject_reasons": {}
+    },
+    {
+      "threshold": 0.2626,
+      "wer": 0.0616,
+      "cer": 0.0526,
+      "segment_exact_match_rate": 0.5341,
+      "severe": 0,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 0,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 6,
+      "routed_pct": 6.82,
+      "guard_accepted": 6,
+      "guard_rejected": 0,
+      "guard_reject_rate": 0.0,
+      "batch_structure_failures": 0,
+      "final_cleaned": 4,
+      "final_raw": 84,
+      "reject_reasons": {}
+    },
+    {
+      "threshold": 0.3388,
+      "wer": 0.0613,
+      "cer": 0.0523,
+      "segment_exact_match_rate": 0.5341,
+      "severe": 0,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 0,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 9,
+      "routed_pct": 10.23,
+      "guard_accepted": 8,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.1111,
+      "batch_structure_failures": 0,
+      "final_cleaned": 6,
+      "final_raw": 82,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.4381,
+      "wer": 0.0607,
+      "cer": 0.0522,
+      "segment_exact_match_rate": 0.5455,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 12,
+      "routed_pct": 13.64,
+      "guard_accepted": 11,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0833,
+      "batch_structure_failures": 0,
+      "final_cleaned": 9,
+      "final_raw": 79,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.5045,
+      "wer": 0.06,
+      "cer": 0.0518,
+      "segment_exact_match_rate": 0.5455,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 15,
+      "routed_pct": 17.05,
+      "guard_accepted": 14,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0667,
+      "batch_structure_failures": 0,
+      "final_cleaned": 12,
+      "final_raw": 76,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.6306,
+      "wer": 0.0597,
+      "cer": 0.0516,
+      "segment_exact_match_rate": 0.5455,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 18,
+      "routed_pct": 20.45,
+      "guard_accepted": 17,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0556,
+      "batch_structure_failures": 0,
+      "final_cleaned": 15,
+      "final_raw": 73,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.7582,
+      "wer": 0.061,
+      "cer": 0.0527,
+      "segment_exact_match_rate": 0.5455,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 22,
+      "routed_pct": 25.0,
+      "guard_accepted": 21,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0455,
+      "batch_structure_failures": 0,
+      "final_cleaned": 18,
+      "final_raw": 70,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.8066,
+      "wer": 0.0613,
+      "cer": 0.0528,
+      "segment_exact_match_rate": 0.5455,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 28,
+      "routed_pct": 31.82,
+      "guard_accepted": 27,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0357,
+      "batch_structure_failures": 0,
+      "final_cleaned": 22,
+      "final_raw": 66,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.8977,
+      "wer": 0.0616,
+      "cer": 0.0533,
+      "segment_exact_match_rate": 0.5455,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 34,
+      "routed_pct": 38.64,
+      "guard_accepted": 33,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0294,
+      "batch_structure_failures": 0,
+      "final_cleaned": 28,
+      "final_raw": 60,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.9577,
+      "wer": 0.0613,
+      "cer": 0.0535,
+      "segment_exact_match_rate": 0.5568,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 41,
+      "routed_pct": 46.59,
+      "guard_accepted": 40,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0244,
+      "batch_structure_failures": 0,
+      "final_cleaned": 34,
+      "final_raw": 54,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.9869,
+      "wer": 0.0616,
+      "cer": 0.0537,
+      "segment_exact_match_rate": 0.5568,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 47,
+      "routed_pct": 53.41,
+      "guard_accepted": 46,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0213,
+      "batch_structure_failures": 0,
+      "final_cleaned": 40,
+      "final_raw": 48,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.996,
+      "wer": 0.062,
+      "cer": 0.0541,
+      "segment_exact_match_rate": 0.5568,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 54,
+      "routed_pct": 61.36,
+      "guard_accepted": 53,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0185,
+      "batch_structure_failures": 0,
+      "final_cleaned": 47,
+      "final_raw": 41,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": 0.9989,
+      "wer": 0.062,
+      "cer": 0.0541,
+      "segment_exact_match_rate": 0.5568,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 65,
+      "routed_pct": 73.86,
+      "guard_accepted": 64,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0154,
+      "batch_structure_failures": 0,
+      "final_cleaned": 55,
+      "final_raw": 33,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    },
+    {
+      "threshold": "ROUTE_ALL",
+      "wer": 0.062,
+      "cer": 0.0541,
+      "segment_exact_match_rate": 0.5568,
+      "severe": 1,
+      "major": 0,
+      "minor": 0,
+      "unsupported_entities": 2,
+      "unsupported_numbers_or_codes": 0,
+      "unsupported_clauses": 0,
+      "structure": {
+        "segment_count_match": 1.0,
+        "segment_id_match": 1.0,
+        "segment_order_match": 1.0,
+        "all_three": 1.0
+      },
+      "routed": 88,
+      "routed_pct": 100.0,
+      "guard_accepted": 87,
+      "guard_rejected": 1,
+      "guard_reject_rate": 0.0114,
+      "batch_structure_failures": 0,
+      "final_cleaned": 75,
+      "final_raw": 13,
+      "reject_reasons": {
+        "excessive_deletion": 1
+      }
+    }
+  ]
+}

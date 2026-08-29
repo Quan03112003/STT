@@ -1,0 +1,165 @@
+{
+  "component": "TemplateParser",
+  "model_version": "TemplateParser Qwen V5 / checkpoint-77",
+  "model_artifact": {
+    "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+    "adapter_type": "LoRA",
+    "sha256_adapter_model": "d18ebf311f6b7f25fb0cbef40bba85dbdfef11318dedd30a8c1fbc7acb728c4f",
+    "sha256_adapter_config": "12dadb18a47397f2170ff34b973b882fb6d2ac9e68584c0855035d802500eb7f",
+    "production_status": "CANARY",
+    "local_path": "Finetune/TemplateParser/model/"
+  },
+  "deployment": {
+    "platform": "Modal",
+    "app": "p034-templateparser-v5",
+    "app_id": "ap-89PGfwkmGzJd0y43kqEfne",
+    "class": "TemplateParserV5",
+    "gpu": "T4",
+    "deployed_at": "2026-08-28 22:07:55+07:00",
+    "health": {
+      "ok": true,
+      "app": "p034-templateparser-v5",
+      "base_model": "Qwen/Qwen3-4B-Instruct-2507",
+      "adapter": "checkpoint-77",
+      "micro_batch_size": 8
+    },
+    "decoding": "greedy (do_sample=False), max_new_tokens=256",
+    "backend_env": "TEMPLATE_PARSER_BACKEND=qwen_v5, TEMPLATE_PARSER_FALLBACK_DEEPSEEK=false"
+  },
+  "benchmark": {
+    "name": "TemplateParser_Golden_V5_FINAL.csv (GOLDEN split)",
+    "source_path": "/Users/hunggoodboy/Documents/qwen_v5_prep_v3_web_augmented/TemplateParser_Golden_V5_FINAL.csv",
+    "rows": 34,
+    "sha256": "55ab1c198a51adcb9bb0ea42274ac2aeb7212565ba7f4b565d87d36c81e67f24",
+    "declared_in": "QWEN_V5_DATA_LOCK.json",
+    "lock_status": "NOT_FROZEN__DATA_GATE_FAILED",
+    "status": "NOT_A_VALID_FINAL_BENCHMARK_FOR_THIS_MODEL",
+    "status_reason": "Two independent problems. (1) LABEL-SPACE MISMATCH: the GOLDEN field_key vocabulary is Vietnamese snake_case (ngay_hop, dia_diem, trich_yeu) while the deployed checkpoint-77 emits English keys (meeting_date, location, case_number); person_role likewise (MEETING_CHAIR vs PRESIDENT). The two label spaces are disjoint, so field_key and role cannot be scored against this gold. (2) The dataset lock that produced this GOLDEN split is 'NOT_FROZEN__DATA_GATE_FAILED' with ready_for_v5_training=false, i.e. it was never approved as the promotion set for the model now deployed.",
+    "usable_subset": "binary is_placeholder detection only"
+  },
+  "benchmark_rows": 34,
+  "metrics": {
+    "n_rows": 34,
+    "n_positive": 33,
+    "n_negative": 1,
+    "placeholder_detection": {
+      "tp": 29,
+      "fp": 1,
+      "fn": 4,
+      "tn": 0,
+      "precision": 0.9666666666666667,
+      "recall": 0.8787878787878788,
+      "f1": 0.9206349206349207,
+      "accuracy": 0.8529411764705882
+    },
+    "schema_violation_or_call_failures": 1
+  },
+  "unscoreable_metrics": {
+    "field_key_exact_match": {
+      "measured": 0.0,
+      "valid": false,
+      "reason": "disjoint label vocabularies"
+    },
+    "person_role_accuracy": {
+      "measured": 0.0,
+      "valid": false,
+      "reason": "disjoint role vocabularies"
+    },
+    "gold_field_key_vocabulary_sample": [
+      "chu_tri",
+      "chuc_vu",
+      "dia_diem",
+      "don_vi",
+      "muc_dich_chuong_trinh",
+      "ngay_hop",
+      "ngay_thang",
+      "nguoi_lap_bien_ban",
+      "noi_dung_thao_luan",
+      "so_bien_ban"
+    ],
+    "predicted_field_key_vocabulary_sample": [
+      "case_number",
+      "company_name",
+      "date",
+      "document_number",
+      "incident_location",
+      "location",
+      "meeting_attendee_count",
+      "meeting_attendees",
+      "meeting_date",
+      "meeting_information"
+    ]
+  },
+  "per_class_metrics": {
+    "status": "NOT_REPORTED",
+    "reason": "Per-class field_key metrics are undefined across disjoint label spaces; reporting them would imply a comparison that does not exist.",
+    "gold_class_support": {
+      "so_phieu_khong_tan_thanh": 1,
+      "trich_yeu": 1,
+      "ten_cong_ty": 2,
+      "don_vi": 1,
+      "dia_diem": 2,
+      "thanh_vien_tham_du": 1,
+      "thanh_vien_vang_mat": 1,
+      "ngay_hop": 4,
+      "ten_hoi_dong": 1,
+      "so_luong": 4,
+      "chu_tri": 3,
+      "nguoi_lap_bien_ban": 4,
+      "noi_dung_thao_luan": 2,
+      "ten_du_an": 1,
+      "muc_dich_chuong_trinh": 1,
+      "chuc_vu": 1,
+      "y_kien_thanh_vien": 1,
+      "": 1,
+      "ngay_thang": 1,
+      "so_bien_ban": 1
+    }
+  },
+  "leakage_check": {
+    "axes_checked": [
+      "fingerprint",
+      "model_input",
+      "original_filename",
+      "family"
+    ],
+    "GOLDEN_vs_TRAIN_overlap": {
+      "fingerprint": 0,
+      "model_input": 0,
+      "original_filename": 0,
+      "family": 0
+    },
+    "GOLDEN_vs_DEV_overlap": {
+      "fingerprint": 0,
+      "model_input": 0,
+      "original_filename": 0,
+      "family": 0
+    },
+    "train_rows": 367,
+    "dev_rows": 96,
+    "golden_rows": 34,
+    "verdict": "no leakage detected on any axis",
+    "caveat": "Leakage against the data that actually trained checkpoint-77 could NOT be verified: that training corpus is not identified by MODEL_MANIFEST.json and the label spaces differ, so this check covers only the TRAIN/DEV splits sitting beside this GOLDEN file."
+  },
+  "evaluation_config": {
+    "mode": "inference only against the already-deployed Modal app",
+    "client": "src.services.modal_templateparser_v5.predict_candidates (unmodified)",
+    "input_fields": [
+      "raw",
+      "context_before",
+      "previous_line",
+      "context_after"
+    ],
+    "batching": "one candidate per RPC; the deployed service validates a whole batch and raises on the first schema-invalid generation, which would discard every valid row in that batch",
+    "eval_script": "scripts/eval_templateparser_v5_golden.py",
+    "eval_script_sha256": "75b0746111a4f499e38cc35e226449d78713f5a60c99c8104209a3d7a5aa8ca5",
+    "benchmark_sha256": "ed164f47ac4045bc60f5d7f463cab6a128d05aedb84172846a0ac28dee7bc06e"
+  },
+  "known_defect_observed": {
+    "type": "schema_violation_in_production_model",
+    "count": 1,
+    "of_rows": 34,
+    "detail": "checkpoint-77 generated field_type='date_time', which is outside the server's Literal['text','date','currency','number']. src/modal/templateparser_v5.py raises ValueError for the WHOLE batch, and with TEMPLATE_PARSER_FALLBACK_DEEPSEEK=false the exception propagates, so one bad candidate can fail an entire template parse."
+  },
+  "created_at": "2026-08-29T04:16:09.901147+00:00"
+}

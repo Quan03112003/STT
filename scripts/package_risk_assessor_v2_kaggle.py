@@ -16,10 +16,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DATA = ROOT / "Finetune/curator_finetune/data"
+DATA = ROOT / "Finetune/_shared/corpus"
 V2 = DATA / "risk_assessor_v2"
 SYNTH = DATA / "risk_number_synthetic_v1"
-PKG = ROOT / "Finetune/kaggle_risk_assessor_v2_input"
+PKG = ROOT / "Finetune/_shared/kaggle_packages/risk_assessor_v2_input"
 
 SLUG = "khiemkk/risk-assessor-v2"
 TITLE = "Risk Assessor V2 (Workshop + Synthetic Number)"

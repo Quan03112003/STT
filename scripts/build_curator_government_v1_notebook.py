@@ -27,7 +27,7 @@ LR, SELECTION_SET = _A.learning_rate, _A.selection_set
 RUN_BENCH = not _A.no_benchmark_inference
 
 REPO = Path(__file__).resolve().parents[1]
-NB = REPO / f"Finetune/curator_finetune/notebooks/{EXPERIMENT}_t4.ipynb"
+NB = REPO / f"Finetune/_archive/curator/tooling/notebooks/{EXPERIMENT}_t4.ipynb"
 
 CELLS: list[tuple[str, str]] = []
 

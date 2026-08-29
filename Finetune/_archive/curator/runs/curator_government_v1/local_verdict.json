@@ -1,0 +1,63 @@
+{
+  "experiment": "curator_government_v1",
+  "run_dir": "Finetune/curator_finetune/runs/curator_government_v1",
+  "missing_artifacts": [],
+  "verdict": "REJECT_KEEP_FALLBACK",
+  "why": [
+    "Hard gate(s) failed: ['segment_count_100pct', 'segment_id_100pct', 'segment_order_100pct', 'severe_hallucinations_zero', 'unsupported_entities_zero', 'unsupported_numbers_or_codes_zero', 'unsupported_clauses_zero']. Safety outranks score (S26); a lower WER never excuses a hallucination or a structural break.",
+    "DEV WER 0.0574 -> 0.0587 (+0.0013)",
+    "BENCH PRIMARY WER 0.0959 -> 0.0955 (-0.0004)",
+    "IT WER 0.1088 -> 0.1158 (+0.0070)",
+    "PUBLIC WER 0.0937 -> 0.1000 (+0.0063)"
+  ],
+  "next_action": "diagnose before any epoch increase (S21)",
+  "hard_gates": {
+    "segment_count_100pct": false,
+    "segment_id_100pct": false,
+    "segment_order_100pct": false,
+    "severe_hallucinations_zero": false,
+    "unsupported_entities_zero": false,
+    "unsupported_numbers_or_codes_zero": false,
+    "unsupported_clauses_zero": false,
+    "json_recoverable_100pct": true,
+    "lineage_started_from_checkpoint22": true,
+    "lineage_repair_v1_not_used": true,
+    "lineage_adapter_actually_changed": true,
+    "lineage_one_lora_only": true,
+    "lineage_not_merged_into_base": true,
+    "lineage_downloaded_adapter_sha_matches": true
+  },
+  "hard_gates_failed": [
+    "segment_count_100pct",
+    "segment_id_100pct",
+    "segment_order_100pct",
+    "severe_hallucinations_zero",
+    "unsupported_entities_zero",
+    "unsupported_numbers_or_codes_zero",
+    "unsupported_clauses_zero"
+  ],
+  "quality_gates": {
+    "dev_improved": false,
+    "benchmark_primary_improved": true,
+    "better_than_raw": false,
+    "it_within_tolerance": true,
+    "public_within_tolerance": true,
+    "dev_severe_zero": false
+  },
+  "deltas": {
+    "dev_WER": 0.0012978585334198559,
+    "benchmark_primary_WER": -0.0003828483920367415,
+    "it_WER": 0.00703234880450071,
+    "public_WER": 0.006349206349206354
+  },
+  "essentially_flat": true,
+  "optimizer_steps": 5,
+  "loss": {
+    "initial_loss": 0.2545344829559326,
+    "final_loss": 0.23644082248210907,
+    "min_loss": 0.1729949712753296
+  },
+  "in_kernel_verdict": "REJECT_KEEP_FALLBACK",
+  "verdicts_agree": true,
+  "adapter_sha": "16e1cd989f8383d93e0503b5ada11904d176bd14b87d8dcceb4a0ab89545747b"
+}
