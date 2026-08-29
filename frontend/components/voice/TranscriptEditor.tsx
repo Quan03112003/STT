@@ -16,6 +16,7 @@ import {
   locDoanHienThi,
   mocDungPhat,
   mucCanhBao,
+  reviewAudioWindow,
   tyLeTuDangNgo,
 } from "@/lib/hitlUi";
 import { mergeSpeakerNameDefaults } from "@/lib/speakerIdentityUi";
@@ -410,6 +411,26 @@ export function TranscriptEditor({
     else audio.addEventListener("loadedmetadata", tua, { once: true });
   }
 
+  /**
+   * Nghe lại đúng MỘT chữ (đỏ hoặc vàng), có nới hai đầu.
+   *
+   * Một từ chỉ dài vài trăm ms — phát trần đúng chừng đó thì nghe như tiếng click, không đủ
+   * để phán đoán máy nghe đúng hay sai. `reviewAudioWindow` nới `DEM_NGHE_LAI_MS` mỗi bên
+   * rồi kẹp trong [0, độ dài file] để không tua ra ngoài.
+   *
+   * Chữ VÀNG dùng CHUNG đường này với chữ đỏ: mốc của nó là hợp khoảng thời gian của các từ
+   * thô mà Curator đã thay ("memory" <- "me mô ri"), do backend căn sẵn.
+   */
+  function ngheChu(segment: TranscriptSegmentItem, batDauMs: number, ketMs: number) {
+    const audio = audioRef.current;
+    const tongMs = audio && Number.isFinite(audio.duration)
+      ? audio.duration * 1000
+      // Chưa nạp xong metadata thì lấy cuối đoạn làm biên — vẫn hơn là kẹp về 0.
+      : Math.max(ketMs, segment.end_ms);
+    const cua_so = reviewAudioWindow(batDauMs, ketMs, tongMs);
+    phatHoacDung(cua_so.start_ms, `tu:${segment.id}:${batDauMs}`, cua_so.end_ms);
+  }
+
   function tenHienThi(label: string | null): string {
     if (!label) return "";
     const c = chuanHoaNhan(label);
@@ -609,7 +630,7 @@ export function TranscriptEditor({
                     <DongTungTu
                       segment={s}
                       nguong={nguong}
-                      onNgheTu={(bd, kt) => phatHoacDung(bd, `tu:${s.id}:${bd}`, kt)}
+                      onNgheTu={(bd, kt) => ngheChu(s, bd, kt)}
                     />
                   )}
                   <textarea

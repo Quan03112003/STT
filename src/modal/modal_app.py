@@ -198,6 +198,15 @@ def _tai_diarization() -> None:
         archive.unlink(missing_ok=True)
 
 
+# Bước tải PhoWhisper PHẢI đăng nhập HuggingFace. Tải ẩn danh từ IP builder của Modal bị HF
+# trả 429 "maximum queue size reached" lặp lại (không phải nhiễu tạm thời — thử lại nhiều lần
+# vẫn hỏng), làm build image chết ngay ở `_tai_whisper`. `_tai_diarization` tải thẳng từ URL
+# sherpa-onnx nên không cần token.
+#
+# Secret `huggingface` (khoá HF_TOKEN) phải tồn tại trong workspace đang deploy — tạo một lần:
+#     MODAL_PROFILE=<workspace> modal secret create huggingface HF_TOKEN=<token>
+HF_SECRET = modal.Secret.from_name("huggingface")
+
 image = (
     modal.Image.from_registry(CUDA_IMAGE, add_python="3.11")
     .pip_install(
@@ -207,7 +216,7 @@ image = (
         "numpy",
         "scipy",
     )
-    .run_function(_tai_whisper)
+    .run_function(_tai_whisper, secrets=[HF_SECRET])
     .run_function(_tai_diarization)
 )
 
@@ -217,6 +226,23 @@ APP_NAME = "p034-stt-gpu" if GPU == "T4" else f"p034-stt-gpu-{GPU.lower()}"
 # Bơm cấu hình xuống container: không có dòng này thì container luôn thấy mặc định.
 image = image.env({"P034_STT_BATCH": str(STT_BATCH_SIZE)})
 app = modal.App(APP_NAME, image=image)
+
+# Kênh báo tiến độ cho diarization.
+#
+# VÌ SAO PHẢI ĐI ĐƯỜNG VÒNG QUA Dict THAY VÌ GENERATOR:
+# `DiarizeCPU.chay` được gọi bằng `.spawn()` (xem `stt_modal._split_execution`) để cancel API
+# dừng được đúng input GPU đang chạy — một `.remote_gen()` không có handle nào để huỷ như
+# thế. Nhưng `.spawn()` thì chỉ trả về đúng một kết quả cuối, không có chỗ nhét tiến độ.
+#
+# Dict là kênh THỨ HAI, chạy song song: worker ghi phần trăm vào đây, còn client đọc ra ngay
+# trong vòng lặp chờ-huỷ nó vốn đã chạy mỗi giây. Nhờ vậy giữ được CẢ hai thứ, thay vì phải
+# đổi tiến độ lấy khả năng huỷ.
+#
+# Trước thay đổi này thanh "Tách người nói" chỉ có đúng hai giá trị 1% và 100%: con số 1 là
+# hằng số viết cứng ở client, không phải số đo. Với file 15 phút nó đứng im ~5 phút rồi nhảy
+# thẳng lên xong — nhìn không khác gì treo.
+DIAR_PROGRESS_DICT = "p034-diarize-progress"
+diar_progress = modal.Dict.from_name(DIAR_PROGRESS_DICT, create_if_missing=True)
 
 
 def _sanitize_pcm(audio: np.ndarray) -> np.ndarray:
@@ -2181,6 +2207,7 @@ class DiarizeCPU:
         num_speakers: int = -1,
         cluster_threshold: float = DIAR_CLUSTER_THRESHOLD,
         merge_gap_s: float = 0.8,
+        progress_key: str = "",
     ) -> dict:
         from faster_whisper.audio import decode_audio
 
@@ -2192,12 +2219,48 @@ class DiarizeCPU:
         audio = decode_audio(path, sampling_rate=SAMPLE_RATE)
         t_decode = time.perf_counter() - t_decode0
 
+        # Bơm tiến độ ra Dict cho client đọc. Có TIẾT LƯU: sherpa gọi callback rất dày, mà
+        # mỗi lần ghi Dict là một vòng mạng — ghi hết sẽ tốn nhiều thời gian hơn cả phần
+        # tính toán. Chỉ ghi khi số phần trăm thật sự đổi VÀ cách lần ghi trước >= 0.5s.
+        moc = {"pct": -1, "t": 0.0, "so_lan": 0, "so_ghi": 0, "loi": ""}
+
+        def _bao(pct: int) -> None:
+            moc["so_lan"] += 1
+            if not progress_key:
+                return
+            gio = time.perf_counter()
+            if pct == moc["pct"] or gio - moc["t"] < 0.5:
+                return
+            moc.update(pct=pct, t=gio)
+            try:
+                diar_progress[progress_key] = pct
+                moc["so_ghi"] += 1
+            except Exception as exc:
+                # Kênh tiến độ hỏng KHÔNG được làm hỏng diarization — thanh đứng im còn
+                # hơn mất kết quả đã tính. Nhưng phải GIỮ LẠI lỗi: nuốt im lặng thì lần
+                # sau lại phải deploy mù để đoán xem hỏng ở đâu.
+                if not moc["loi"]:
+                    moc["loi"] = f"{type(exc).__name__}: {exc}"[:200]
+
         t0 = time.perf_counter()
-        segs, t_diar = PhoWhisperGPU._chay_diarize(
-            self, audio, num_speakers, cluster_threshold, merge_gap_s, None, "", 0.4, 0.6, 0
-        )
+        try:
+            segs, t_diar = PhoWhisperGPU._chay_diarize(
+                self, audio, num_speakers, cluster_threshold, merge_gap_s, _bao, "", 0.4, 0.6, 0
+            )
+        finally:
+            # Dọn khoá, nếu không Dict sẽ phình theo từng lượt chạy.
+            if progress_key:
+                try:
+                    del diar_progress[progress_key]
+                except Exception:
+                    pass
         return {
             "segments": segs,
+            # Chẩn đoán kênh tiến độ — rẻ, và là thứ duy nhất phân biệt được "sherpa không
+            # gọi callback" với "gọi rồi nhưng ghi Dict hỏng".
+            "tien_do_so_lan_callback": moc["so_lan"],
+            "tien_do_so_lan_ghi": moc["so_ghi"],
+            "tien_do_loi": moc["loi"],
             "t_diar_s": t_diar,
             "t_decode_s": t_decode,
             "t_tong_s": time.perf_counter() - t0,

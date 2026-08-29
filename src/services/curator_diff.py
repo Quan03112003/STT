@@ -44,30 +44,94 @@ def _chuan_hoa_cau(text: str) -> str:
 
 
 def _tu_tho(text_raw: str, words: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """Danh sách từ thô kèm mốc thời gian nếu `words` thực sự khớp với `text_raw`.
+    """Token của `text_raw`, mỗi token kèm mốc thời gian lấy từ `words` khi căn được.
 
-    Không khớp (job cũ, nhánh fallback, người dùng đã sửa tay `text_raw`) thì trả về token
-    không có mốc — span sẽ rơi về mốc của cả đoạn chứ không bịa mốc sai.
+    KHÔNG so khớp kiểu ĐƯỢC-ĂN-CẢ-NGÃ-VỀ-KHÔNG. `text_raw` không phải phép ghép thẳng các
+    từ PhoWhisper: tầng STT chạy `clean_transcript_text` lên chuỗi đã ghép — gộp từ lặp,
+    viết lại số ("hai không hai lăm" -> "2025"), thêm dấu câu, viết hoa đầu câu. Đo thật
+    trên job 15-30: 1587 từ trở thành 1515 token, và chữ đầu 'nội' thành 'Nội'.
+
+    Bản trước đòi hai chuỗi khớp tuyệt đối rồi mới nhận mốc. Chỉ cần lệch một chữ hoa là
+    TOÀN BỘ token mất mốc, mọi span rơi về mốc cả đoạn, và bấm một chữ trong đoạn 1639 từ
+    sẽ phát lại nguyên 7 phút thay vì đúng chỗ cần nghe.
+
+    Nên ở đây căn hai dãy token bằng `SequenceMatcher` và gán mốc theo từng cụm:
+      - `equal`   : token khớp 1-1, nhận đúng mốc + xác suất của từ gốc.
+      - `replace` : cụm bị `clean_transcript_text` viết lại — cả cụm dùng chung khoảng thời
+                    gian của các từ thô mà nó thay thế (đủ đúng để tua tới đó).
+      - `insert`  : token mới sinh ra (dấu câu tách rời) — không có mốc thật, để None và
+                    nơi gọi tự lùi về mốc đoạn. Không bịa mốc cho thứ không được nói ra.
     """
     tokens = _chuan_hoa_cau(text_raw).split()
-    if words:
-        tu_words = [str(w.get("text") or "").strip() for w in words]
-        if [t for t in tu_words if t] and _chuan_hoa_cau(" ".join(tu_words)) == _chuan_hoa_cau(text_raw):
-            out: list[dict[str, Any]] = []
-            for w in words:
-                t = str(w.get("text") or "").strip()
-                if not t:
-                    continue
-                out.append(
-                    {
-                        "text": t,
-                        "start_ms": w.get("start_ms"),
-                        "end_ms": w.get("end_ms"),
-                        "p": w.get("p"),
-                    }
-                )
-            return out
-    return [{"text": t, "start_ms": None, "end_ms": None, "p": None} for t in tokens]
+    trong = [{"text": t, "start_ms": None, "end_ms": None, "p": None} for t in tokens]
+    if not words:
+        return trong
+
+    nguon = [
+        {
+            "text": t,
+            "start_ms": w.get("start_ms"),
+            "end_ms": w.get("end_ms"),
+            "p": w.get("p"),
+        }
+        for w, t in ((w, str(w.get("text") or "").strip()) for w in words)
+        if t
+    ]
+    if not nguon:
+        return trong
+
+    a = [_khoa(w["text"]) for w in nguon]
+    b = [_khoa(t) for t in tokens]
+    opcodes = SequenceMatcher(None, a, b).get_opcodes()
+
+    # Không có lấy MỘT token nào khớp = `words` không mô tả đoạn văn bản này (dữ liệu lệch
+    # nguồn, hoặc người dùng đã gõ lại `text_raw`). Khi đó thà không có mốc còn hơn mượn mốc
+    # của một câu khác: nơi gọi sẽ lùi về mốc cả đoạn, bấm-nghe vẫn chạy chỉ là kém chính xác.
+    if not any(tag == "equal" for tag, *_ in opcodes):
+        return trong
+
+    out = list(trong)
+    # Từ bị `_collapse_repeats` xoá hẳn không còn token nào để bấm. Gộp khoảng thời gian của
+    # chúng vào token sống sót ngay sau đó, nếu không cả quãng audio ấy thành vùng chết:
+    # người dùng không có cách nào bấm để nghe lại.
+    cho_gop: int | None = None
+    for tag, i1, i2, j1, j2 in opcodes:
+        if tag == "delete":
+            lat = [w["start_ms"] for w in nguon[i1:i2] if w["start_ms"] is not None]
+            if lat:
+                cho_gop = min(lat) if cho_gop is None else min(cho_gop, min(lat))
+            continue
+        if tag == "equal":
+            for k in range(j2 - j1):
+                src = nguon[i1 + k]
+                bat_dau = src["start_ms"]
+                if k == 0 and cho_gop is not None and bat_dau is not None:
+                    bat_dau = min(int(bat_dau), cho_gop)
+                out[j1 + k] = {
+                    "text": tokens[j1 + k],
+                    "start_ms": bat_dau,
+                    "end_ms": src["end_ms"],
+                    "p": src["p"],
+                }
+            cho_gop = None
+        elif tag == "replace":
+            lat = [w for w in nguon[i1:i2] if w["start_ms"] is not None and w["end_ms"] is not None]
+            if not lat:
+                continue
+            s0 = min(int(w["start_ms"]) for w in lat)
+            if cho_gop is not None:
+                s0 = min(s0, cho_gop)
+            cho_gop = None
+            e0 = max(int(w["end_ms"]) for w in lat)
+            ps = [float(w["p"]) for w in nguon[i1:i2] if w["p"] is not None]
+            for j in range(j1, j2):
+                out[j] = {
+                    "text": tokens[j],
+                    "start_ms": s0,
+                    "end_ms": e0,
+                    "p": (min(ps) if ps else None),
+                }
+    return out
 
 
 def _pham_vi(tu: list[dict[str, Any]], i1: int, i2: int) -> tuple[int | None, int | None, float | None]:

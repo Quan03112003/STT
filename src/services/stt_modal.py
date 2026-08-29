@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import time
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
@@ -25,8 +26,17 @@ class ModalSTTError(RuntimeError):
     """Không gọi được STT/pipeline trên Modal."""
 
 
-def _wait_cancellable_call(call):
-    """Persist a Modal FunctionCall ID and poll it with logical cancel checkpoints."""
+# Phải TRÙNG với `modal_app.DIAR_PROGRESS_DICT` — hai tiến trình khác nhau gặp nhau ở
+# đúng cái tên này; lệch tên là thanh tiến độ im lặng đứng im.
+DIAR_PROGRESS_DICT = "p034-diarize-progress"
+
+
+def _wait_cancellable_call(call, on_tick=None):
+    """Persist a Modal FunctionCall ID and poll it with logical cancel checkpoints.
+
+    `on_tick` chạy mỗi vòng chờ (~1s). Vòng lặp này vốn đã phải quay đều để kiểm tra huỷ,
+    nên nó là chỗ RẺ NHẤT để đọc thêm tiến độ — không cần thêm thread hay timer nào.
+    """
     from modal.exception import TimeoutError as ModalTimeoutError
 
     from src.services import operation_service
@@ -41,6 +51,11 @@ def _wait_cancellable_call(call):
     try:
         while True:
             operation_service.check_active(run_id)
+            if on_tick is not None:
+                try:
+                    on_tick()
+                except Exception:  # noqa: BLE001
+                    pass  # đọc tiến độ hỏng không được làm chết lượt chờ kết quả
             try:
                 return call.get(timeout=1.0)
             except (ModalTimeoutError, TimeoutError):
@@ -351,8 +366,8 @@ def diarize_and_transcribe_modal(
     # Sequential execution intentionally matches the current single-modal-call
     # cancellation model and avoids STT/diarization GIL contention in one container.
     import modal
-    from src.services.diarize_stt import _assign_words_to_turns
     from src.services import operation_service
+    from src.services.diarize_stt import _assign_words_to_turns
 
     t_split = time.perf_counter()
 
@@ -416,12 +431,69 @@ def diarize_and_transcribe_modal(
     # Full original audio, never chunks.
     audio_bytes = Path(audio_path).read_bytes()
 
-    if operation_service.current_run_id() is not None:
-        diar_raw = _wait_cancellable_call(
-            diar_worker.chay.spawn(audio_bytes, **diar_args)
-        )
-    else:
-        diar_raw = diar_worker.chay.remote(audio_bytes, **diar_args)
+    # Kênh tiến độ diarization.
+    #
+    # `chay` được gọi bằng `.spawn()` để cancel API dừng được đúng input đang chạy — mà một
+    # `.spawn()` thì chỉ trả đúng một kết quả cuối, không có chỗ nhét tiến độ. Nên worker
+    # ghi phần trăm vào `modal.Dict` còn ở đây đọc ra ngay trong vòng chờ-huỷ vốn đã quay
+    # mỗi giây. Giữ được CẢ tiến độ lẫn khả năng huỷ, thay vì phải đổi cái này lấy cái kia.
+    progress_key = uuid.uuid4().hex
+    diar_args["progress_key"] = progress_key
+    bang_tien_do = None
+    if on_progress:
+        try:
+            bang_tien_do = modal.Dict.from_name(
+                DIAR_PROGRESS_DICT,
+                create_if_missing=True,
+                environment_name=settings.modal_environment,
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("Không mở được bảng tiến độ diarize; thanh sẽ đứng im", exc_info=True)
+
+    # ƯỚC LƯỢNG THEO THỜI GIAN, và phải nói rõ đây là ước lượng chứ không phải số đo.
+    #
+    # Đã thử lấy tiến độ THẬT từ sherpa và ĐO ĐƯỢC là không có: `engine.process(callback=...)`
+    # chỉ gọi callback ĐÚNG MỘT LẦN cho file 600s (xem `tien_do_so_lan_callback` trả về từ
+    # `DiarizeCPU.chay`). Nên không tồn tại tín hiệu tăng dần nào để mà đọc.
+    #
+    # Bù lại, thời gian diarize rất dễ đoán vì nó gần như tuyến tính theo độ dài audio: đo
+    # thật 600s audio -> 16-22s diarize (~3-3,7% thời lượng). Lấy hệ số 5% cho rộng tay: thà
+    # thanh chạy chậm hơn thực tế rồi nhảy nốt, còn hơn chạy tới 99% xong đứng đó chờ.
+    #
+    # Kênh Dict vẫn giữ và vẫn được ưu tiên: nếu bản sherpa sau này báo dày hơn thì số THẬT
+    # sẽ tự động thắng số ước lượng, không phải sửa gì thêm.
+    t_diar_bat_dau = time.perf_counter()
+    du_kien_s = max(5.0, float(audio_duration_s or 0) * 0.05)
+
+    def _doc_tien_do() -> None:
+        if not on_progress:
+            return
+        pct = bang_tien_do.get(progress_key, None) if bang_tien_do is not None else None
+        if not isinstance(pct, int):
+            troi = time.perf_counter() - t_diar_bat_dau
+            # Trần 95 chứ không phải 99: chạm 99 rồi đứng im trông y như treo, đúng thứ
+            # thay đổi này sinh ra để bỏ đi.
+            pct = int(min(95.0, troi / du_kien_s * 100.0))
+        # Kẹp trong [1, 99]: 0 nhìn như chưa chạy, còn 100 là mốc chỉ được đặt sau khi
+        # kết quả đã thật sự về tay ở dưới.
+        on_progress({"stt": 100, "diarize": max(1, min(99, pct))})
+
+    try:
+        if operation_service.current_run_id() is not None:
+            diar_raw = _wait_cancellable_call(
+                diar_worker.chay.spawn(audio_bytes, **diar_args),
+                on_tick=_doc_tien_do,
+            )
+        else:
+            diar_raw = diar_worker.chay.remote(audio_bytes, **diar_args)
+    finally:
+        # Worker tự dọn khoá trong `finally`, nhưng nếu container bị giết giữa chừng thì
+        # không kịp — dọn thêm ở đây để Dict không phình theo từng lượt chạy.
+        if bang_tien_do is not None:
+            try:
+                bang_tien_do.pop(progress_key)
+            except Exception:  # noqa: BLE001
+                pass
 
     diar = [
         DiarizationSegment(
