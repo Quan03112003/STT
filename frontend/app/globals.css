@@ -3041,7 +3041,17 @@
 .zoom-chat{
   width:340px;flex-shrink:0;display:flex;flex-direction:column;background:#fff;border-left:1px solid var(--zoom-line)
 }
-.live-transcript{height:100%;min-height:0;display:flex;flex-direction:column;background:#fff;color:var(--zoom-ink)}
+/* Cột phụ đề trực tiếp — cùng khuôn với `.zoom-chat` ngay trên.
+   `width` + `flex-shrink:0` là BẮT BUỘC, không phải trang trí: `.zoom-body` là flex row,
+   `.zoom-video-area` có `flex:1` (basis 0%) nên nó nhường hết chỗ cho item nào có basis
+   theo nội dung. Cột này trước đây chỉ có class Tailwind (`w-80 flex-shrink-0`) mà dự án
+   KHÔNG cài Tailwind — class rỗng nghĩa, nên basis rơi về `auto` = bề rộng nội dung. Càng
+   nói nhiều, transcript càng dài, cột càng phình và bóp khung hình người nói về 0. */
+.zoom-transcript-aside{
+  width:340px;flex-shrink:0;display:flex;flex-direction:column;min-width:0;
+  background:#fff;border-left:1px solid var(--zoom-line)
+}
+.live-transcript{flex:1;height:100%;min-height:0;min-width:0;display:flex;flex-direction:column;background:#fff;color:var(--zoom-ink)}
 .live-transcript-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 15px;border-bottom:1px solid var(--zoom-line);background:linear-gradient(135deg,#fff,#faf9ff)}
 .live-transcript-title{min-width:0;display:flex;align-items:center;gap:8px}.live-transcript-title h3{margin:0;font-size:13px;font-weight:780;white-space:nowrap}
 .live-transcript-dot{position:relative;width:9px;height:9px;border-radius:50%;background:#20a66a;box-shadow:0 0 0 4px rgba(32,166,106,.11)}.live-transcript-dot span{position:absolute;inset:-5px;border:1px solid rgba(32,166,106,.34);border-radius:50%;animation:live-transcript-pulse 1.7s ease-out infinite}
@@ -3130,6 +3140,7 @@
   .zoom-lobby-grid{grid-template-columns:1fr}
   .zoom-root{height:auto;min-height:70vh}
   .zoom-chat{width:100%;position:absolute;inset:62px 0 88px;z-index:30}
+  .zoom-transcript-aside{width:100%;position:absolute;inset:62px 0 88px;z-index:30;border-left:0}
   .zoom-header-center{display:none}
 }
 @media(max-width:620px){

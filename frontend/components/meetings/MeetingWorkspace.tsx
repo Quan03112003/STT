@@ -1851,7 +1851,7 @@ export function MeetingWorkspace() {
         )}
 
         {liveCaptionPolicy.showLiveTranscript && transcriptOpen && meeting && (
-          <aside className="w-80 h-full p-2 flex-shrink-0 z-10">
+          <aside className="zoom-transcript-aside">
             <LiveTranscriptPanel meetingId={meeting.id} token={authStore.getToken()} />
           </aside>
         )}
