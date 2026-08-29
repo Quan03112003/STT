@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     app_port: int = Field(default=8000, ge=1, le=65535)
     app_host: str = "0.0.0.0"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # Múi giờ đem HIỂN THỊ cho người dùng và ĐIỀN VÀO VĂN BẢN. DB vẫn lưu UTC — chỉ đổi ở
+    # mép ngoài. Không có nó thì biên bản ghi giờ UTC: cuộc họp 05:26 sáng 30/08 giờ Việt Nam
+    # thành "22 giờ ngày 29 tháng 08", tức SAI NGÀY — một biên bản sai ngày là biên bản vô giá trị.
+    display_timezone: str = "Asia/Ho_Chi_Minh"
     # Cả hai tên loopback: người dùng mở trang bằng tên nào thì trình duyệt gửi Origin tên đó.
     # Thiếu một cái thì cross-origin bị chặn ở bước preflight, mà thông báo lỗi CORS không hề
     # gợi ý là do thiếu origin trong danh sách.

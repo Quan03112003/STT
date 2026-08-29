@@ -79,6 +79,14 @@ async function downloadRecording(meetingId: string, title: string) {
   URL.revokeObjectURL(url);
 }
 
+type ToastKind = "success" | "error" | "info";
+
+const TOAST_ICON: Record<ToastKind, "check" | "close" | "bell"> = {
+  success: "check",
+  error: "close",
+  info: "bell",
+};
+
 export function MeetingWorkspace() {
   const user = useCurrentUser();
   const router = useRouter();
@@ -97,7 +105,14 @@ export function MeetingWorkspace() {
   const [joinCode, setJoinCode] = useState(searchParams.get("join") ?? "");
   const [joinPass, setJoinPass] = useState("");
   const [busy, setBusy] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  // Mức độ đi CÙNG thông báo, không suy ra từ nội dung chữ. Bản cũ hiện dấu ✗ đỏ cho MỌI
+  // toast trừ đúng một chuỗi bắt đầu bằng "Transcript đã sẵn sàng" — nên "Đã sao chép mã
+  // phòng" hay "Cuộc họp đã kết thúc" đều trông như lỗi.
+  const [toast, setToast] = useState<{ text: string; kind: ToastKind } | null>(null);
+  // `thongBao` = trung tính, `thongBaoOk` = thành công, `thongBaoLoi` = lỗi.
+  const thongBao = useCallback((text: string) => setToast({ text, kind: "info" }), []);
+  const thongBaoOk = useCallback((text: string) => setToast({ text, kind: "success" }), []);
+  const thongBaoLoi = useCallback((text: string) => setToast({ text, kind: "error" }), []);
   const [chatOpen, setChatOpen] = useState(false);
   const [transcriptOpen, setTranscriptOpen] = useState(true);
   const [liveCaptionsEnabled, setLiveCaptionsEnabled] = useState<boolean | null>(null);
@@ -304,7 +319,7 @@ export function MeetingWorkspace() {
 
   const onMeetingEnded = useCallback(() => {
     const meetingId = meeting?.id;
-    setToast("Chủ phòng đã kết thúc cuộc họp");
+    thongBao("Chủ phòng đã kết thúc cuộc họp");
     void (async () => {
       if (meetingId) void uploadMySpeakerMp3(meetingId);
       exitToLobby();
@@ -330,7 +345,7 @@ export function MeetingWorkspace() {
         ),
       };
     });
-    setToast(`${fullName?.trim() || "Một thành viên"} đã thoát phòng`);
+    thongBao(`${fullName?.trim() || "Một thành viên"} đã thoát phòng`);
   }, []);
 
   const onPeerJoined = useCallback((peerId: string, fullName?: string) => {
@@ -348,7 +363,7 @@ export function MeetingWorkspace() {
         ),
       };
     });
-    if (fullName?.trim()) setToast(`${fullName.trim()} đã vào phòng`);
+    if (fullName?.trim()) thongBao(`${fullName.trim()} đã vào phòng`);
   }, []);
 
   const onPeerMedia = useCallback((peerId: string, state: { isMuted: boolean; isCameraOff: boolean }) => {
@@ -367,7 +382,7 @@ export function MeetingWorkspace() {
   }, []);
 
   const onLiveKitError = useCallback((message: string) => {
-    setToast(message);
+    thongBao(message);
     setMediaError(message);
   }, []);
 
@@ -408,17 +423,17 @@ export function MeetingWorkspace() {
     try {
       await navigator.clipboard.writeText(meeting?.room_name ?? "");
       setCopied(true);
-      setToast("Đã sao chép mã phòng");
+      thongBaoOk("Đã sao chép mã phòng");
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
-      setToast("Không thể sao chép mã phòng");
+      thongBaoLoi("Không thể sao chép mã phòng");
     }
   }
 
   async function inviteByEmail() {
     const recipient = inviteEmail.trim();
     if (!recipient || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) {
-      setToast("Vui lòng nhập địa chỉ email hợp lệ");
+      thongBaoLoi("Vui lòng nhập địa chỉ email hợp lệ");
       return;
     }
     if (!meeting) return;
@@ -426,9 +441,9 @@ export function MeetingWorkspace() {
     try {
       await api.sendMeetingInvite(meeting.id, recipient);
       setInviteEmail("");
-      setToast(`Đã gửi email mời tới ${recipient}`);
+      thongBaoOk(`Đã gửi email mời tới ${recipient}`);
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không thể gửi email mời");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không thể gửi email mời");
     }
   }
 
@@ -689,7 +704,7 @@ export function MeetingWorkspace() {
       recorder.start(1000);
       if (meeting) {
         void api.createMeetingRecordingAnchor(meeting.id).catch(() => {
-          setToast("Không đồng bộ được mốc ghi âm với server");
+          thongBaoLoi("Không đồng bộ được mốc ghi âm với server");
         });
       }
     } catch {
@@ -735,7 +750,7 @@ export function MeetingWorkspace() {
       await api.uploadSpeakerMp3(meetingId, blob);
       return true;
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không lưu được MP3 mic của bạn");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không lưu được MP3 mic của bạn");
       return false;
     }
   }
@@ -757,7 +772,7 @@ export function MeetingWorkspace() {
         if (leftSessionRef.current) return;
         if (latest.status === "ended") {
           leftSessionRef.current = true;
-          setToast("Cuộc họp đã kết thúc");
+          thongBaoOk("Cuộc họp đã kết thúc");
           void uploadMySpeakerMp3(meetingId);
           exitToLobby();
           void reloadHistory();
@@ -771,7 +786,7 @@ export function MeetingWorkspace() {
           return;
         }
         if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-          setToast("Bạn không còn trong phòng họp");
+          thongBao("Bạn không còn trong phòng họp");
           exitToLobby();
           void reloadHistory();
         }
@@ -908,7 +923,7 @@ export function MeetingWorkspace() {
       setBusy(false);
       goToPrejoin(detail);
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không tạo được phòng");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không tạo được phòng");
       setBusy(false);
     }
   }
@@ -916,7 +931,7 @@ export function MeetingWorkspace() {
   async function handleJoin() {
     if (busy) return;
     if (!joinCode.trim()) {
-      setToast("Vui lòng nhập mã phòng");
+      thongBaoLoi("Vui lòng nhập mã phòng");
       return;
     }
     setBusy(true);
@@ -928,7 +943,7 @@ export function MeetingWorkspace() {
       setBusy(false);
       goToPrejoin(detail);
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không tham gia được phòng");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không tham gia được phòng");
       setBusy(false);
     }
   }
@@ -971,7 +986,7 @@ export function MeetingWorkspace() {
           ),
         };
       });
-      setToast(error instanceof ApiError ? error.message : "Không cập nhật được mic");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không cập nhật được mic");
     }
   }
 
@@ -1005,7 +1020,7 @@ export function MeetingWorkspace() {
           ),
         };
       });
-      setToast(error instanceof ApiError ? error.message : "Không cập nhật được camera");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không cập nhật được camera");
     }
   }
 
@@ -1017,7 +1032,7 @@ export function MeetingWorkspace() {
       const msg = await api.sendMeetingMessage(meeting.id, content);
       setMeeting((prev) => (prev ? { ...prev, messages: [...prev.messages, msg] } : prev));
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không gửi được tin nhắn");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không gửi được tin nhắn");
     }
   }
 
@@ -1031,7 +1046,7 @@ export function MeetingWorkspace() {
       void uploadMySpeakerMp3(meetingId);
       await api.leaveMeeting(meetingId);
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không rời được phòng");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không rời được phòng");
     } finally {
       exitToLobby();
       setLeaving(false);
@@ -1085,7 +1100,8 @@ export function MeetingWorkspace() {
           const completedAfterSec = finalizationStartedAtRef.current === null
             ? 0
             : Math.max(0, Math.round((performance.now() - finalizationStartedAtRef.current) / 1000));
-          setToast(
+          // Có lời nói -> thành công; không nhận được gì -> đó là hỏng, đừng tô xanh.
+          (segmentCount > 0 ? thongBaoOk : thongBaoLoi)(
             segmentCount > 0
               ? `Transcript đã sẵn sàng · Cuộc họp ${formatDuration(meetingDurationAtEndRef.current)} · chuyển text sau ${formatDuration(completedAfterSec)}.`
               : "Voice-to-text đã hoàn tất nhưng không nhận được lời nói. Hãy kiểm tra microphone và bản ghi.",
@@ -1097,7 +1113,7 @@ export function MeetingWorkspace() {
         }
 
         if (transcript.status === "empty" && transcript.progress_pct === null) {
-          setToast(transcript.progress_stage || "Voice-to-text chưa thể chạy. Bản ghi vẫn được giữ lại.");
+          thongBaoLoi(transcript.progress_stage || "Voice-to-text chưa thể chạy. Bản ghi vẫn được giữ lại.");
           setIsTranscribing(false);
           setPhase("lobby");
           void reloadHistory();
@@ -1109,7 +1125,7 @@ export function MeetingWorkspace() {
       await new Promise((resolve) => setTimeout(resolve, 2_000));
     }
 
-    setToast("Bản ghi vẫn đang được xử lý. Bạn có thể kiểm tra lại trong lịch sử cuộc họp.");
+    thongBao("Bản ghi vẫn đang được xử lý. Bạn có thể kiểm tra lại trong lịch sử cuộc họp.");
     setIsTranscribing(false);
     setPhase("lobby");
     void reloadHistory();
@@ -1154,9 +1170,9 @@ export function MeetingWorkspace() {
       setInCallIds(new Set());
       setIsTranscribing(false);
       setPhase("lobby");
-      setToast("Cuộc họp đã kết thúc. Hệ thống đang xử lý bản ghi và transcript.");
+      thongBaoOk("Cuộc họp đã kết thúc. Hệ thống đang xử lý bản ghi và transcript.");
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không thể kết thúc cuộc họp hoặc xếp voice-to-text");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không thể kết thúc cuộc họp hoặc xếp voice-to-text");
       setIsTranscribing(false);
       exitToLobby();
     } finally {
@@ -1173,7 +1189,7 @@ export function MeetingWorkspace() {
     try {
       const summary = await api.getMeetingSummary(meetingId);
       if (summary.status === "empty") {
-        setToast("Cuộc họp này chưa có transcript");
+        thongBaoLoi("Cuộc họp này chưa có transcript");
         setPhase("lobby");
         return;
       }
@@ -1183,11 +1199,11 @@ export function MeetingWorkspace() {
         return;
       }
       await api.runMeetingSummary(meetingId);
-      setToast("Đã xếp hàng tóm tắt. Bạn có thể đóng trình duyệt và quay lại sau.");
+      thongBaoOk("Đã xếp hàng tóm tắt. Bạn có thể đóng trình duyệt và quay lại sau.");
       setPhase("lobby");
       void reloadHistory();
     } catch (error) {
-      setToast(error instanceof ApiError ? error.message : "Không tải được tóm tắt");
+      thongBaoLoi(error instanceof ApiError ? error.message : "Không tải được tóm tắt");
       setPhase("lobby");
     } finally {
       setBusy(false);
@@ -1246,7 +1262,7 @@ export function MeetingWorkspace() {
   if (phase === "summarizing") {
     return (
       <div className="zoom-root">
-        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast zoom-toast-${toast.kind}`}><Icon name={TOAST_ICON[toast.kind]} size={16}/>{toast.text}</div>}
         <div className="zoom-lobby">
           <div className={`zoom-card ${isTranscribing ? "zoom-transcription-card" : ""}`} style={{ maxWidth: isTranscribing ? 640 : 520, margin: "2rem auto" }}>
             <div className={`zoom-card-head ${isTranscribing ? "zoom-transcription-head" : ""}`}>
@@ -1314,7 +1330,7 @@ export function MeetingWorkspace() {
   if (phase === "summary" && lastSummary) {
     return (
       <div className="zoom-root">
-        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast zoom-toast-${toast.kind}`}><Icon name={TOAST_ICON[toast.kind]} size={16}/>{toast.text}</div>}
         <div className="zoom-lobby">
           <div className="zoom-card" style={{ maxWidth: 720, margin: "2rem auto" }}>
             <div className="zoom-card-head">
@@ -1452,7 +1468,7 @@ export function MeetingWorkspace() {
   if (phase === "prejoin" && pendingMeeting) {
     return (
       <div className="zoom-root">
-        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast zoom-toast-${toast.kind}`}><Icon name={TOAST_ICON[toast.kind]} size={16}/>{toast.text}</div>}
         <div className="zoom-prejoin">
           <div className="zoom-prejoin-card">
             <div className="zoom-prejoin-head">
@@ -1517,7 +1533,7 @@ export function MeetingWorkspace() {
   if (phase !== "meeting" || !meeting) {
     return (
       <div className="zoom-root">
-        {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
+        {toast && <div className={`zoom-toast zoom-toast-${toast.kind}`}><Icon name={TOAST_ICON[toast.kind]} size={16}/>{toast.text}</div>}
         <div className="zoom-lobby">
           <div className="zoom-lobby-grid">
             <div className="zoom-card">
@@ -1631,7 +1647,7 @@ export function MeetingWorkspace() {
                           type="button"
                           className="zoom-link-btn"
                           disabled={!item.recording_url}
-                          onClick={() => void downloadRecording(item.id, item.title).catch((e) => setToast(String(e.message)))}
+                          onClick={() => void downloadRecording(item.id, item.title).catch((e) => thongBaoLoi(String(e.message)))}
                         >
                           <Icon name="download" size={14}/> Tải
                         </button>
@@ -1644,11 +1660,11 @@ export function MeetingWorkspace() {
                             setDeletingId(item.id);
                             void api.deleteMeetingRecording(item.id)
                               .then(() => {
-                                setToast("Đã xóa file ghi âm");
+                                thongBaoOk("Đã xóa file ghi âm");
                                 void reloadHistory();
                               })
                               .catch((error) => {
-                                setToast(error instanceof ApiError ? error.message : "Không xóa được ghi âm");
+                                thongBaoLoi(error instanceof ApiError ? error.message : "Không xóa được ghi âm");
                               })
                               .finally(() => setDeletingId(null));
                           }}
@@ -1680,7 +1696,7 @@ export function MeetingWorkspace() {
 
   return (
     <div className="zoom-root">
-      {toast && <div className={`zoom-toast ${toast.startsWith("Transcript đã sẵn sàng") ? "zoom-toast-success" : ""}`}><Icon name={toast.startsWith("Transcript đã sẵn sàng") ? "check" : "close"} size={16}/>{toast}</div>}
+      {toast && <div className={`zoom-toast zoom-toast-${toast.kind}`}><Icon name={TOAST_ICON[toast.kind]} size={16}/>{toast.text}</div>}
       {(ending || leaving) && (
         <div className="zoom-ending-overlay">
           <Icon name="loader" size={28} className="zoom-spin"/>

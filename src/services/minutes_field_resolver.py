@@ -33,9 +33,10 @@ from __future__ import annotations
 import unicodedata
 import uuid
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 from src.agents.nodes.field_mapper import (
     KHONG_CO_NGUON,
@@ -44,6 +45,7 @@ from src.agents.nodes.field_mapper import (
     FilledFieldResult,
     ReasonCode,
 )
+from src.config import get_settings
 from src.core.logging import get_logger
 from src.db.enums import ClaimType, FactType
 from src.db.models import Citation, Fact, SummaryItem, TemplateField, TranscriptSegment
@@ -428,25 +430,48 @@ class MinutesFieldResolver:
     def _muc_dich(self) -> str | None:
         return self._job.overview
 
+    def _moc_bat_dau(self) -> datetime | None:
+        """Mốc bắt đầu, ĐÃ ĐỔI VỀ MÚI GIỜ HIỂN THỊ.
+
+        DB lưu UTC (Postgres `timestamptz`). Trước đây chỗ này `strftime` thẳng trên giá trị
+        UTC, nên biên bản ghi giờ UTC: cuộc họp lúc 05:26 sáng 30/08 giờ Việt Nam ra
+        "22 giờ ngày 29 tháng 08" — lệch 7 tiếng và SAI HẲN MỘT NGÀY. Biên bản sai ngày thì
+        không còn giá trị pháp lý nào, nên đây không phải chuyện làm đẹp.
+
+        Mốc naive (không mang tzinfo) được coi là UTC — đúng quy ước của mọi chỗ khác trong
+        `src/services` (xem `auth_service._bao_dam_utc`).
+        """
+        tao_luc = self._job.created_at
+        if not isinstance(tao_luc, datetime):
+            return None
+        if tao_luc.tzinfo is None:
+            tao_luc = tao_luc.replace(tzinfo=UTC)
+        try:
+            return tao_luc.astimezone(ZoneInfo(get_settings().display_timezone))
+        except Exception:
+            # Tên múi giờ sai / thiếu tzdata: thà ghi UTC còn hơn không ghi được gì, nhưng
+            # phải để lại dấu vết chứ không im lặng.
+            logger.warning(
+                "Múi giờ hiển thị %r không dùng được — biên bản sẽ ghi giờ UTC",
+                get_settings().display_timezone,
+            )
+            return tao_luc
+
     def _ngay_hop(self) -> str | None:
         """Ngày nguồn: audio dùng lúc upload; meeting dùng `meetings.started_at` thật.
 
         File ghi âm cũ vẫn có thể lệch vì MP3 không mang metadata ngày họp; người dùng sửa tay
         trường hợp đó ở HITL #2. Meeting trực tuyến không có sai lệch này.
         """
-        tao_luc = self._job.created_at
-        if not isinstance(tao_luc, datetime):
-            return None
-        return tao_luc.strftime("%d/%m/%Y")
+        moc = self._moc_bat_dau()
+        return moc.strftime("%d/%m/%Y") if moc else None
 
     def _mot_phan_thoi_gian(self, dinh_dang: str) -> str | None:
         """Một mảnh của mốc thời gian bắt đầu, theo `strftime`. Cùng nguồn `created_at` với
         `_ngay_hop` nên thừa hưởng đúng cảnh báo ở đó: audio dùng lúc upload, có thể lệch ngày
         họp thật; người dùng sửa tay ở HITL #2."""
-        tao_luc = self._job.created_at
-        if not isinstance(tao_luc, datetime):
-            return None
-        return tao_luc.strftime(dinh_dang)
+        moc = self._moc_bat_dau()
+        return moc.strftime(dinh_dang) if moc else None
 
     def _gio(self) -> str | None:
         return self._mot_phan_thoi_gian("%H")

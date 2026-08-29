@@ -2830,11 +2830,16 @@
 @keyframes zoom-spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
 @keyframes zoom-speaker-pulse{0%,100%{box-shadow:0 0 0 2px rgba(103,87,232,.22)}50%{box-shadow:0 0 0 7px rgba(103,87,232,.06)}}
 
+/* Mặc định TRUNG TÍNH. Trước đây mặc định là màu lỗi (đỏ) nên mọi thông báo bình thường —
+   "Đã sao chép mã phòng", "Cuộc họp đã kết thúc" — đều trông như hỏng việc. Mức độ giờ do
+   `ToastKind` quyết định, không đoán theo tiền tố chuỗi. */
 .zoom-toast{
   position:absolute;top:16px;right:16px;z-index:50;display:flex;align-items:center;gap:10px;
-  padding:12px 18px;border-radius:12px;background:#fff1f3;color:#a9364a;font-size:14px;font-weight:700;
-  border:1px solid #f2bbc5;box-shadow:var(--shadow-sm);max-width:340px
+  padding:12px 18px;border-radius:12px;background:#fff;color:var(--text);font-size:14px;font-weight:700;
+  border:1px solid var(--line);box-shadow:var(--shadow-sm);max-width:340px
 }
+.zoom-toast-info{background:#f2f0ff;color:#4b3fbb;border-color:#ddd6ff}
+.zoom-toast-error{background:#fff1f3;color:#a9364a;border-color:#f2bbc5}
 
 .zoom-lobby{
   flex:1;display:flex;flex-direction:column;align-items:center;padding:2rem 1.25rem 1.5rem;overflow:auto;position:relative;
