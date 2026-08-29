@@ -1,0 +1,6 @@
+{
+  "component": "QueryRewriter",
+  "applicable": false,
+  "value": null,
+  "reason": "Production QueryRewriter rewrites unconditionally. src/agents/nodes/query_rewriter.py exposes no confidence, score or similarity gate: QUERY_REWRITER_BACKEND runs, and QUERY_REWRITER_FALLBACK runs ONLY when that backend raises (timeout / Modal down / 429). If both fail the original query is retrieved with. That is exception handling, not a tunable decision threshold."
+}
