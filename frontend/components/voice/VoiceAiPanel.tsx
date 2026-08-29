@@ -302,6 +302,11 @@ export function VoiceAiPanel({
   ] = useState(false);
 
   const [
+    dangDungMauCoSan,
+    setDangDungMauCoSan,
+  ] = useState(false);
+
+  const [
     dangDienTuDong,
     setDangDienTuDong,
   ] = useState(false);
@@ -759,6 +764,29 @@ export function VoiceAiPanel({
       void handleUploadMauDocx(file).finally(function resetInput() {
         inputEl.value = "";
       });
+    }
+  }
+
+  /** Dùng THẲNG mẫu biên bản có sẵn của hệ thống.
+   *
+   * Trước đây chỗ này chỉ tải file về máy, rồi người dùng phải tự tìm nó trong thư mục
+   * Downloads và tải ngược lên — ba thao tác cho một việc mà máy tự làm được. Backend
+   * đưa file đóng gói sẵn qua đúng đường của bản tải lên, nên `contractTemplate` trả về
+   * giống hệt và mọi bước sau (chờ phân tích, điền, xuất) không đổi một dòng nào. */
+  async function handleDungMauCoSan() {
+    setLoiHopDong(null);
+    setDangDungMauCoSan(true);
+
+    try {
+      setContractTemplate(await api.useStarterMinutesTemplate());
+    } catch (loi) {
+      setLoiHopDong(
+        loi instanceof ApiError
+          ? loi.message
+          : "Không dùng được mẫu biên bản có sẵn.",
+      );
+    } finally {
+      setDangDungMauCoSan(false);
     }
   }
 
@@ -1558,11 +1586,11 @@ export function VoiceAiPanel({
                         Tạo tài liệu từ mẫu
                       </h4>
                       <p>
-                        Tải lên mẫu biên bản .docx của bạn — hệ thống
-                        nhận ra các mục theo nhãn tiếng Việt ("Thành
-                        phần tham dự", "Nội dung cuộc họp", "Kết
-                        luận"...) rồi điền từ nội dung cuộc họp này.
-                        Mẫu có sẵn biến
+                        Dùng ngay mẫu biên bản có sẵn của hệ thống, hoặc
+                        tải lên mẫu .docx của bạn — hệ thống nhận ra các mục
+                        theo nhãn tiếng Việt ("Thành phần tham dự", "Nội dung
+                        cuộc họp", "Kết luận"...) rồi điền từ nội dung cuộc
+                        họp này. Mẫu có sẵn biến
                         {" {{ten_bien}} "}
                         cũng dùng được.
                       </p>
@@ -1610,6 +1638,21 @@ export function VoiceAiPanel({
 
                       <button
                         type="button"
+                        className="voice-contract-starter-use"
+                        disabled={dangDungMauCoSan || dangTaiMau}
+                        onClick={() => void handleDungMauCoSan()}
+                      >
+                        <Icon
+                          name="files"
+                          size={14}
+                        />
+                        {dangDungMauCoSan
+                          ? "Đang chuẩn bị mẫu..."
+                          : "Dùng mẫu biên bản có sẵn"}
+                      </button>
+
+                      <button
+                        type="button"
                         className="voice-contract-starter-link"
                         disabled={dangTaiMauChuan}
                         onClick={() => void handleTaiMauChuan()}
@@ -1620,7 +1663,7 @@ export function VoiceAiPanel({
                         />
                         {dangTaiMauChuan
                           ? "Đang tải..."
-                          : "Tải mẫu biên bản chuẩn"}
+                          : "Tải mẫu về máy"}
                       </button>
                     </div>
                   )}

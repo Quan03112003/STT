@@ -2489,6 +2489,25 @@
   flex-wrap:wrap;
 }
 
+/* Nút "dùng luôn" là hành động CHÍNH nên có viền + nền, còn "tải về máy" tụt xuống thành
+   link mờ như cũ — trước đây tải-về là lối duy nhất, giờ chỉ dành cho ai muốn sửa mẫu. */
+.voice-contract-starter-use{
+  display:inline-flex;
+  align-items:center;
+  gap:.4rem;
+  border:1px solid var(--primary);
+  border-radius:10px;
+  background:var(--primary-soft);
+  color:var(--primary);
+  font-size:.8rem;
+  font-weight:650;
+  cursor:pointer;
+  padding:.5rem .8rem;
+}
+
+.voice-contract-starter-use:hover:not(:disabled){background:#e6e0ff}
+.voice-contract-starter-use:disabled{opacity:.5;cursor:default}
+
 .voice-contract-starter-link{
   display:inline-flex;
   align-items:center;

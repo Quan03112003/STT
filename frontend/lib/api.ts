@@ -408,6 +408,18 @@ export const api = {
   deleteContractTemplate: async (templateId: string) =>
     apiFetch<void>(`/api/v1/contracts/templates/${templateId}`, { method: "DELETE" }),
 
+  /** Dùng THẲNG mẫu biên bản dựng sẵn của hệ thống — không bắt người dùng tải về rồi tải
+   * lên lại. Trả về đúng `ContractTemplate` như khi họ tự tải mẫu lên, nên phía gọi xử lý
+   * y hệt (chờ `status` chuyển từ `uploaded` sang `parsed`). */
+  useStarterMinutesTemplate: async function useStarterMinutesTemplate(title?: string) {
+    const body = new FormData();
+    if (title) body.append("title", title);
+    return apiFetch<ContractTemplate>("/api/v1/contracts/templates/use-starter", {
+      method: "POST",
+      body,
+    });
+  },
+
   /** Tải mẫu biên bản .docx CHUẨN — đã cắm sẵn đúng bộ từ khoá MinutesFieldResolver nhận ra.
    * Trả `Blob` (không phải JSON) — endpoint trả file thẳng, không qua `apiFetch`. */
   downloadStarterMinutesTemplate: async function downloadStarterMinutesTemplate(): Promise<Blob> {

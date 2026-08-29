@@ -6,6 +6,7 @@ docs/planning/contract_autofill_plan.md §4.
 from __future__ import annotations
 
 import uuid
+from pathlib import Path
 
 from fastapi import APIRouter, File, Form, Query, UploadFile, status
 from fastapi.responses import Response
@@ -30,6 +31,11 @@ from src.services.minutes_template_builder import MinutesTemplateBuilder
 router = APIRouter(prefix="/contracts", tags=["Contracts"])
 
 _DOCX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+# Mẫu biên bản họp đóng gói theo mã nguồn (không phải dữ liệu người dùng, không nằm ở R2):
+# nó phải có mặt kể cả khi kho lưu trữ ngoài chưa cấu hình, và phải cùng phiên bản với code.
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_STARTER_MINUTES_DOCX = _REPO_ROOT / "src/assets/templates/bien_ban_hop_chuan.docx"
 
 
 @router.post(
@@ -113,6 +119,43 @@ def download_starter_template(
         headers={
             "Content-Disposition": 'attachment; filename="mau_bien_ban_chuan.docx"',
         },
+    )
+
+
+@router.post(
+    "/templates/use-starter",
+    response_model=ContractTemplateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Dùng thẳng mẫu biên bản dựng sẵn — không bắt người dùng tải về rồi tải lên lại",
+)
+def use_starter_template(
+    db: DbSession,
+    user: CurrentUser,
+    title: str | None = Form(default=None, max_length=255),
+) -> ContractTemplateResponse:
+    """Tạo mẫu từ file `.docx` đóng gói sẵn trong repo, đi qua ĐÚNG đường của bản tải lên.
+
+    Vì sao không dùng lại `MinutesTemplateBuilder.tao_mau_chuan()`: bản đó sinh mẫu bằng
+    code với cú pháp `{{ten_bien}}`, còn file này là biên bản Word đời thật (chỗ điền là
+    dấu chấm lửng) — `MinutesSectionScanner` nhận ra 11 mục trên nó mà không cần LLM.
+
+    Đặt TRƯỚC `/templates/{template_id}` cùng lý do với `/templates/starter`: FastAPI thử
+    route theo thứ tự khai báo, để sau thì `"use-starter"` bị khớp vào `template_id: UUID`
+    và trả 422.
+    """
+    duong_dan = _STARTER_MINUTES_DOCX
+    if not duong_dan.is_file():
+        raise BadRequestError(
+            f"Thiếu mẫu biên bản dựng sẵn tại {duong_dan.relative_to(_REPO_ROOT)} — "
+            "kiểm tra lại bước đóng gói"
+        )
+
+    return ContractTemplateService(db).tao_moi(
+        user.id,
+        file_data=duong_dan.read_bytes(),
+        filename=duong_dan.name,
+        title=title or "Biên bản họp (mẫu có sẵn)",
+        document_type=DocumentType.MINUTES,
     )
 
 
