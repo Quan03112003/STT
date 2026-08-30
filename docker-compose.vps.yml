@@ -110,6 +110,18 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    # ĐÈ healthcheck kế thừa từ `Dockerfile` (cái đó gọi `localhost:8000/health`, mà worker
+    # không chạy web server nên đỏ vĩnh viễn). Ở đây hỏi thẳng Redis xem worker của CHÍNH
+    # container này còn đăng ký không — xem `scripts/rq_worker_healthcheck.py`.
+    #
+    # `start_period` 40s: worker nạp module nặng (torch, sherpa) trước khi đăng ký với Redis;
+    # thiếu khoảng chờ này thì mấy nhịp đầu đỏ oan rồi container bị đánh dấu unhealthy.
+    healthcheck:
+      test: ["CMD", "python", "scripts/rq_worker_healthcheck.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
     deploy:
       resources:
         limits:
