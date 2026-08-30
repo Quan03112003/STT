@@ -1,0 +1,44 @@
+# Workflow TẠM — chỉ để trả lời một câu hỏi: secret DOCKERHUB_* còn dùng được không?
+#
+# Hai secret này khai từ 21/08 nhưng KHÔNG workflow nào dùng, nên chưa ai biết chúng còn
+# sống hay đã hết hạn. Không đọc được giá trị secret từ ngoài (GitHub mã hoá một chiều),
+# nên cách duy nhất là thử đăng nhập thật.
+#
+# Chỉ chạy bằng tay (`workflow_dispatch`), không đụng vào push. XOÁ FILE NÀY sau khi có
+# câu trả lời — giữ lại chỉ thêm một workflow vô nghĩa trong danh sách.
+
+name: Thu Docker Hub
+
+on:
+  workflow_dispatch:
+
+jobs:
+  thu-dang-nhap:
+    runs-on: self-hosted
+    steps:
+      - name: Kiểm secret có tồn tại không
+        run: |
+          if [ -z "${{ secrets.DOCKERHUB_USERNAME }}" ]; then
+            echo "DOCKERHUB_USERNAME rỗng"; exit 1
+          fi
+          if [ -z "${{ secrets.DOCKERHUB_TOKEN }}" ]; then
+            echo "DOCKERHUB_TOKEN rỗng"; exit 1
+          fi
+          echo "Cả hai secret đều có giá trị."
+
+      - name: Đăng nhập Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Xác nhận đẩy được (dùng image tí hon, không dựng gì)
+        run: |
+          # `hello-world` ~20 KB. Gắn thẻ vào namespace của tài khoản rồi đẩy thử: đây là
+          # phép thử DUY NHẤT chứng minh token có quyền GHI, không chỉ quyền đọc.
+          docker pull hello-world:latest
+          DICH="${{ secrets.DOCKERHUB_USERNAME }}/p034-thu-quyen:tam"
+          docker tag hello-world:latest "$DICH"
+          docker push "$DICH"
+          echo "Đẩy được: $DICH"
+          echo "Nhớ xoá repo 'p034-thu-quyen' trên Docker Hub sau khi xem xong."
