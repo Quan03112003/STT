@@ -11,6 +11,16 @@ ignore = ["E501"]
 # Hạ chữ hoa xuống thường là đứt liên kết giữa test và tài liệu, nên tắt N802 ở tests/.
 "tests/**/*.py" = ["N802"]
 "tests/*.py" = ["N802"]
+# Import module dài dưới bí danh viết hoa để kịch bản test đọc gọn (`E.ham(...)`).
+"tests/test_router_eval_core_verbatim.py" = ["N802", "N812"]
+# Mã huấn luyện Qwen chép nguyên từ notebook Kaggle. Giữ NGUYÊN VĂN để đối chiếu được với
+# bản đã chạy trên Kaggle — viết lại cho hợp lint là mất khả năng so sánh, mà file này
+# KHÔNG chạy trong production (chỉ dùng khi train lại).
+"src/modal/modal_qwen_train.py" = ["E702", "E741"]
+# `ModalTemplateParserTimeout` là tên CÔNG KHAI, đã dùng ở nơi khác trong mã và trong tài
+# liệu. Đổi thành ...TimeoutError chỉ để hợp quy ước đặt tên là thay đổi phá vỡ tương thích
+# mà không được gì.
+"src/services/modal_templateparser_v5.py" = ["N818"]
 
 [format]
 quote-style = "double"

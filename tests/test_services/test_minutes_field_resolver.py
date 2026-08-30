@@ -8,8 +8,7 @@ làm cho `FieldMapper`.
 import uuid
 from datetime import date, datetime
 
-from src.db.enums import FactType
-from src.db.enums import ClaimType, CitationSourceType
+from src.db.enums import CitationSourceType, ClaimType, FactType
 from src.db.models import (
     AudioJob,
     Citation,

@@ -146,7 +146,7 @@ def test_summarize_giu_facts_khi_analyst_loi(db_session, monkeypatch):
     )
     db_session.commit()
 
-    async def fake_pipeline(_tr, on_step=None):
+    async def fake_pipeline(_tr, on_step=None, **_kwargs):
         return {
             "facts": [
                 {

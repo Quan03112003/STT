@@ -29,6 +29,7 @@ from src.db.models import (
     SummaryItem,
     TranscriptSegment,
 )
+from src.models.operation import OperationSourceType
 from src.models.voice import (
     AudioJobResponse,
     AudioPlaybackUrlResponse,
@@ -42,7 +43,6 @@ from src.models.voice import (
     TranscriptResponse,
     TranscriptSegmentItem,
 )
-from src.models.operation import OperationSourceType
 from src.queue import get_redis
 from src.services import job_progress
 from src.services.curator_diff import (

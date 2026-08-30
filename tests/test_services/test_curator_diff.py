@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from src.services.curator_diff import (
     STATUS_CORRECTED,
-    _tu_tho,
     STATUS_UNCHANGED,
+    _tu_tho,
     build_correction_spans,
     count_corrected,
 )

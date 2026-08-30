@@ -28,7 +28,7 @@ from src.services.offline_meeting_stream_service import OFFLINE_ROOT
 from src.services.offline_silence_segments import split_turns_on_silence
 from src.services.offline_speaker_registry import MeetingSpeakerRegistry
 from src.services.speaker_embedding import SpeakerEmbeddingExtractor
-from src.services.stt_modal import transcribe_file_modal
+from src.services.stt_modal import diarize_and_transcribe_modal, transcribe_file_modal
 
 SAMPLE_RATE = 16_000
 SILENCE_SPLIT_S = 0.7

@@ -53,8 +53,9 @@ from src.models.contract import (
     FilledDocumentFieldResponse,
     FilledDocumentPreviewResponse,
     FilledDocumentResponse,
+    PreviewBlock,
+    PreviewPart,
 )
-from src.models.contract import PreviewBlock, PreviewPart
 from src.models.voice import CitationItem
 from src.queue import get_queue
 from src.services import meeting_service, meeting_transcript_service

@@ -213,7 +213,7 @@ class NhanhMuc:
     # Nhãn không có vai nhưng nằm trong `_NHAN_NHAP_TAY` -> vẫn là chỗ điền, chỉ là người
     # dùng tự gõ. Tách khỏi `vai` vì hai thứ đi hai đường khác nhau ở `_gan_vai`.
     khoa_nhap_tay: str = ""
-    con: list["NhanhMuc"] = field(default_factory=list)
+    con: list[NhanhMuc] = field(default_factory=list)
     # Paragraph đầu tiên KHÔNG còn thuộc mục này (mục kế tiếp cùng cấp hoặc cao hơn). Đây là
     # thứ cho phép mục cha lấy hàng dấu chấm nằm dưới một mục con của chính nó mà vẫn không
     # bao giờ với sang mục khác — xem `_tim_hang_cham_trong_pham_vi`.

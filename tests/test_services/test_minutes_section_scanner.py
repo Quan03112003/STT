@@ -11,6 +11,7 @@ from io import BytesIO
 import pytest
 from docx import Document
 
+from src.services.document_exporter import DocumentExporter
 from src.services.minutes_field_resolver import FieldRole
 from src.services.minutes_section_scanner import (
     CAP_A_RAP,
@@ -21,7 +22,6 @@ from src.services.minutes_section_scanner import (
     KIEU_SAU_NHAN,
     MinutesSectionScanner,
 )
-from src.services.document_exporter import DocumentExporter
 from src.services.template_jinja_converter import chuyen_sang_jinja_theo_vi_tri
 
 _CHAM = "…" * 20

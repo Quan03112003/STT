@@ -36,7 +36,7 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
-from src.services.vi_numerals import BIG, DIG, TENS_UNIT, ZERO_FILL, canon, numeralize
+from src.services.vi_numerals import BIG, DIG, TENS_UNIT, ZERO_FILL, canon
 
 # A number present in the candidate but in neither the RAW nor its numeral-folded form is
 # invented. Folding is what makes "mười lăm" -> "15" a supported correction rather than a

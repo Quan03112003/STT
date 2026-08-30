@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import numpy as np
 
-
 DEFAULT_THRESHOLD_DB: float = -42.0
 DEFAULT_THRESHOLD_RMS: float = 10 ** (DEFAULT_THRESHOLD_DB / 20.0)  # ~0.00794
 DEFAULT_FRAME_MS: int = 30

@@ -50,7 +50,7 @@ class TemplatePrediction(BaseModel):
     raw_output: str | None = None
 
     @model_validator(mode="after")
-    def validate_semantics(self) -> "TemplatePrediction":
+    def validate_semantics(self) -> TemplatePrediction:
         if self.is_placeholder:
             if not (self.field_key or "").strip():
                 raise ValueError("positive placeholder is missing field_key")

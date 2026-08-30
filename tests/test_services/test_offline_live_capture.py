@@ -20,7 +20,6 @@ from scripts.streaming_load_benchmark import FakeRedis
 from src.db.enums import MeetingStatus
 from src.models.meeting_stream import AudioChunkPayload, EndStreamRequest
 from src.services import meeting_stream_service
-
 from tests.test_streaming_stt_worker import _MeetingDb
 from tests.test_streaming_zipformer_path import _FakeZipformerProvider
 
