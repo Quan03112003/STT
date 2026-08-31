@@ -149,6 +149,11 @@ services:
     env_file: [.env]
     environment:
       REDIS_URL: redis://redis:6379/0
+    volumes:
+      # Model Live ASR (49 MB) KHÔNG nằm trong image và không trong git — tải bằng
+      # `scripts/download_zipformer_live_model.sh`. Thiếu nó thì `create_live_asr_provider()`
+      # trả None và MỌI phụ đề ra "Phụ đề trực tiếp tạm thời không khả dụng".
+      - ./models/zipformer-30m-rnnt-streaming-6000h:/app/models/zipformer-30m-rnnt-streaming-6000h:ro
     depends_on:
       redis:
         condition: service_healthy
