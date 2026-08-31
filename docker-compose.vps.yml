@@ -81,6 +81,9 @@ services:
       # Web KHÔNG chạy worker: có service `worker` riêng bên dưới. Bật cái này thì hai nơi
       # cùng nhận một job — chính là kiểu lỗi mà việc tách worker sinh ra để tránh.
       RUN_WORKER_IN_PROCESS: "false"
+    volumes:
+      # Xem ghi chú ở khai báo `meeting-recordings` cuối file.
+      - meeting-recordings:/app/data/meeting_recordings
     depends_on:
       redis:
         condition: service_healthy
@@ -106,6 +109,9 @@ services:
     env_file: [.env]
     environment:
       REDIS_URL: redis://redis:6379/0
+    volumes:
+      # CÙNG volume với backend — worker ghép mảnh mà trình duyệt đã tải lên backend.
+      - meeting-recordings:/app/data/meeting_recordings
     depends_on:
       redis:
         condition: service_healthy
@@ -173,3 +179,8 @@ volumes:
   caddy-data:
   caddy-config:
   caddy-logs:
+  # Mảnh ghi âm cuộc họp offline. PHẢI dùng chung giữa backend và worker: trình duyệt
+  # tải mảnh `.webm` lên BACKEND, còn worker mới là nơi ghép và giải mã chúng.
+  # Không dùng chung thì worker nhìn vào đĩa RIÊNG của nó, thấy rỗng, và ném
+  # `RuntimeError: no_segments` — đo thật 30/08: backend có 162 mảnh, worker có 0.
+  meeting-recordings:
