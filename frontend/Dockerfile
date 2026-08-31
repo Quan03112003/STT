@@ -29,6 +29,11 @@ RUN useradd -m appuser
 # thiet - khong can COPY node_modules/package.json rieng.
 COPY --from=builder --chown=appuser:appuser /app/.next/standalone ./
 COPY --from=builder --chown=appuser:appuser /app/.next/static ./.next/static
+# `output: standalone` KHONG tu gom thu muc `public/` — Next.js yeu cau chep tay, va thieu
+# buoc nay thi moi file tinh deu 404 trong am tham. Da dinh: `/worklets/pcm-processor.js`
+# tra 404 tren production nen `audioWorklet.addModule()` nem loi, khong manh audio nao duoc
+# gui len, va phu de truc tiep khong bao gio hien du worker hoan toan khoe.
+COPY --from=builder --chown=appuser:appuser /app/public ./public
 
 USER appuser
 
