@@ -112,6 +112,10 @@ services:
     volumes:
       # CÙNG volume với backend — worker ghép mảnh mà trình duyệt đã tải lên backend.
       - meeting-recordings:/app/data/meeting_recordings
+      # Model diarization (47 MB) KHÔNG nằm trong image và cũng không trong git (.gitignore
+      # dòng 61, tải bằng `scripts/download_diarization_models.ps1`). Thiếu nó thì ghép bản
+      # ghi cuộc họp chết với `FileNotFoundError: Thiếu model diarization`.
+      - ./models/diarization:/app/models/diarization:ro
     depends_on:
       redis:
         condition: service_healthy
