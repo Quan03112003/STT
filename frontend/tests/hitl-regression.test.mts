@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { buocTienDo, soHienThi } from "../lib/tienDoMuot.ts";
+import { moTaLoiMic } from "../lib/loiMic.ts";
 
 import { apiErrorFromResponse, errorMessageFromUnknown } from "../lib/apiError.ts";
 import {
@@ -416,4 +417,33 @@ test("soHienThi kep trong 0..100 va lam tron XUONG", () => {
   assert.equal(soHienThi(77.9), 77);
   assert.equal(soHienThi(-5), 0);
   assert.equal(soHienThi(120), 100);
+});
+
+test("loi mic noi ro nguyen nhan, khong nuot thanh cau chung chung", () => {
+  // Ban truoc: moi loi getUserMedia deu thanh "Khong the bat dau hop offline" — nguoi
+  // dung thay mic khong nhan ma khong biet la do chua cap quyen, bi chiem, hay khong co mic.
+  const chan = moTaLoiMic({ name: "NotAllowedError" });
+  assert.match(chan, /ổ khoá|cho phép/i);
+
+  const khongCo = moTaLoiMic({ name: "NotFoundError" });
+  assert.match(khongCo, /không tìm thấy/i);
+
+  const biChiem = moTaLoiMic({ name: "NotReadableError" });
+  assert.match(biChiem, /ứng dụng khác/i);
+
+  // Ba nguyen nhan -> ba cau khac nhau, moi cau chi mot hanh dong khac nhau.
+  assert.notEqual(chan, khongCo);
+  assert.notEqual(khongCo, biChiem);
+});
+
+
+test("thiet bi da chon khong dung duoc -> bao chon lai", () => {
+  assert.match(moTaLoiMic({ name: "OverconstrainedError" }), /chọn lại/i);
+});
+
+
+test("loi la van giu thong diep goc, khong nuot", () => {
+  // Nguoi doc log can thong diep goc de lan ra nguyen nhan.
+  assert.equal(moTaLoiMic(new Error("mat ket noi may chu")), "mat ket noi may chu");
+  assert.equal(moTaLoiMic(null), "Không thể bắt đầu họp offline.");
 });

@@ -5,6 +5,7 @@ import { Icon } from "@/components/ui/Icon";
 import { LiveTranscriptPanel } from "@/components/meetings/LiveTranscriptPanel";
 import { useAudioWorkletCapture } from "@/hooks/useAudioWorkletCapture";
 import { api, ApiError } from "@/lib/api";
+import { moTaLoiMic } from "@/lib/loiMic";
 import { authStore } from "@/lib/authStore";
 import type { OfflineLiveTranscript } from "@/types/meeting";
 
@@ -95,8 +96,17 @@ export function OfflineMeetingWorkspace() {
   async function start() {
     try {
       setMessage("Đang mở microphone…");
+      if (!navigator.mediaDevices?.getUserMedia) {
+        throw new Error(
+          "Trình duyệt không cho phép dùng microphone ở địa chỉ này. "
+          + "Microphone chỉ hoạt động trên HTTPS hoặc localhost.",
+        );
+      }
+      // `ideal` chứ KHÔNG `exact`: `exact` mà thiết bị vừa bị rút hoặc id đã đổi thì
+      // getUserMedia ném OverconstrainedError và không mic nào được chọn, dù máy vẫn còn
+      // mic khác dùng được. `ideal` thì trình duyệt tự lùi về mic mặc định.
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+        audio: deviceId ? { deviceId: { ideal: deviceId } } : true,
         video: false,
       });
       const session = await api.createOfflineMeeting({ title: title.trim() || undefined });
@@ -127,7 +137,10 @@ export function OfflineMeetingWorkspace() {
       media.current?.getTracks().forEach((track) => track.stop());
       setMicStream(null);
       setPhase("error");
-      setMessage(error instanceof ApiError ? error.message : "Không thể bắt đầu họp offline.");
+      // Lỗi microphone là DOMException, KHÔNG phải ApiError — bản trước nuốt hết thành
+      // "Không thể bắt đầu họp offline", che mất nguyên nhân thật nên người dùng không
+      // biết phải làm gì. Mỗi tên lỗi ứng với một cách xử lý khác hẳn nhau.
+      setMessage(moTaLoiMic(error));
     }
   }
 
