@@ -55,7 +55,11 @@
 		# `'unsafe-inline'`/`'unsafe-eval'` ở script-src cũng bắt buộc cho Next.js: nó nhúng
 		# dữ liệu hydrate bằng thẻ script inline. Vẫn chặn được `data:` — tức chặn đúng đòn đã
 		# dính. Muốn bỏ `'unsafe-inline'` thì phải dựng nonce theo từng request.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: https://{$API_DOMAIN}; connect-src 'self' https://{$API_DOMAIN} wss://{$API_DOMAIN}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		# `frame-src ... blob:` BAT BUOC cho tab "Bản in": PdfPreview tải PDF về rồi nhúng
+		# bằng `<iframe src="blob:...">`. Thiếu chỉ thị này thì iframe rơi về `default-src
+		# 'self'` -> trình duyệt chặn và hiện "This content is blocked". Chỉ mở `blob:` cho
+		# frame, KHÔNG mở `data:` — dạng đó mới là thứ mã độc tháng 8 dùng.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: https://{$API_DOMAIN}; connect-src 'self' https://{$API_DOMAIN} wss://{$API_DOMAIN}; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"

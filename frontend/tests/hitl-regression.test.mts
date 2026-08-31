@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { buocTienDo, soHienThi } from "../lib/tienDoMuot.ts";
+
 import { apiErrorFromResponse, errorMessageFromUnknown } from "../lib/apiError.ts";
 import {
   NGUONG_TIN_CAY_MAC_DINH,
@@ -370,4 +372,48 @@ test("mọi từ đều p=null -> không có tỉ lệ, lùi về luật cũ", a
   };
   assert.equal(tyLeTuDangNgo(doan), null);
   assert.equal(mucCanhBao(doan), "khong");
+});
+
+test("thanh tien do bo dan qua so trung gian, khong nhay mot phat", () => {
+  // Do that tren production: file 73 giay chi doi so DUNG 2 LAN (diar: 1 -> 100).
+  // Nguoi dung thay thanh dung im roi nhay coc, tuong he thong treo.
+  let n = 1;
+  const buoc: number[] = [];
+  for (let i = 0; i < 200 && n < 78; i++) {
+    n = buocTienDo(n, 78);
+    buoc.push(soHienThi(n));
+  }
+  assert.equal(n, 78, "phai toi duoc dich");
+  const soKhacNhau = new Set(buoc).size;
+  assert.ok(soKhacNhau > 10, `phai di qua nhieu so trung gian, chi co ${soKhacNhau}`);
+  // Khong doi DUNG mot con so: ham tiem can nhay nhanh luc dau (7,12,18,22...) nen co
+  // the bo qua bat ky so cu the nao. Kiem tinh chat that: co di qua vung giua khong.
+  assert.ok(buoc.some((x) => x > 15 && x < 40), "phai di qua vung giua");
+});
+
+
+test("khong bao gio hien qua so that cua server", () => {
+  // Hien 79% trong khi server moi bao 78% la noi doi, du chi mot don vi.
+  let n = 0;
+  for (let i = 0; i < 300; i++) n = buocTienDo(n, 78);
+  assert.ok(soHienThi(n) <= 78);
+});
+
+
+test("tien do tut xuong thi nhay ve ngay, khong bo nguoc", () => {
+  // Tut chi xay ra khi job chay lai tu dau -> phai ve ngay chu khong bo nguoc cho muot.
+  assert.equal(buocTienDo(78, 0), 0);
+  assert.equal(buocTienDo(50, 50), 50);
+});
+
+
+test("gan dich thi cham han, khong bo mai khong toi", () => {
+  assert.equal(buocTienDo(99.7, 100), 100);
+});
+
+
+test("soHienThi kep trong 0..100 va lam tron XUONG", () => {
+  assert.equal(soHienThi(77.9), 77);
+  assert.equal(soHienThi(-5), 0);
+  assert.equal(soHienThi(120), 100);
 });

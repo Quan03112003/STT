@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import type { ChangeEvent } from "react";
+import { buocTienDo, soHienThi } from "@/lib/tienDoMuot";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/Button";
@@ -37,6 +38,34 @@ function ThanhTienDo({
   nhan: string;
   phanTram: number | null;
 }) {
+  // Số đang hiển thị, bò dần về `phanTram` thay vì nhảy một phát. Xem `lib/tienDoMuot.ts`
+  // để biết vì sao: đo thật trên production, một file 73 giây chỉ đổi số ĐÚNG 2 LẦN
+  // (diarization: 1 -> 100), nên thanh đứng im rồi nhảy cóc.
+  const [soMuot, setSoMuot] = useState(phanTram ?? 0);
+  const soMuotRef = useRef(soMuot);
+  soMuotRef.current = soMuot;
+
+  useEffect(() => {
+    if (phanTram === null || phanTram === undefined) return;
+
+    // Tôn trọng người tắt hiệu ứng chuyển động trong hệ điều hành: nhảy thẳng, không bò.
+    const itChuyenDong = typeof window !== "undefined"
+      && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (itChuyenDong || phanTram <= soMuotRef.current) {
+      setSoMuot(phanTram);
+      return;
+    }
+
+    let khung = 0;
+    const chay = () => {
+      const tiep = buocTienDo(soMuotRef.current, phanTram);
+      setSoMuot(tiep);
+      if (tiep < phanTram) khung = requestAnimationFrame(chay);
+    };
+    khung = requestAnimationFrame(chay);
+    return () => cancelAnimationFrame(khung);
+  }, [phanTram]);
+
   if (
     phanTram === null
     || phanTram === undefined
@@ -44,8 +73,11 @@ function ThanhTienDo({
     return null;
   }
 
+  // `xong` bám số THẬT của server, không bám số đang bò: thanh còn đang chạy tới 100 mà
+  // đã hiện "Xong" thì sai, còn ngược lại người dùng phải chờ hiệu ứng mới thấy chữ Xong.
   const xong = phanTram >= 100;
   const chuaCoSo = phanTram <= 0;
+  const soHien = soHienThi(soMuot);
 
   return (
     <div style={{ marginTop: 10 }}>
@@ -78,7 +110,7 @@ function ThanhTienDo({
             ? "Xong"
             : chuaCoSo
               ? "đang phân tích..."
-              : `${phanTram}%`}
+              : `${soHien}%`}
         </b>
       </div>
 
@@ -88,7 +120,7 @@ function ThanhTienDo({
         aria-valuenow={
           chuaCoSo
             ? undefined
-            : phanTram
+            : soHien
         }
         aria-valuemin={0}
         aria-valuemax={100}
@@ -115,15 +147,11 @@ function ThanhTienDo({
             display: "block",
             height: "100%",
 
+            // Bám số ĐANG BÒ, không bám số thật: có vậy vạch mới trượt cùng nhịp với
+            // con số bên trên, thay vì vạch nhảy trước còn số bò theo sau.
             width: chuaCoSo
               ? "30%"
-              : `${Math.min(
-                100,
-                Math.max(
-                  0,
-                  phanTram,
-                ),
-              )}%`,
+              : `${soMuot.toFixed(2)}%`,
 
             borderRadius: 999,
 
