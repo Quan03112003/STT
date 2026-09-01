@@ -59,7 +59,7 @@
 		# bằng `<iframe src="blob:...">`. Thiếu chỉ thị này thì iframe rơi về `default-src
 		# 'self'` -> trình duyệt chặn và hiện "This content is blocked". Chỉ mở `blob:` cho
 		# frame, KHÔNG mở `data:` — dạng đó mới là thứ mã độc tháng 8 dùng.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: https://{$API_DOMAIN}; connect-src 'self' https://{$API_DOMAIN} wss://{$API_DOMAIN}; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob: https://{$API_DOMAIN} https://*.r2.cloudflarestorage.com; connect-src 'self' https://{$API_DOMAIN} wss://{$API_DOMAIN} https://*.r2.cloudflarestorage.com; frame-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
 
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"

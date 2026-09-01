@@ -22,6 +22,7 @@ import {
   tyLeTuDangNgo,
 } from "@/lib/hitlUi";
 import { mergeSpeakerNameDefaults } from "@/lib/speakerIdentityUi";
+import { doDaiChuTaiViTri, timChu } from "@/lib/timChu";
 
 import type { TranscriptSegmentItem } from "@/types/voice";
 
@@ -94,7 +95,7 @@ function DongTungTu({
   let khopDuocTungChu = coTheToMauRef.current && chu.length > 0;
   if (khopDuocTungChu) {
     for (const t of chu) {
-      const viTri = segment.text.indexOf(t.text, conTro);
+      const viTri = timChu(segment.text, t.text, conTro);
       if (viTri < conTro) {
         khopDuocTungChu = false;
         break;

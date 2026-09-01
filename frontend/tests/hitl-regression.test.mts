@@ -3,6 +3,7 @@ import test from "node:test";
 
 import { buocTienDo, soHienThi } from "../lib/tienDoMuot.ts";
 import { moTaLoiMic } from "../lib/loiMic.ts";
+import { timChu, doDaiChuTaiViTri } from "../lib/timChu.ts";
 
 import { apiErrorFromResponse, errorMessageFromUnknown } from "../lib/apiError.ts";
 import {
@@ -446,4 +447,34 @@ test("loi la van giu thong diep goc, khong nuot", () => {
   // Nguoi doc log can thong diep goc de lan ra nguyen nhan.
   assert.equal(moTaLoiMic(new Error("mat ket noi may chu")), "mat ket noi may chu");
   assert.equal(moTaLoiMic(null), "Không thể bắt đầu họp offline.");
+});
+
+test("mot chu lech dau cau KHONG duoc lam ca doan mat to mau", () => {
+  // Do that tren production: doan 0% co 70 chu, DUNG 1 chu khong khop (`"chức."` vs
+  // `"chức"`) va toan bo 5 chu dang canh bao bien mat khoi giao dien.
+  const cau = "Mai là cuộc họp quan trọng và tổ chức";
+  const chu = ["mai", "là", "cuộc", "họp", "quan", "trọng", "và", "tổ", "chức."];
+  let con = 0;
+  for (const t of chu) {
+    const v = timChu(cau, t, con);
+    assert.ok(v >= con, `khong khop duoc chu "${t}"`);
+    con = v + doDaiChuTaiViTri(cau, t, v);
+  }
+});
+
+
+test("bo qua hoa/thuong va dau cau, KHONG bo qua dau thanh", () => {
+  const cau = "Mai là cuộc họp";
+  assert.equal(timChu(cau, "mai", 0), 0);        // viet hoa dau cau
+  assert.equal(timChu(cau, "họp.", 0), cau.indexOf("họp"));  // dau cau dinh o duoi
+  // To nham cho con te hon khong to: nguoi soat se tin vao dau hieu sai.
+  assert.equal(timChu(cau, "hop", 0), -1);       // thieu dau thanh -> KHONG khop
+});
+
+
+test("do dai tra ve theo cau HIEN THI, khong theo chu STT", () => {
+  // Lech mot ky tu la cac chu sau do to sai cho.
+  const cau = "tổ chức";
+  const v = timChu(cau, "chức.", 0);
+  assert.equal(doDaiChuTaiViTri(cau, "chức.", v), 4);  // "chức" trong cau, khong co dau cham
 });
