@@ -91,6 +91,13 @@ def persist_live_pcm_window(
             TranscriptSegment.chunk_index == sequence,
         )
     )
+    # Họp ONLINE: mỗi người một track riêng, nên `user` ở đây CHÍNH LÀ người đang nói —
+    # không cần diarization đoán. Trước đây ghi cứng "Người nói" nên biên bản mất hết danh
+    # tính dù hệ thống biết thừa (đo trên production: 43 đoạn "Người nói" + 47 đoạn NULL).
+    #
+    # Lùi dần: tên đầy đủ -> phần trước @ của email -> "Người nói". Không để rỗng, vì chuỗi
+    # rỗng hiển thị y như không có nhãn mà lại không rơi vào nhánh dự phòng nào.
+    ten_nguoi_noi = (user.full_name or "").strip() or (user.email or "").split("@")[0] or "Người nói"
     for local_start, local_end, text in segments:
         db.add(
             TranscriptSegment(
@@ -101,7 +108,8 @@ def persist_live_pcm_window(
                 end_ms=start_ms + local_end,
                 text_raw=text,
                 text_cleaned=None,
-                speaker_label="Người nói",
+                speaker_label=ten_nguoi_noi,
+                speaker_user_id=user.id,
             )
         )
     meeting.progress_stage = "Đang nhận dạng giọng nói trực tiếp (Modal)"

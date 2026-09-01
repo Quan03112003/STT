@@ -11,13 +11,37 @@ import logging
 import uuid
 from pathlib import Path
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 
 from src.db.models import Meeting, TranscriptSegment
 from src.db.session import SessionLocal
 from src.services.stt_modal import transcribe_file_modal
 
 logger = logging.getLogger(__name__)
+
+
+def _nhan_theo_moc(
+    nhan_cu: list[tuple[int, int, str | None, uuid.UUID | None]],
+    start_ms: int,
+    end_ms: int,
+) -> tuple[str | None, uuid.UUID | None]:
+    """Nhãn người nói cho một đoạn mới, lấy từ đoạn cũ CHỒNG LẤN NHIỀU NHẤT về thời gian.
+
+    Hai lần cắt đoạn (lúc họp và lúc chốt) không trùng ranh giới nhau, nên không thể so
+    khớp chính xác. Chọn theo độ chồng lấn lớn nhất: đoạn mới nằm gọn trong lượt nói của ai
+    thì nhận tên người đó.
+
+    Trả `(None, None)` khi không đoạn cũ nào chồng lấn — thà để trống còn hơn gán bừa tên
+    người không nói câu đó.
+    """
+    tot_nhat = 0
+    ket_qua: tuple[str | None, uuid.UUID | None] = (None, None)
+    for cu_start, cu_end, nhan, nguoi in nhan_cu:
+        chong = min(end_ms, cu_end) - max(start_ms, cu_start)
+        if chong > tot_nhat:
+            tot_nhat = chong
+            ket_qua = (nhan, nguoi)
+    return ket_qua
 
 
 def _segments_from_words(words: list) -> list[tuple[int, int, str]]:
@@ -93,9 +117,33 @@ def transcribe_ended_meeting(meeting_id: uuid.UUID) -> None:
             logger.exception("Meeting end STT failed meeting=%s", meeting_id)
             raise
 
+        # Bước này chạy trên BẢN GHI TRỘN CHUNG nên tự nó không biết ai đang nói. Nhưng
+        # transcript trực tiếp (ghi lúc họp, mỗi người một track) ĐÃ biết — nên giữ lại nhãn
+        # đó theo mốc thời gian thay vì xoá sạch rồi ghi NULL.
+        #
+        # Không giữ thì mọi biên bản họp online mất hết danh tính: đo trên production có 47
+        # đoạn `speaker_label = NULL` đến từ chính chỗ này.
+        nhan_cu = [
+            (row.start_ms, row.end_ms, row.speaker_label, row.speaker_user_id)
+            for row in db.execute(
+                select(
+                    TranscriptSegment.start_ms,
+                    TranscriptSegment.end_ms,
+                    TranscriptSegment.speaker_label,
+                    TranscriptSegment.speaker_user_id,
+                )
+                .where(
+                    TranscriptSegment.meeting_id == meeting_id,
+                    TranscriptSegment.speaker_label.isnot(None),
+                )
+                .order_by(TranscriptSegment.start_ms)
+            )
+        ]
+
         db.execute(delete(TranscriptSegment).where(TranscriptSegment.meeting_id == meeting_id))
         segments = _segments_from_words(words)
         for start_ms, end_ms, text in segments:
+            nhan, nguoi = _nhan_theo_moc(nhan_cu, start_ms, end_ms)
             db.add(
                 TranscriptSegment(
                     job_id=None,
@@ -104,7 +152,8 @@ def transcribe_ended_meeting(meeting_id: uuid.UUID) -> None:
                     end_ms=end_ms,
                     text_raw=text,
                     text_cleaned=None,
-                    speaker_label=None,
+                    speaker_label=nhan,
+                    speaker_user_id=nguoi,
                 )
             )
 
