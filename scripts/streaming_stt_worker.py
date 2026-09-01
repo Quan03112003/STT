@@ -180,11 +180,33 @@ def _publish_utterance_event(r, state: dict, *, final: bool = False, **fields):
 
 
 def _resolve_speaker_name(db, participant_id: uuid.UUID) -> str:
+    """Tên hiển thị của người đang nói. Họp online mỗi người một track nên biết CHẮC là ai.
+
+    Ba sửa so với bản trước, mỗi cái vá một cách rơi về "Participant" một cách âm thầm:
+
+    1. `user.full_name` RỖNG vẫn là falsy nhưng bản cũ trả thẳng nó — ra chuỗi rỗng, hiển
+       thị y như không có tên. Giờ lùi về phần trước @ của email.
+    2. `except Exception` nuốt sạch lỗi. Đo trên production: cùng một participant_id, tra
+       tay ra 'neti' nhưng bản ghi thật lại là 'Participant' — tức có lỗi bị nuốt mà không
+       ai biết. Giờ ghi log cảnh báo.
+    3. Phiên DB hỏng từ vòng lặp trước thì mọi truy vấn sau đều lỗi; `db.rollback()` cho nó
+       một cơ hội trước khi bỏ cuộc.
+    """
     try:
         user = db.query(User).filter(User.id == participant_id).first()
-        return user.full_name if user else "Participant"
-    except Exception:
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Tra ten nguoi noi that bai (%s), thu rollback: %s", participant_id, exc)
+        try:
+            db.rollback()
+            user = db.query(User).filter(User.id == participant_id).first()
+        except Exception as exc2:  # noqa: BLE001
+            logger.warning("Van khong tra duoc ten nguoi noi (%s): %s", participant_id, exc2)
+            return "Participant"
+
+    if user is None:
+        logger.warning("Khong tim thay user cho participant_id=%s", participant_id)
         return "Participant"
+    return (user.full_name or "").strip() or (user.email or "").split("@")[0] or "Participant"
 
 
 def pcm_base64_to_float32(pcm_base64_str: str) -> np.ndarray:
