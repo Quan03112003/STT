@@ -10,7 +10,7 @@ không. Rõ hơn KHÔNG đồng nghĩa tìm đúng hơn. Script này gọi thẳ
 
 CHẠY:
     python -m scripts.run_retrieval_eval \
-        --gold data/evaluation/golden_retrieval.json \
+        --gold data/evaluation/golden_retrieval.jsonl \
         --output eval/results/retrieval_eval
 
 Chưa có Golden Dataset -> in `BLOCKED / NO_GOLD_DATASET` và thoát mã 2. KHÔNG sinh số giả,
@@ -36,6 +36,7 @@ from src.evaluation.metrics import (
     retrieval_delta,
     retrieval_metrics,
 )
+from src.evaluation.rag_golden import RagGoldenError, load_legacy_retrieval_cases
 from src.services.retrieval import FINAL_K, retrieve_facts
 
 K_VALUES = (1, 3, 5, 10)
@@ -57,24 +58,10 @@ class NoGoldDatasetError(RuntimeError):
 
 
 def _doc_gold(path: Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    if not path.exists():
-        raise NoGoldDatasetError(f"Không tìm thấy Golden Dataset: {path}")
-
-    payload = json.loads(path.read_text(encoding="utf-8"))
-
-    tier = str(payload.get("evidence_tier", "")).strip()
-    if tier != "human_gold":
-        raise NoGoldDatasetError(
-            f'`evidence_tier` phải là "human_gold", đang là "{tier or "(trống)"}". '
-            "gold_relevant_ids bắt buộc do người gán hoặc người xác nhận — "
-            "không được để LLM tự sinh."
-        )
-
-    cases = payload.get("cases", [])
-    if not cases:
-        raise NoGoldDatasetError(f"Golden Dataset rỗng: {path}")
-
-    return cases, payload.get("defaults", {})
+    try:
+        return load_legacy_retrieval_cases(path)
+    except RagGoldenError as exc:
+        raise NoGoldDatasetError(str(exc)) from exc
 
 
 def _uuid_hoac_none(value: Any) -> uuid.UUID | None:
@@ -412,8 +399,8 @@ def main() -> int:
     parser.add_argument(
         "--gold",
         type=Path,
-        default=Path("data/evaluation/golden_retrieval.json"),
-        help="Golden Retrieval Dataset do người gán nhãn (mặc định nằm ngoài git).",
+        default=Path("data/evaluation/golden_retrieval.jsonl"),
+        help="Golden Retrieval JSONL do người gán nhãn.",
     )
     parser.add_argument(
         "--output",

@@ -1,0 +1,13 @@
+{
+  "schema_version": "fact_extractor_benchmark_run_v1",
+  "attempted_at": "2026-09-02",
+  "golden_path": "evaluation/benchmark_suite/fact_extractor/golden/fact_extractor_golden_v2_closed_world.jsonl",
+  "golden_sha256": "5c15b8e540cc0c2ad9169ee8cfb972b1beffcbe84e6c665fdd83e47554799f29",
+  "meetings": 30,
+  "segments": 20794,
+  "gold_facts": 778,
+  "production_provider": "openai-compatible",
+  "production_model": "deepseek-chat",
+  "inference_started": false,
+  "secrets_logged": false
+}

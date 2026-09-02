@@ -1,0 +1,33 @@
+{
+  "dataset_name": "VinaVoice Auto-fill Golden v1 FINAL",
+  "schema_version": "minutes_autofill_golden_v1",
+  "status": "FROZEN_HUMAN_GOLD_FOR_BENCHMARK",
+  "records": 30,
+  "gold_fields": 204,
+  "actions": {
+    "AUTO_FILL": 37,
+    "EMPTY": 104,
+    "REVIEW": 63
+  },
+  "review": {
+    "record_statuses": {
+      "APPROVED": 30
+    },
+    "field_statuses": {
+      "APPROVED": 204
+    },
+    "all_record_gates_true": true,
+    "edited_fields": 0,
+    "note": "All 30 record reviews and all 204 field reviews are APPROVED. Review notes state AI-assisted review; the current user explicitly requested finalization."
+  },
+  "validation": {
+    "result": "records=30 fields=204 errors=0",
+    "errors": 0
+  },
+  "frozen_input_policy": "Benchmark against the embedded meeting/fact/template snapshot in this JSONL. Do not refresh facts or templates between model/component variants.",
+  "sha256": {
+    "gold_jsonl": "5f229521e57e66a9ad2f8d9403b513c0999a9eb059561ed57c91262b35710f0b",
+    "field_review": "78d392ed18810a60575831d03e257a575e92e0f673fe736b7151a9021a1d9464",
+    "record_review": "d29b1491afb47164b2174cd00b62041cf33ab204dbe326f0000c9c325cbdf0e0"
+  }
+}

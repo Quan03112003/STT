@@ -1,0 +1,14 @@
+{
+  "schema_version": "fact_extractor_benchmark_metrics_v1",
+  "status": "BLOCKED_EXTERNAL_LLM_DATA_AUTHORIZATION",
+  "reason": "Production inference would transmit the supplied meeting transcripts to the configured external LLM backend. That data transfer was not explicitly authorized.",
+  "golden_validation": {
+    "meetings": 30,
+    "segments": 20794,
+    "facts": 778,
+    "errors": 0
+  },
+  "strict_human_only_taxonomy": false,
+  "metrics": null
+}
+

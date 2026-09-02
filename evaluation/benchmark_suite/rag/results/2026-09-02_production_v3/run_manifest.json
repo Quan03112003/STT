@@ -1,0 +1,48 @@
+{
+  "schema_version": "rag_benchmark_run_v1",
+  "dataset_path": "evaluation/benchmark_suite/rag/golden/rag_golden_human_v1.jsonl",
+  "dataset_sha256": "76d7a2ff7fa7a0f22abe5b53476f6e0e293bf45d743313154a1f14c0d6297246",
+  "corpus_checksum": "562fa7ae9eb54a8d0e3a2d130e531bd2bb1efd11a7278f90d34f335b954d95c0",
+  "git_commit": "f0f67735caaace1b2efa7b210a60ee8d8995d236",
+  "variants": [
+    {
+      "name": "no_rewrite",
+      "use_rewriter": false,
+      "use_reranker": true,
+      "alias_of": null
+    },
+    {
+      "name": "production_rewriter",
+      "use_rewriter": true,
+      "use_reranker": true,
+      "alias_of": null
+    },
+    {
+      "name": "hybrid_rrf_no_reranker",
+      "use_rewriter": true,
+      "use_reranker": false,
+      "alias_of": null
+    },
+    {
+      "name": "hybrid_rrf_current_reranker",
+      "use_rewriter": true,
+      "use_reranker": true,
+      "alias_of": "production_rewriter"
+    }
+  ],
+  "ragas_enabled": true,
+  "models": {
+    "answer_provider": "openai",
+    "answer_model": "deepseek-chat",
+    "rewrite_backend": "modal",
+    "embedding_backend": "modal",
+    "judge_provider": "google",
+    "judge_model": "gemini-3.6-flash",
+    "judge_metrics": [
+      "faithfulness",
+      "answer_accuracy"
+    ],
+    "judge_max_tokens": 8192
+  },
+  "run_id": "d97aa4047355c3274c98"
+}

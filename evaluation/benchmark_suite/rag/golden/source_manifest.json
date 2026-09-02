@@ -1,0 +1,46 @@
+{
+  "dataset": "VinaVoice RAG Golden Candidate v1 Enriched",
+  "status": "candidate_enriched_not_human_gold",
+  "cases": 61,
+  "unique_gold_facts": 48,
+  "unique_auth_users": 1,
+  "unique_audio_jobs": 3,
+  "followup_cases": 46,
+  "multi_gold_fact_cases": 4,
+  "question_type_candidates": {
+    "factual_lookup": 47,
+    "number_money": 6,
+    "multi_fact_synthesis": 4,
+    "person_owner": 2,
+    "decision": 1,
+    "date_deadline": 1
+  },
+  "grounded_automatically": [
+    "auth.user_id from frozen retrieval reviewer snapshot",
+    "request.job_id from legacy source_id, independently corroborated as audio_job_id",
+    "gold fact stable IDs and content from frozen retrieval snapshots",
+    "gold.answerable=true for the 61 accepted human retrieval cases",
+    "ACL allowed source = corresponding audio job"
+  ],
+  "draft_only_not_gold": [
+    "reference_answer_candidate",
+    "question_type_candidate",
+    "evidence candidates produced by local TF-IDF similarity",
+    "is_cross_segment_candidate"
+  ],
+  "still_requires_human_review": [
+    "reference answer",
+    "exact evidence segment(s)",
+    "claim-to-citation mapping",
+    "question type",
+    "cross-segment flag",
+    "split",
+    "remaining fact production fields if required by RagGoldenCase human_gold validator"
+  ],
+  "source_sha256": {
+    "rag_golden_candidate_v1.jsonl": "60dad1c42c61b1e1e73085f4b93ea8e5559f6cf2bb39b6f910adb9950fcc8647",
+    "rag_golden_review_v1.csv": "f0ddd008d6d197d26058af504ca493f8c052b88699f09d32dacdfe5fb34704d2",
+    "golden_retrieval_review_labeled_v2.csv": "fa1d3e2393b078636b3ff8b8f7e467d51f3bc29615effa6bc0206096c08d4978",
+    "gold_segments.jsonl": "0264cfc94d44515616e7f437f2ebe0f6223767158c89151d9fd6edb2f01a80dc"
+  }
+}

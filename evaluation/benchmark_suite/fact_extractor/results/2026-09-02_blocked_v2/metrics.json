@@ -1,0 +1,14 @@
+{
+  "status": "BLOCKED",
+  "blocker_code": "BLOCKED_EXTERNAL_LLM_EXPLICIT_DIRECT_AUTHORIZATION_REQUIRED",
+  "detail": "The execution safety gate rejected transmission of the private Golden transcript corpus to the configured external LLM. The benchmark process did not start and no transcript was transmitted.",
+  "golden_validation": {
+    "meetings": 30,
+    "segments": 20794,
+    "gold_facts": 778,
+    "errors": 0,
+    "sha256": "5c15b8e540cc0c2ad9169ee8cfb972b1beffcbe84e6c665fdd83e47554799f29"
+  },
+  "metrics": null,
+  "taxonomy_caveat": "409 added facts are evidence-grounded but their five-way fact taxonomy was AI-mapped and lacks strict human-only taxonomy sign-off."
+}

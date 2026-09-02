@@ -1,0 +1,15 @@
+{
+  "schema_version": "rag_benchmark_metrics_v1",
+  "status": "CACHED_RETRIEVAL_ONLY",
+  "cases": 61,
+  "variants": {
+    "no_rewrite": {"hit_at_1": 0.7213, "hit_at_3": 0.8525, "hit_at_5": 0.9016, "hit_at_10": 0.9672, "recall_at_5": 0.8934, "mrr": 0.8032},
+    "production_rewriter": {"hit_at_1": 0.9180, "hit_at_3": 0.9672, "hit_at_5": 0.9836, "hit_at_10": 0.9836, "recall_at_5": 0.9836, "mrr": 0.9432},
+    "hybrid_rrf_no_reranker": {"status": "NOT_EXECUTED"},
+    "hybrid_rrf_current_reranker": {"status": "NOT_EXECUTED", "alias_of": "production_rewriter"}
+  },
+  "query_rewriter_degradation_cases": 2,
+  "generation_metrics": null,
+  "citation_metrics": null,
+  "ragas": {"status": "BLOCKED_NOT_HUMAN_GOLD_AND_MISSING_JUDGE_CONFIGURATION", "reason": "61/61 cases are unapproved candidates with no Golden reference answer, exact evidence, or expected citations; GOOGLE_API_KEY is also unset for the Gemini judge."}
+}

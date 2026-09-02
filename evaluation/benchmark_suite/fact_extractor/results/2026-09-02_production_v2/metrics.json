@@ -1,0 +1,68 @@
+{
+  "schema_version": "fact_extractor_benchmark_metrics_v1",
+  "meetings": 30,
+  "gold_facts": 778,
+  "predicted_facts": 1932,
+  "matched_facts": 225,
+  "fact_precision": 0.11645962732919254,
+  "fact_recall": 0.2892030848329049,
+  "fact_f1": 0.16605166051660514,
+  "type_macro_f1": 0.058821554789296716,
+  "by_type": {
+    "decision": {
+      "support": 26,
+      "predicted": 169,
+      "precision": 0.029585798816568046,
+      "recall": 0.19230769230769232,
+      "f1": 0.05128205128205127
+    },
+    "commitment": {
+      "support": 240,
+      "predicted": 442,
+      "precision": 0.06334841628959276,
+      "recall": 0.11666666666666667,
+      "f1": 0.08211143695014662
+    },
+    "risk": {
+      "support": 36,
+      "predicted": 76,
+      "precision": 0.013157894736842105,
+      "recall": 0.027777777777777776,
+      "f1": 0.017857142857142856
+    },
+    "open_question": {
+      "support": 3,
+      "predicted": 192,
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0
+    },
+    "info": {
+      "support": 473,
+      "predicted": 1053,
+      "precision": 0.10351377018043685,
+      "recall": 0.23044397463002114,
+      "f1": 0.14285714285714285
+    }
+  },
+  "hallucination_rate": 0.8835403726708074,
+  "missed_fact_rate": 0.7107969151670951,
+  "owner_accuracy": 0.43137254901960786,
+  "owner_accuracy_support": 51,
+  "due_date_accuracy": 0.0,
+  "due_date_accuracy_support": 4,
+  "number_accuracy": 0.1951219512195122,
+  "number_accuracy_support": 41,
+  "evidence_grounding_accuracy": 0.96,
+  "evidence_grounding_support": 225,
+  "failure_counts": {
+    "hallucinated_fact": 1707,
+    "missed_fact": 553,
+    "wrong_type": 82,
+    "wrong_owner": 29,
+    "wrong_due_date": 4,
+    "wrong_number": 33,
+    "evidence_wrong_segment": 205,
+    "unsupported_evidence": 9
+  }
+}

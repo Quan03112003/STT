@@ -1,0 +1,30 @@
+{
+  "row_count": 35,
+  "latest_result_count": 35,
+  "variants": {
+    "production_rewriter": {
+      "case_count": 35,
+      "ok_count": 0,
+      "error_count": 35,
+      "resumable_external_quota_blocker_count": 35,
+      "failure_label_counts": {
+        "retrieval_miss": 0,
+        "correct_context_wrong_answer": 0,
+        "hallucination": 0,
+        "incomplete_answer": 0,
+        "wrong_citation": 0,
+        "missing_citation": 0,
+        "query_rewriter_degradation": 0,
+        "scope_acl_failure": 0,
+        "followup_context_failure": 0,
+        "false_answer_on_negative": 0,
+        "reranker_degradation": 0,
+        "dense_unavailable": 0
+      }
+    }
+  },
+  "paired_failures": {
+    "query_rewriter_degradation": [],
+    "query_rewriter_degradation_count": 0
+  }
+}

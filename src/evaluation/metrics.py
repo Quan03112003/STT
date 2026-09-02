@@ -293,6 +293,9 @@ def query_rewriter_metrics(cases: list[dict]) -> dict[str, float | int]:
     }
 
 
+# LEGACY METRIC: ``allowed_fact_ids`` here contains request-local labels such as ``F1``.
+# It is retained so historical leader reports remain reproducible. New RAG benchmarks must
+# use ``rag_citations.parse_stable_citations`` + ``stable_citation_metrics`` (facts.id UUIDs).
 def rag_citation_metrics(cases: list[dict]) -> dict[str, float | int]:
     cited = allowed_cited = claims = cited_claims = 0
     for case in cases:

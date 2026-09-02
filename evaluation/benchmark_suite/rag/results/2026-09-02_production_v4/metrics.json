@@ -1,0 +1,96 @@
+{
+  "schema_version": "rag_benchmark_metrics_v1",
+  "run_id": "b42ea704bc5d9a256ec4",
+  "dataset_sha256": "76d7a2ff7fa7a0f22abe5b53476f6e0e293bf45d743313154a1f14c0d6297246",
+  "corpus_checksum": "562fa7ae9eb54a8d0e3a2d130e531bd2bb1efd11a7278f90d34f335b954d95c0",
+  "git_commit": "f0f67735caaace1b2efa7b210a60ee8d8995d236",
+  "variant": "production_rewriter",
+  "all_human_gold": {
+    "case_count": 35,
+    "generation_completed": 35,
+    "retrieval": {
+      "hit_at_1": 0.9714285714285714,
+      "hit_at_3": 0.9714285714285714,
+      "hit_at_5": 0.9714285714285714,
+      "hit_at_10": 0.9714285714285714,
+      "recall_at_1": 0.9142857142857143,
+      "recall_at_3": 0.9714285714285714,
+      "recall_at_5": 0.9714285714285714,
+      "recall_at_10": 0.9714285714285714,
+      "mrr": 0.9714285714285714
+    },
+    "citation": {
+      "citation_precision": 0.3761904761904762,
+      "citation_recall": 0.44285714285714284,
+      "citation_coverage": 0.2392063492063492,
+      "citation_failure_rate": 0.9428571428571428,
+      "unsupported_claim_rate": null
+    },
+    "ragas": {
+      "completed_case_count": 0,
+      "faithfulness": null,
+      "answer_accuracy": null,
+      "status_counts": {
+        "RESUMABLE_EXTERNAL_QUOTA_BLOCKER": 35
+      }
+    },
+    "failure_label_counts": {
+      "missing_citation": 32,
+      "wrong_citation": 24,
+      "retrieval_miss": 1,
+      "followup_context_failure": 1,
+      "reranker_degradation": 1
+    },
+    "latency_ms": {
+      "rewrite": 2481.919135714166,
+      "retrieval": 259.76513688531537,
+      "rerank": 1486.5755844865428,
+      "generation": 2989.097955942894,
+      "judge": 1461.806083342942,
+      "total": 9260.988447685875
+    }
+  },
+  "test_only": {
+    "case_count": 7,
+    "generation_completed": 7,
+    "retrieval": {
+      "hit_at_1": 1.0,
+      "hit_at_3": 1.0,
+      "hit_at_5": 1.0,
+      "hit_at_10": 1.0,
+      "recall_at_1": 1.0,
+      "recall_at_3": 1.0,
+      "recall_at_5": 1.0,
+      "recall_at_10": 1.0,
+      "mrr": 1.0
+    },
+    "citation": {
+      "citation_precision": 0.33333333333333337,
+      "citation_recall": 0.42857142857142855,
+      "citation_coverage": 0.25,
+      "citation_failure_rate": 1.0,
+      "unsupported_claim_rate": null
+    },
+    "ragas": {
+      "completed_case_count": 0,
+      "faithfulness": null,
+      "answer_accuracy": null,
+      "status_counts": {
+        "RESUMABLE_EXTERNAL_QUOTA_BLOCKER": 7
+      }
+    },
+    "failure_label_counts": {
+      "missing_citation": 7,
+      "wrong_citation": 5
+    },
+    "latency_ms": {
+      "rewrite": 2058.3179224288738,
+      "retrieval": 251.75139285628185,
+      "rerank": 1267.2475000020183,
+      "generation": 2525.4951191413315,
+      "judge": 0.0,
+      "total": 6640.9569702861645
+    }
+  },
+  "status": "RESUMABLE_EXTERNAL_QUOTA_BLOCKER"
+}

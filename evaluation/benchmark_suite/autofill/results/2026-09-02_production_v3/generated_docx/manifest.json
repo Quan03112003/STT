@@ -1,0 +1,216 @@
+{
+  "schema_version": "autofill_generated_docx_manifest_v1",
+  "count": 30,
+  "artifacts": [
+    {
+      "record_id": "MAG-0001",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0001.docx",
+      "sha256": "d0de1e32069e823cb542ea2a85beb3550492df6eeb181126c3f7e3e8c024d527",
+      "bytes": 37806,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0002",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0002.docx",
+      "sha256": "a5596bdf4b59a4dfd8902d0c240e1f353ff011df6b2406831e16dbd21fd22cfa",
+      "bytes": 37706,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0003",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0003.docx",
+      "sha256": "2dd4c03412244beeedb2e3a14e7868d6c95985a135d3a0ece46f2b83042e3706",
+      "bytes": 37505,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0004",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0004.docx",
+      "sha256": "cd112de8af44e476724e774faaf462d7bc09e7a92442bd73c1798e4c1393da67",
+      "bytes": 37369,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0005",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0005.docx",
+      "sha256": "6e7d0235eca476a26f2e0b3516d8b50ba6c2080c75bac21b37e4e2d31354160d",
+      "bytes": 37637,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0006",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0006.docx",
+      "sha256": "bfe5171076db71c56e2b7c640335c13bb45bca9f65b4a3c3b3dc7aba1fc4a72f",
+      "bytes": 37188,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0007",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0007.docx",
+      "sha256": "fd8348ca9bf6f9137e94e993f88ac3beb0df7753856ae3a91e0bf8b370322033",
+      "bytes": 37203,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0008",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0008.docx",
+      "sha256": "b50fcdbfc217b642f13816d2f041b584032570d0a286c9886a24bc25e36f5324",
+      "bytes": 37365,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0009",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0009.docx",
+      "sha256": "f19854af5895ad051354a13641e6640e811a27e50160068857818a4ca27a0c34",
+      "bytes": 37363,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0010",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0010.docx",
+      "sha256": "7896381b96c062c8fe6bb2f367b213be2f9315159236b27a0a5b85f06719f216",
+      "bytes": 37724,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0011",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0011.docx",
+      "sha256": "1451f49fe077322bb8854f2d24ad65788d25471b0526afdeaf5bf32505cd737d",
+      "bytes": 37539,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0012",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0012.docx",
+      "sha256": "f72a867e4e6f0736b4a0d9bc53f4631dc81ecd2f82de968b8fbab41607788392",
+      "bytes": 37493,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0013",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0013.docx",
+      "sha256": "8833c2dad775ce4e1bb8dc8e2efe5099188b0c806dbd8fc7493d8d5399152b56",
+      "bytes": 37510,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0014",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0014.docx",
+      "sha256": "99fafc98fc2671b7f5c75896b397d0548e6bb0a50e694530c522929e188bf929",
+      "bytes": 37582,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0015",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0015.docx",
+      "sha256": "d960a84ef3a022d1de020ec2c545a17296380057b56d23fd3dc1e1268c406207",
+      "bytes": 37385,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0016",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0016.docx",
+      "sha256": "46571d02de19acd3e1b4dc9341c9de21b63d14fe1f8791ddb9716121dbfbe33f",
+      "bytes": 37465,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0017",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0017.docx",
+      "sha256": "abc83425ab2f6b304ad81776028ea32ba5e493ae9a90965e911a5e97a278de4f",
+      "bytes": 37462,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0018",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0018.docx",
+      "sha256": "bfe5171076db71c56e2b7c640335c13bb45bca9f65b4a3c3b3dc7aba1fc4a72f",
+      "bytes": 37188,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0019",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0019.docx",
+      "sha256": "50cb1a13861716918f2b24bce2b3495ce3e571f62003b84d3bf383b6f2e865fd",
+      "bytes": 37313,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0020",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0020.docx",
+      "sha256": "b50fcdbfc217b642f13816d2f041b584032570d0a286c9886a24bc25e36f5324",
+      "bytes": 37365,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0021",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0021.docx",
+      "sha256": "f19854af5895ad051354a13641e6640e811a27e50160068857818a4ca27a0c34",
+      "bytes": 37363,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0022",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0022.docx",
+      "sha256": "d99fc02b5a0f52c2eb843b91244790cb645263b184b7a368e5f43fe51f0ed2f8",
+      "bytes": 37511,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0023",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0023.docx",
+      "sha256": "735bc40b26a6f662b568fe22d728e6d55cae1d4e1b9ee77b63b03507096dad88",
+      "bytes": 37208,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0024",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0024.docx",
+      "sha256": "c2fa1cf46d9ad8ad4429d8a2ea63521101ef8254f07f710fab3ba0dd773054f5",
+      "bytes": 37174,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0025",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0025.docx",
+      "sha256": "20ae49485d46e37c93ec95ed9bec6e585bdb11af2a8cc0dae51cdb82f5c057ac",
+      "bytes": 37180,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0026",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0026.docx",
+      "sha256": "e7033ce688d8ebf679ada33c97d177d7875f000d04522366531295585afa49ee",
+      "bytes": 37321,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0027",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0027.docx",
+      "sha256": "d960a84ef3a022d1de020ec2c545a17296380057b56d23fd3dc1e1268c406207",
+      "bytes": 37385,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0028",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0028.docx",
+      "sha256": "e4749c06d3fc6a7da542cb41b0e3ea0e92c36bdca0a1f7308778f8b9a11838a9",
+      "bytes": 37547,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0029",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0029.docx",
+      "sha256": "2ffaad96f5be6b9596d498164437c6c2c48329a7a613456764716ff006cef421",
+      "bytes": 37489,
+      "opens_successfully": true
+    },
+    {
+      "record_id": "MAG-0030",
+      "path": "evaluation/benchmark_suite/autofill/results/2026-09-02_production_v3/generated_docx/MAG-0030.docx",
+      "sha256": "bfe5171076db71c56e2b7c640335c13bb45bca9f65b4a3c3b3dc7aba1fc4a72f",
+      "bytes": 37188,
+      "opens_successfully": true
+    }
+  ]
+}

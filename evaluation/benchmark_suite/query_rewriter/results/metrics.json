@@ -1,0 +1,196 @@
+{
+  "component": "QueryRewriter",
+  "model_version": "Stage-1 LoRA (stage1_general_viwiki) on Qwen2.5-7B-Instruct",
+  "model_artifact": {
+    "base_model": "Qwen/Qwen2.5-7B-Instruct",
+    "adapter_type": "LoRA r=16 alpha=32",
+    "sha256_adapter_model": "7c9d4fb23102ac11c9a9369aa01a37074a4c340a72f9177c820a19c9e697bde0",
+    "local_path": "/Users/hunggoodboy/Documents/FineTune-QueryRewriter/stage1_adapter/adapter",
+    "note": "Stage-2 exists but is ARCHIVED / REJECTED (stage2_adapter/ARCHIVED_DO_NOT_DEPLOY.md); it is not deployed."
+  },
+  "deployment": {
+    "platform": "Modal",
+    "app": "p034-query-rewriter",
+    "app_id": "ap-wGBt6Dun7oCHCvEri06uAP",
+    "function": "QueryRewriter",
+    "state": "deployed",
+    "deployed_at": "2026-08-28 22:08:01+07:00",
+    "backend_env": "QUERY_REWRITER_BACKEND=modal, QUERY_REWRITER_FALLBACK=deepseek",
+    "modal_invoked_during_this_evaluation": false,
+    "reuse_reason": "benchmark_predictions.jsonl already holds the stage1 rewrites and their retrieval outcomes for all 61 cases; re-running would need DATABASE_URL against the live fact corpus and would only duplicate cached inference."
+  },
+  "benchmark": {
+    "name": "Golden Retrieval V2",
+    "source_path": "/Users/hunggoodboy/Documents/FineTune-QueryRewriter/query_rewriter_dataset/golden_retrieval/output_domain_v2/golden_retrieval.jsonl",
+    "rows": 61,
+    "dropped_by_human_review": 37,
+    "golden_file_sha256": "bf63779f3812317cc7e65b082c835a8720acd3caf74a70cf52ac555a1d75bcef",
+    "fact_corpus_sha256": "a9574c731a2885b58d1c6164284cffa3947e574ee9c048745ece3de82b6bc4fc",
+    "split_manifest_sha256": "a9f4cce5574eda40b4f184f0709a46725ae473a02fe7829d2302d14240858161",
+    "manifest_status": "FROZEN",
+    "evidence_tier": "human_gold",
+    "n_unique_gold_facts": 48,
+    "needs_rewrite_true": 46,
+    "needs_rewrite_false": 15,
+    "status": "PREVIOUSLY_CONSUMED__MODEL_SELECTION_BENCHMARK",
+    "status_reason": "This benchmark already decided a deployment: Stage-2 was rejected on 2026-08-22 citing these exact numbers (stage2_adapter/ARCHIVED_DO_NOT_DEPLOY.md). It is therefore a validation / model-selection benchmark, NOT an unseen final test set for the Stage-1 model that won that comparison."
+  },
+  "benchmark_rows": 61,
+  "retriever": {
+    "implementation": "src.services.retrieval.retrieve_facts (unmodified)",
+    "candidate_k": 30,
+    "final_k": 8,
+    "retrieve_limit": 60,
+    "scored_over": "GOLDEN projection (matches how the labels were produced)"
+  },
+  "baseline_original_query": {
+    "system": "no_rewrite",
+    "metrics": {
+      "n_cases": 61,
+      "hit@1": 0.7213,
+      "recall@1": 0.6885,
+      "hit@3": 0.8525,
+      "recall@3": 0.8443,
+      "hit@5": 0.9016,
+      "recall@5": 0.8934,
+      "hit@10": 0.9672,
+      "recall@10": 0.959,
+      "mrr": 0.8032,
+      "found_anywhere": 60,
+      "median_first_rank": 1.0,
+      "rewrite_latency_ms_mean": 0.0,
+      "rewrite_latency_ms_p50": 0.0,
+      "retrieval_latency_ms_mean": 600.6,
+      "retrieval_latency_ms_p50": 311.6,
+      "total_latency_ms_mean": 600.6,
+      "total_latency_ms_p50": 311.6
+    }
+  },
+  "queryrewriter": {
+    "system": "stage1 (production)",
+    "metrics": {
+      "n_cases": 61,
+      "hit@1": 0.918,
+      "recall@1": 0.8852,
+      "hit@3": 0.9672,
+      "recall@3": 0.9672,
+      "hit@5": 0.9836,
+      "recall@5": 0.9836,
+      "hit@10": 0.9836,
+      "recall@10": 0.9836,
+      "mrr": 0.9432,
+      "found_anywhere": 60,
+      "median_first_rank": 1.0,
+      "rewrite_latency_ms_mean": 2242.5,
+      "rewrite_latency_ms_p50": 2164.4,
+      "retrieval_latency_ms_mean": 310.3,
+      "retrieval_latency_ms_p50": 303.3,
+      "total_latency_ms_mean": 2552.8,
+      "total_latency_ms_p50": 2466.8
+    }
+  },
+  "reference_systems": {
+    "deepseek_fallback": {
+      "n_cases": 61,
+      "hit@1": 0.9672,
+      "recall@1": 0.9426,
+      "hit@3": 1.0,
+      "recall@3": 0.9918,
+      "hit@5": 1.0,
+      "recall@5": 1.0,
+      "hit@10": 1.0,
+      "recall@10": 1.0,
+      "mrr": 0.9809,
+      "found_anywhere": 61,
+      "median_first_rank": 1,
+      "rewrite_latency_ms_mean": 1038.6,
+      "rewrite_latency_ms_p50": 1026.7,
+      "retrieval_latency_ms_mean": 321.9,
+      "retrieval_latency_ms_p50": 307.6,
+      "total_latency_ms_mean": 1360.5,
+      "total_latency_ms_p50": 1342.3
+    },
+    "stage2_archived": {
+      "n_cases": 61,
+      "hit@1": 0.8689,
+      "recall@1": 0.8361,
+      "hit@3": 0.9344,
+      "recall@3": 0.9262,
+      "hit@5": 0.9508,
+      "recall@5": 0.9426,
+      "hit@10": 1.0,
+      "recall@10": 0.9918,
+      "mrr": 0.9094,
+      "found_anywhere": 61,
+      "median_first_rank": 1,
+      "rewrite_latency_ms_mean": 1889.5,
+      "rewrite_latency_ms_p50": 1846.4,
+      "retrieval_latency_ms_mean": 317.1,
+      "retrieval_latency_ms_p50": 307.3,
+      "total_latency_ms_mean": 2206.6,
+      "total_latency_ms_p50": 2150.2
+    }
+  },
+  "uplift": {
+    "hit@1": 0.1967,
+    "hit@3": 0.1147,
+    "hit@5": 0.082,
+    "hit@10": 0.0164,
+    "recall@1": 0.1967,
+    "recall@3": 0.1229,
+    "recall@5": 0.0902,
+    "recall@10": 0.0246,
+    "mrr": 0.14
+  },
+  "regressions": {
+    "improved": 15,
+    "unchanged": 44,
+    "harmed": 2,
+    "n": 61,
+    "basis": "rank of first relevant fact, production vs original query"
+  },
+  "paired_comparisons": [
+    {
+      "comparison": "stage2 vs stage1",
+      "stage2_wins": 2,
+      "ties": 53,
+      "stage2_losses": 6,
+      "n": 61
+    },
+    {
+      "comparison": "stage2 vs deepseek",
+      "stage2_wins": 1,
+      "ties": 52,
+      "stage2_losses": 8,
+      "n": 61
+    },
+    {
+      "comparison": "deepseek vs no_rewrite",
+      "deepseek_wins": 17,
+      "ties": 43,
+      "deepseek_losses": 1,
+      "n": 61
+    }
+  ],
+  "leakage_check": {
+    "rule": "Stage-2 training must never draw from these source_ids or case_ids. gold_relevant_ids are human judgements, not seed_relevant_id.",
+    "source_ids_excluded_from_stage2_training": [
+      "178b2e81-53f0-496c-b3ea-ec189c09bd4b",
+      "317c3675-8a87-42be-8b9c-513f9ad3530a",
+      "bc9632d8-d0c8-4c03-9404-bfba43b45994"
+    ],
+    "seed_is_gold_rate": 1.0,
+    "verdict": "Manifest forbids Stage-2 training from drawing on these source_ids or case_ids. Stage-1 was trained on stage1_general_viwiki (general ViWiki data), a different corpus from this product fact store, so the 61 cases are out-of-domain for Stage-1 training.",
+    "caveat": "Not verified row-by-row against the Stage-1 training CSVs; asserted from the training manifest's declared corpus."
+  },
+  "evaluation_config": {
+    "mode": "reused cached benchmark outputs; no new inference",
+    "predictions_source": "/Users/hunggoodboy/Documents/FineTune-QueryRewriter/query_rewriter_dataset/golden_retrieval/output_domain_v2/benchmark_predictions.jsonl",
+    "predictions_sha256": "4c83a8571f21465019e35e58bdbe9028f262cfb314cff265b51f14dbe9b5a425",
+    "metrics_source": "/Users/hunggoodboy/Documents/FineTune-QueryRewriter/query_rewriter_dataset/golden_retrieval/output_domain_v2/benchmark_metrics.json",
+    "metrics_sha256": "5198c2f4e6dcddc69d4dbff821e602b3b270d200418f757170181cb2f0ad7ee5",
+    "benchmark_sha256": "bf63779f3812317cc7e65b082c835a8720acd3caf74a70cf52ac555a1d75bcef",
+    "retriever_implementation": "src.services.retrieval.retrieve_facts (unmodified)"
+  },
+  "created_at": "2026-08-29T04:16:09.901147+00:00"
+}

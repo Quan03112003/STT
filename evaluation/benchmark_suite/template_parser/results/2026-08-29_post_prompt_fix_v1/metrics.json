@@ -1,0 +1,45 @@
+{
+  "component": "TemplateParser",
+  "status": "DEVELOPMENT_ONLY",
+  "run_kind": "post_serving_prompt_fix_contract_evaluation",
+  "created_at": "2026-08-29T21:36:50.979602+00:00",
+  "model_label": "Qwen3-4B-Instruct-2507 + TemplateParser V5 checkpoint-77",
+  "golden_rows": 34,
+  "golden_positive": 33,
+  "golden_negative": 1,
+  "metrics": {
+    "schema_valid_rate": 1.0,
+    "placeholder_precision": 0.9705882352941176,
+    "placeholder_recall": 1.0,
+    "placeholder_f1": 0.9850746268656716,
+    "field_key_exact_accuracy": 0.696969696969697,
+    "field_key_canonical_vocabulary_rate": 0.9696969696969697,
+    "field_type_accuracy": 0.9696969696969697,
+    "person_role_accuracy": 0.4444444444444444,
+    "person_role_support": 9,
+    "fully_correct_row_rate": 0.5588235294117647
+  },
+  "production_batch_behaviour": {
+    "mode": "single RPC with all rows, exactly as production calls it",
+    "succeeded": true,
+    "returned": 34,
+    "rows_lost_to_batch_failure": 0
+  },
+  "source_artifact": {
+    "path": "Finetune/TemplateParser/benchmarks/golden_v1/_raw_eval_contract_v1.json",
+    "sha256": "1daa85b7013092c5f2019bac919648adcf2839ef8d611f3f99ffa19bdddc932c",
+    "benchmark_sha256": "7b502f20ef9f17d6a146a6bc3b1533a5b190a411891bd706f17949b7a42d7609",
+    "contract_sha256": "8eeb14697a2c084209af5eb4e0a80807eb3584655713532a6603b50c90b448c9",
+    "eval_script_sha256": "3bfcc1a72af97442359b46e79a47d42312bb1ba25554419d9a983cb1c65d3a96"
+  },
+  "supersedes": {
+    "path": "template_parser/results/metrics.json",
+    "reason": "The earlier artifact was generated before the serving prompt was restored to the training contract and reported field_key exact accuracy 0.0."
+  },
+  "limitations": [
+    "Only 34 rows with one negative example.",
+    "Only 19 of 36 canonical keys are covered.",
+    "The exact corpus used to train checkpoint-77 is unidentified, so leakage cannot be excluded.",
+    "This remains DEVELOPMENT_ONLY and is not a promotion-quality FINAL benchmark."
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "dataset_name": "VinaVoice FactExtractor Golden v2 Closed-World",
+  "schema_version": "fact_extractor_golden_v2",
+  "status": "CLOSED_WORLD_BENCHMARK_READY_WITH_AI_TAXONOMY_SIGNOFF_CAVEAT",
+  "meetings": 30,
+  "full_transcript_segments": 20794,
+  "facts_total": 778,
+  "fact_types": {
+    "commitment": 240,
+    "info": 473,
+    "risk": 36,
+    "decision": 26,
+    "open_question": 3
+  },
+  "existing_reviewed_facts_after_25_resolution": 369,
+  "new_manual_minutes_facts": 409,
+  "new_fact_types": {
+    "info": 230,
+    "risk": 21,
+    "decision": 18,
+    "commitment": 137,
+    "open_question": 3
+  },
+  "unresolved_25": {
+    "total": 25,
+    "kept_or_edited": 18,
+    "rejected": 7
+  },
+  "missed_candidates_974": {
+    "NOT_SELECTED_AS_STANDALONE_GOLD": 503,
+    "ADDED_FROM_MANUAL_MINUTES": 243,
+    "NOT_SALIENT_IN_AVAILABLE_MANUAL_MINUTES": 130,
+    "ALREADY_COVERED_BY_REVIEWED_GOLD": 98
+  },
+  "source": {
+    "elitr_json_zip_sha256": "db376c3b138bdc94f4e4c1be0839a12ecafbcf97c58aa8dcde2940390f026488",
+    "source_statement": "ELITR provides full manually revised transcripts, manually created minutes, and manual alignments."
+  },
+  "strict_human_only_taxonomy_complete": false,
+  "strict_human_only_note": "Existing organizer-minute rows were previously human reviewed. New facts are sourced from human-written minutes/manual alignments but their VinaVoice 5-way type mapping was produced automatically; a strict human-only certification requires sign-off on new_human_minutes_facts_delta.csv."
+}

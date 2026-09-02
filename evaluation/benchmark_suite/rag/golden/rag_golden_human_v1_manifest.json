@@ -1,0 +1,32 @@
+{
+  "schema_version": "rag_human_golden_manifest_v1",
+  "golden_path": "evaluation/benchmark_suite/rag/golden/rag_golden_human_v1.jsonl",
+  "golden_sha256": "76d7a2ff7fa7a0f22abe5b53476f6e0e293bf45d743313154a1f14c0d6297246",
+  "source_review_path": "/Users/hunggoodboy/Downloads/files-7.zip::files-7/rag_golden_review_v1_enriched.csv",
+  "source_review_sha256": "2903bc6daf0bd7fbd5ec0b2bcc3cd5fda42d3c55473b768d32443f524c603902",
+  "source_archive_sha256": "4577a7d5731cccafc36b10e1144460885c9f06ec3c7fe36ca4ceeedfd05239c1",
+  "candidate_path": "evaluation/benchmark_suite/rag/golden/rag_golden_candidate_v1_enriched.jsonl",
+  "candidate_sha256": "50c7bd1760ba1987cb3179e0f5db88b44f518412a74f22270bb264928e9c94d7",
+  "approved_count": 35,
+  "excluded_count": 26,
+  "source_split_counts": {
+    "dev": 7,
+    "test": 7,
+    "train": 21
+  },
+  "canonical_split_counts": {
+    "test": 7,
+    "train": 21,
+    "validation": 7
+  },
+  "split_mapping": {
+    "dev": "validation"
+  },
+  "human_review_status_required": "approved",
+  "evidence_tier": "human_gold",
+  "validator": {
+    "model": "RagGoldenCase",
+    "valid_count": 35,
+    "error_count": 0
+  }
+}
