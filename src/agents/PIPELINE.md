@@ -1,8 +1,8 @@
 # Pipeline tóm tắt cuộc họp — tài liệu review code
 
 > Đây là tài liệu **as-built** (đúng theo code hiện tại, không phải bản thiết kế) để review.
-> Bản thiết kế/ý tưởng gốc: [`docs/architecture/04-multi-agent.md`](../../docs/architecture/detail/04-multi-agent.md).
-> Lộ trình & bước tiếp theo: [`docs/architecture/07-lo-trinh-trien-khai.md`](../../docs/architecture/detail/07-lo-trinh-trien-khai.md).
+> Bản thiết kế/ý tưởng gốc: [`docs/architecture/04-multi-agent.md`](../../docs/architecture/04-multi-agent.md).
+> Lộ trình & bước tiếp theo: [`docs/architecture/07-trien-khai.md`](../../docs/architecture/07-trien-khai.md).
 
 ---
 
@@ -32,7 +32,7 @@ nào được đăng ký, không có kết quả tool nào được đọc lại
 
 **Chỗ Tool thật sự sẽ xuất hiện** (chưa làm, đúng lộ trình): **Retriever** — khi chatbot/AI
 nhóm cần tìm trong `facts` bằng RAG, đó là lúc cần LLM chọn có truy hồi hay không, truy hồi
-gì. Xem [`docs/architecture/05-rag-va-truy-hoi.md`](../../docs/architecture/detail/05-rag-va-truy-hoi.md).
+gì. Xem [`docs/architecture/05-rag-va-truy-hoi.md`](../../docs/architecture/05-rag-va-truy-hoi.md).
 
 ---
 
@@ -274,5 +274,5 @@ kỳ file trace nào cũng đọc được đầy đủ ngữ cảnh, không ph�
       chưa, hay cần tham số hoá theo cấu hình?
 - [ ] DeepSeek không tất định dù `temperature=0` (đã đo ở Curator, xem lịch sử review trước)
       — pipeline hiện chưa có bộ đánh giá cố định chạy nhiều transcript để đo tỉ lệ; xem
-      [`docs/architecture/08-chat-luong-va-rui-ro.md`](../../docs/architecture/detail/08-chat-luong-va-rui-ro.md).
+      [`docs/architecture/08-chat-luong-va-rui-ro.md`](../../docs/architecture/08-chat-luong-va-rui-ro.md).
 - [ ] Không có Tool nào trong 4 agent (mục 0) — đúng ý đồ thiết kế, không phải thiếu sót.

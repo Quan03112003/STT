@@ -14,7 +14,7 @@ Jinja2 → parse biến → `FieldMapper` điền từ facts → màn HITL #2 s�
 
 Nhưng khi test thật, luồng này lộ ra điểm yếu **bản chất**: dữ liệu hợp đồng (mã số thuế, tên
 pháp nhân, số tiền) hiếm khi được nói đủ và nói rõ trong một cuộc họp, nên phần lớn trường về
-rỗng — đúng như `docs/architecture/detail/18-phan-bien-luong-sinh-hop-dong.md` §2.4 đã cảnh báo.
+rỗng — đúng như `docs/architecture/08-chat-luong-va-rui-ro.md` §2.4 đã cảnh báo.
 
 **Biên bản cuộc họp thì ngược lại**: gần như toàn bộ nội dung một biên bản chính là thứ hệ
 thống ĐÃ CÓ SẴN dưới dạng có cấu trúc — `facts.type` (`decision` / `commitment` /

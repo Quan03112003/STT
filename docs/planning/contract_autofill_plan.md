@@ -17,7 +17,7 @@ Tính năng này nằm ngoài phạm vi Phase 1 ([`.claude/claude.md`](../../.cl
 Kế hoạch cố tình tái dùng tối đa pattern **đã chạy thật** trong repo (Fact HITL `needs_review`,
 voiceprint Top-K, `citations` đa hình, R2 storage, RQ job, `useAudioSnippet`) thay vì phát minh
 lại, và cố tình **siết phạm vi** ở 3 chỗ (xem §0) để tránh lặp lại các rủi ro mà bản phản biện
-[`docs/architecture/detail/18-phan-bien-luong-sinh-hop-dong.md`](../architecture/detail/18-phan-bien-luong-sinh-hop-dong.md)
+[`docs/architecture/08-chat-luong-va-rui-ro.md`](../architecture/08-chat-luong-va-rui-ro.md)
 đã đo được và cảnh báo.
 
 **Ràng buộc code (OOP nghiêm ngặt)**: class + `def` tường minh, KHÔNG lambda/arrow shortcut.

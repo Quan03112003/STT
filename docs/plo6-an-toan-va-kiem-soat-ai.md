@@ -65,7 +65,7 @@ Input user
 
 **Bước 1 — Ép output có cấu trúc (không tin markdown tự do)**
 
-- Tài liệu: `docs/architecture/detail/08-chat-luong-va-rui-ro.md` §1
+- Tài liệu: `docs/architecture/08-chat-luong-va-rui-ro.md` §1
 - Code: agent trả **Pydantic**, parse lỗi → retry tối đa 2 lần.
 - Ví dụ fact: `src/agents/nodes/fact_extractor.py` (`ExtractedFact`, `FactBatch`)
 - Ví dụ rewrite: `src/agents/nodes/query_rewriter.py` (`RewrittenQuery`)
@@ -100,7 +100,7 @@ Cùng file `fact_extractor.py` + test `tests/test_agents/test_fact_validator.py`
 
 - Ngày / hạn không nói rõ trong audio → không được tin 100%
 - `due_date` suy diễn → `needs_review=True` (xem `src/agents/date_grounding.py`)
-- Chi tiết phản biện: `docs/architecture/detail/18-phan-bien-luong-sinh-hop-dong.md` §1.6
+- Chi tiết phản biện: `docs/architecture/08-chat-luong-va-rui-ro.md` §1.6
 
 **Bước 5 — Critic / Curator (pipeline tóm tắt)**
 
@@ -250,7 +250,7 @@ Injection **trong phiên của chính user** (bịa, bỏ citation) vẫn là r�
 
 ## 4. Rò rỉ dữ liệu — nhóm A không được thấy nhóm B
 
-Đây là rủi ro **nghiêm trọng nhất** trong `docs/architecture/detail/08-chat-luong-va-rui-ro.md` §3.
+Đây là rủi ro **nghiêm trọng nhất** trong `docs/architecture/08-chat-luong-va-rui-ro.md` §3.
 
 ### 4.1. Chat / Fact — bước kiểm tra
 
@@ -308,7 +308,7 @@ Module họp hiện lưu **local path** — đúng cho demo, chưa đủ product
 
 ### 5.1. Audio họp là dữ liệu nhạy cảm nhất
 
-Doc: `docs/architecture/detail/06-luu-tru-va-schema.md` §3–4
+Doc: `docs/architecture/06-luu-tru-va-schema.md` §3–4
 
 Nên nhớ khi giải thích:
 
@@ -408,9 +408,9 @@ Làm lần lượt, đừng nhảy cóc:
 
 | Chủ đề | Đường dẫn |
 |--------|-----------|
-| Rủi ro rò rỉ | `docs/architecture/detail/08-chat-luong-va-rui-ro.md` |
-| Lưu audio / R2 | `docs/architecture/detail/06-luu-tru-va-schema.md` |
-| HITL fact (phản biện) | `docs/architecture/detail/18-phan-bien-luong-sinh-hop-dong.md` |
+| Rủi ro rò rỉ | `docs/architecture/08-chat-luong-va-rui-ro.md` |
+| Lưu audio / R2 | `docs/architecture/06-luu-tru-va-schema.md` |
+| HITL fact (phản biện) | `docs/architecture/08-chat-luong-va-rui-ro.md` |
 | Setup họp LiveKit | `docs/meeting-livekit-setup.md` |
 | ACL + HITL retrieve | `src/services/retrieval.py` |
 | Duyệt fact | `src/services/fact_service.py`, `src/api/endpoints/facts.py` |

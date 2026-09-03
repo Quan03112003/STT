@@ -1,7 +1,7 @@
 # Phân tích chi tiết từng bảng Database
 
 > Mỗi bảng một file: bảng đó để làm gì, từng cột có vai trò gì, vì sao thiết kế như vậy.
-> Sơ đồ ER: [`docs/architecture/09-so-do-database.md`](../architecture/detail/09-so-do-database.md) ·
+> Sơ đồ ER: [`docs/architecture/06-luu-tru-va-schema.md`](../architecture/06-luu-tru-va-schema.md) ·
 > Định nghĩa cột dạng bảng tra cứu: [`database.md`](database.md)
 
 **19 bảng / 19 file.**
