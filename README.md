@@ -5,7 +5,7 @@ Nền tảng họp & nhắn tin nội bộ có AI hỗ trợ, **thuần tiếng 
 chỉ ra được nguồn** (bấm nghe lại đúng đoạn người ta nói), đồng thời tích luỹ dần một bộ nhớ tổ
 chức dạng sự kiện để trả lời câu hỏi qua chatbot.
 
-> Kiến trúc chi tiết + sơ đồ: [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) ·
+> Kiến trúc đang chạy: [`21-kien-truc-production.md`](docs/architecture/21-kien-truc-production.md) ·
 > Quyết định phạm vi/hạ tầng đã chốt: [`.claude/CLAUDE.md`](.claude/CLAUDE.md)
 
 ---
@@ -30,7 +30,8 @@ nguồn** — người đọc phải tin AI 100%, và không thể tự kiểm t
 | **Chatbot hỏi-đáp** | Hỏi theo từng file hoặc theo nhóm — trả lời **chỉ dựa trên fact đã trích được**, kèm nút "Nghe lại" phát đúng đoạn audio gốc cho từng nguồn `[F1][F2]...` |
 | **Lập kế hoạch AI** | Đề xuất việc cần làm dựa trên fact đã tích luỹ từ họp + tin nhắn, người dùng duyệt/sửa trước khi áp dụng |
 
-Bốn ý tưởng nền chi phối toàn bộ thiết kế (chi tiết: [`ARCHITECTURE.md` §3](docs/architecture/ARCHITECTURE.md)):
+Bốn ý tưởng nền chi phối toàn bộ thiết kế (xem kiến trúc production tại
+[`21-kien-truc-production.md`](docs/architecture/21-kien-truc-production.md)):
 timestamp không bao giờ mất · bộ nhớ là *sự kiện* chứ không phải đoạn văn · không có bằng
 chứng thì không được nói · luồng ghi (chậm, chạy nền) tách bạch khỏi luồng đọc (< 3 giây).
 
@@ -107,37 +108,87 @@ song song. `Ctrl+C` tắt cả ba.
 pip install modal
 modal token new --profile <ten-profile>
 modal profile activate <ten-profile>
-modal deploy modal_app.py      # STT — app "p034-stt-gpu"
-modal deploy modal_embed.py    # Embedding — app "p034-embed"
+modal deploy src/modal/modal_app.py      # STT — app "p034-stt-gpu"
+modal deploy src/modal/modal_embed.py    # Embedding — app "p034-embed"
 ```
 
 ## 5. Cấu trúc dự án
 
 ```
 src/
-├── agents/          # LangGraph: graph.py (Curator→Analyst∥FactExtractor→Critic→Highlighter)
-│   ├── nodes/        #  từng agent: curator, analyst, critic, highlighter, fact_extractor
-│   └── PIPELINE.md   #  chi tiết hợp đồng dữ liệu giữa các node
-├── api/endpoints/    # 1 domain = 1 file: auth, chat, voice, facts, persons, meeting, dashboard
-├── services/         # business logic — audio_pipeline_service, retrieval, voiceprint_service...
-├── db/models/        # SQLAlchemy ORM
-├── models/           # Pydantic request/response schemas
-├── core/              # logging, exception handling, security
-├── config.py         # Pydantic Settings — mọi biến môi trường khai báo ở đây
-└── main.py           # FastAPI app entry point
+├── agents/
+│   ├── nodes/          # Curator, Analyst, FactExtractor, Critic, Highlighter,
+│   │                   # QueryRewriter, RAG Answer, TemplateParser, FieldMapper...
+│   ├── tools/          # công cụ dùng trong agent graph
+│   └── PIPELINE.md     # hợp đồng dữ liệu và luồng meeting-agent
+├── api/endpoints/      # REST/WebSocket endpoints theo domain
+├── services/           # audio pipeline, retrieval, rerank, voiceprint, document export...
+├── db/models/          # SQLAlchemy ORM
+├── models/             # Pydantic API schemas
+├── evaluation/         # metric, Golden contract và RAG/RAGAS benchmark orchestration
+├── modal/              # client/runtime tích hợp Modal
+├── observability/      # tracing và telemetry
+├── security/           # prompt guard, route protection và review controls
+├── assets/templates/   # mẫu tài liệu production
+├── config.py           # Pydantic Settings — khai báo biến môi trường
+└── main.py             # FastAPI app entry point
 
-frontend/              # Next.js App Router (app/, components/, hooks/, lib/, types/)
-alembic/versions/       # migration lịch sử — nguồn sự thật về schema thật (không phải database.md)
-scripts/                # rq_worker.py, seed_demo.py, init_db.py, backfill_fact_embeddings.py...
-tests/                  # pytest — mirror cấu trúc src/ (test_agents/, test_api/, test_services/)
-docs/architecture/       # 01-12,18 = roadmap viết trước khi build; diagrams/ = sơ đồ as-built
-docs/database/           # 1 file / bảng — mô tả cột thật
-modal_app.py             # Modal app: PhoWhisper STT (GPU)
-modal_embed.py           # Modal app: Vietnamese_Embedding (CPU)
+evaluation/benchmark_suite/     # bộ benchmark canonical — BẮT ĐẦU TỪ ĐÂY
+├── README.md                    # cách chạy/validate/resume từng component
+├── BENCHMARK_SUMMARY.md         # bảng điểm mới nhất toàn dự án
+├── benchmark_registry.json      # Golden hash, result path, run ID, trạng thái
+├── methodology/                 # chính sách Golden, metric và reproducibility
+├── fact_extractor/              # Golden + runner + kết quả FactExtractor
+├── autofill/                    # TemplateParser/FieldMapper/Resolver/DOCX E2E
+├── rag/                         # Retrieval/Generation/Citation/RAGAS
+├── query_rewriter/              # benchmark QueryRewriter đã đóng băng
+├── template_parser/             # benchmark TemplateParser độc lập
+├── risk_assessor/               # benchmark Curator routing
+└── curator/                     # benchmark làm sạch transcript
+
+Finetune/               # dataset/model/report nguồn của các benchmark fine-tuned
+eval/                   # kết quả evaluation legacy; không phải registry canonical
+data/                   # fixture, mock và dữ liệu local
+frontend/               # Next.js App Router
+alembic/versions/       # migration — nguồn sự thật của database schema
+scripts/                # CLI vận hành, migration dữ liệu và runner lịch sử
+tests/                  # pytest cho production và evaluation
+docs/                   # kiến trúc, database và tài liệu chuyên đề
+deploy/                 # cấu hình triển khai
+examples/               # ví dụ tích hợp/sử dụng
+src/modal/modal_app.py  # Modal app PhoWhisper STT
+src/modal/modal_embed.py # Modal app Vietnamese Embedding
 ```
 
-Quy ước đặt tên/vị trí file: [`HUONG_DAN_CAU_TRUC_DU_AN.md`](HUONG_DAN_CAU_TRUC_DU_AN.md).
-Luồng chạy 1 request từ FE đến DB: [`HUONG_DAN_LUONG_CODE.md`](HUONG_DAN_LUONG_CODE.md).
+Quy ước đặt tên/vị trí file:
+[`HUONG_DAN_CAU_TRUC_DU_AN.md`](docs/planning/HUONG_DAN_CAU_TRUC_DU_AN.md).
+Luồng chạy 1 request từ FE đến DB:
+[`HUONG_DAN_LUONG_CODE.md`](docs/planning/HUONG_DAN_LUONG_CODE.md).
+
+### Bắt đầu với benchmark
+
+Điểm vào canonical là [`evaluation/benchmark_suite/README.md`](evaluation/benchmark_suite/README.md),
+không phải thư mục `eval/` legacy. Xem nhanh bảng điểm tại
+[`BENCHMARK_SUMMARY.md`](evaluation/benchmark_suite/BENCHMARK_SUMMARY.md) và kiểm tra toàn bộ Golden,
+hash, đường dẫn artifact bằng:
+
+```bash
+PYTHONPATH=. .venv/bin/python evaluation/benchmark_suite/scripts/validate_suite.py
+```
+
+| Muốn benchmark | Đi tới |
+|---|---|
+| FactExtractor | [`evaluation/benchmark_suite/fact_extractor/`](evaluation/benchmark_suite/fact_extractor/README.md) |
+| AutoFill: TemplateParser, FieldMapper, Resolver, DOCX E2E | [`evaluation/benchmark_suite/autofill/`](evaluation/benchmark_suite/autofill/README.md) |
+| RAG retrieval, generation, citation và RAGAS | [`evaluation/benchmark_suite/rag/`](evaluation/benchmark_suite/rag/README.md) |
+| QueryRewriter | [`evaluation/benchmark_suite/query_rewriter/`](evaluation/benchmark_suite/query_rewriter/README.md) |
+| TemplateParser độc lập | [`evaluation/benchmark_suite/template_parser/`](evaluation/benchmark_suite/template_parser/README.md) |
+| RiskAssessor | [`evaluation/benchmark_suite/risk_assessor/`](evaluation/benchmark_suite/risk_assessor/README.md) |
+| Curator | [`evaluation/benchmark_suite/curator/`](evaluation/benchmark_suite/curator/README.md) |
+
+Các README component phân biệt rõ benchmark chạy được trực tiếp, benchmark cần backend/API trả phí,
+và artifact lịch sử chỉ được import để đối chiếu. Không ghi đè thư mục kết quả canonical khi thử
+nghiệm; hãy dùng một `<new_run_id>` mới, trừ khi đang resume đúng run RAGAS đã đóng băng.
 
 ## 6. Biến môi trường quan trọng
 
@@ -215,8 +266,9 @@ make typecheck    # mypy src/
 cd frontend && npm run typecheck
 ```
 
-Bằng chứng đánh giá thủ công: [`eval/results/report.md`](eval/results/report.md) — **còn là
-template rỗng, chưa điền** (deliverable #10, chưa làm).
+Báo cáo evaluation legacy: [`eval/results/FINAL_REPORT.md`](eval/results/FINAL_REPORT.md). Với các
+benchmark mới, dùng [`evaluation/benchmark_suite/`](evaluation/benchmark_suite/README.md) làm nguồn
+canonical thay vì `eval/results/`.
 
 ## 9. Team
 
@@ -238,9 +290,9 @@ Ranh giới bàn giao Tiến ↔ Hùng (tầng tiếng nói → tầng hiểu):
 
 | Tài liệu | Nội dung |
 |---|---|
-| [`ARCHITECTURE.md`](docs/architecture/ARCHITECTURE.md) | Kiến trúc as-built + sơ đồ tổng quan |
+| [`21-kien-truc-production.md`](docs/architecture/21-kien-truc-production.md) | Kiến trúc production as-built + sơ đồ tổng quan |
 | [`docs/architecture/diagrams/`](docs/architecture/diagrams/README.md) | 5 sơ đồ mermaid chi tiết (data flow ghi/đọc, voiceprint, node graph) |
 | [`docs/database/`](docs/database/README.md) | Mô tả từng bảng thật trong DB |
 | [`.claude/CLAUDE.md`](.claude/CLAUDE.md) | Phạm vi Phase 1, quyết định hạ tầng đã chốt |
-| [`HUONG_DAN_CAU_TRUC_DU_AN.md`](HUONG_DAN_CAU_TRUC_DU_AN.md) | Quy ước đặt tên/vị trí file |
-| [`HUONG_DAN_LUONG_CODE.md`](HUONG_DAN_LUONG_CODE.md) | Luồng chạy 1 request |
+| [`HUONG_DAN_CAU_TRUC_DU_AN.md`](docs/planning/HUONG_DAN_CAU_TRUC_DU_AN.md) | Quy ước đặt tên/vị trí file |
+| [`HUONG_DAN_LUONG_CODE.md`](docs/planning/HUONG_DAN_LUONG_CODE.md) | Luồng chạy 1 request |
